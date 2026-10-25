@@ -1,0 +1,22 @@
+extends: existence
+message: "Generic phrasing: '%s'. Say the specific thing instead."
+level: warning
+ignorecase: true
+tokens:
+  - delve
+  - it is important to note
+  - it's important to note
+  - it is worth noting
+  - it's worth noting
+  - in today's
+  - plays a crucial role
+  - a testament to
+  - navigate the complexities
+  - the world of
+  - harness the power
+  - unlock the
+  - seamless
+  - seamlessly
+  - powerful
+  - game[- ]changer
+  - in conclusion

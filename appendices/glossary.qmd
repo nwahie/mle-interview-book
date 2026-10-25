@@ -1,0 +1,5 @@
+# Glossary {#sec-glossary}
+
+::: {.callout-note title="Not written yet"}
+Short definitions of every term the book uses, with the chapter where it is explained.
+:::

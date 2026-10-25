@@ -1,0 +1,11 @@
+# Metrics & imbalanced data {#sec-metrics-imbalance}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** balanced accuracy, ROC/AUC, micro/macro/weighted; class imbalance, SMOTE, ADASYN, cost-sensitive.
+
+**Source notes:** r050–r053, s022–s024 (ML-system-design notebook, Raschka notebook).
+
+**Not in the notes, to add:** confusion matrix, precision/recall/F1, PR curves, calibration (thin in notes).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

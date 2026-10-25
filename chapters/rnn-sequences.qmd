@@ -1,0 +1,9 @@
+# Recurrent networks & sequence modeling: RNN, LSTM, GRU, char-RNN {#sec-rnn-sequences}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** RNN, BPTT, LSTM, GRU, embeddings, IMDB LSTM; sequence modeling, char-RNN, temperature sampling.
+
+**Source notes:** d040–d049, n002–n008 (char-RNN/transformer notebook, deep-learning notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

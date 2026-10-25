@@ -1,0 +1,475 @@
+page_id	title	chapter	also	legibility_1to5	issue_count
+c001	Bayes' Theorem	prob-bayes		4	4
+c002	[Bayes' theorem — area diagram and formula]	prob-bayes		4	3
+c003	[Bayes example — disease test, sensitivity & specificity]	prob-bayes		4	1
+c004	Rejection Sampling / Reservoir Sampling	puzzles-sampling	efficient-inference	3	4
+c005	[Reservoir sampling — unknown n, use cases, single-item implementation]	puzzles-sampling		4	1
+c006	[Reservoir sampling — 1/n result, implementation 2, k-element algorithm]	puzzles-sampling		4	1
+c007	[Reservoir sampling — why each item is kept with probability k/n]	puzzles-sampling		3	0
+c008	[Reservoir sampling — Step 2 (i >= k); Proof by Induction]	puzzles-sampling		4	2
+c009	Proof By Induction of Reservoir Sampling	puzzles-sampling		4	1
+c010	[Proof by induction of reservoir sampling — conclusion]	puzzles-sampling		5	0
+c011	Parametric Inferencing	prob-bayes		5	2
+c012	[Mean & SD of a discrete distribution; Bernoulli; Binomial]	prob-bayes		4	2
+c013	[Binomial mean & SD; Poisson distribution]	prob-bayes		4	2
+c014	Negative Binomial	prob-bayes		4	3
+c015	Continuous Distribution	prob-bayes		4	2
+c016	[Standard normal; Sampling Distribution; sampling vs non-sampling error]	clt-ci		4	3
+c017	[Sampling error; Definition of Sampling Distribution; General Inferencing Process]	clt-ci		4	2
+c018	Common Assumptions / Central Limit Theorem	clt-ci		4	3
+c019	Corollary of CLT / Standard Error / Two Main Inference Questions	clt-ci		4	2
+c020	Estimation / Choosing Sampling Distribution	clt-ci		4	2
+c021	[Why the t-distribution: sigma unknown, use s]	clt-ci		4	2
+c022	Estimation Procedure	clt-ci		3	2
+c023	[Confidence interval around X-bar; interpretation; alpha]	clt-ci		4	3
+c024	Estimation steps	clt-ci		5	0
+c025	Hypothesis Testing	hypothesis-tests		4	2
+c026	[Type I/II error notes] + P-value & Interpretation	hypothesis-tests		4	3
+c027	One tailed p-value	hypothesis-tests		4	2
+c028	Tests for Normality / Chi-square Test (One-Sample Goodness of Fit)	hypothesis-tests		4	2
+c029	[Chi-square GOF example; choosing a test by variable type]	hypothesis-tests		4	3
+c030	Two-way table	hypothesis-tests		4	3
+c031	F-Distribution	hypothesis-tests		4	1
+c032	[ANOVA intuition: H0 vs Ha, between- vs within-group variation]	hypothesis-tests		4	1
+c033	ANOVA - Partitioning of the variances	hypothesis-tests		4	3
+c034	[One-way ANOVA: test template + worked table]	hypothesis-tests		4	3
+c035	Checking Assumptions - Normality Assumptions	hypothesis-tests		4	1
+c036	Assumption 2 - Levene's test / post-hoc comparisons problem	hypothesis-tests		4	2
+c037	[Multiple testing] + ANOVA: Pairwise Contrasts using Tukey's HSD	hypothesis-tests		5	2
+c038	Regression (Using OLS approach)	regression-analysis		4	1
+c039	[Why squared errors (SSE); Step 3 - Inferencing: ANOVA within regression]	regression-analysis		3	2
+c040	[Regression ANOVA: SS decomposition and overall F-test]	regression-analysis		4	2
+c041	[Regression summary stats; t-test and CI for a single predictor]	regression-analysis		4	3
+c042	ASSUMPTIONS [of linear regression]	regression-analysis		4	1
+c043	[Checking epsilon assumptions with (standardized) residuals]	regression-analysis		4	1
+c044	Checking Residuals	regression-analysis		4	2
+c045	[Heteroskedasticity pattern] + (2) Partial Residual Plot	regression-analysis		4	2
+c046	[Partial residual plot construction - Prestige example]	regression-analysis		4	2
+c047	(3) Hypothesis testing for Homoscedasticity / (4) Variance Inflation Factor (VIF)	regression-analysis		4	1
+c048	Step - Use the model / Estimating Vs Predicting Y	regression-analysis		4	1
+c049	What's wrong with collinearity / How to Handle Correlated features	regression-analysis		4	3
+c050	[Handling correlated features (cont.)] / Selecting the model	regression-analysis		4	2
+c051	"[Model selection (cont.): limits of R², tightest fit s_ε, ""kiss of death""]"	regression-analysis		3	3
+c052	[Adjusted R², p-values, residual checks; Correlation doesn't imply causation]	regression-analysis		4	2
+c053	[Avoiding spurious causal claims; Non Linear Regression (Moore's law)]	regression-analysis		4	2
+c054	[Log-transformed model; Polynomial Regression Model]	regression-analysis		4	3
+c055	Inference (polynomial) / Categorical Regression	regression-analysis		4	2
+c056	[Interpreting dummy coefficients] / How to Select Base Case	regression-analysis		3	2
+c057	[Choosing the base case (cont.) — Conclusion]	regression-analysis		3	3
+c058	Model Selection / Interaction – Regression	regression-analysis		3	3
+c059	New hypothesized model [interaction terms]	regression-analysis		4	0
+c060	Car Type, HP & Price Model	regression-analysis		4	1
+c061	Examples of interval–interval interactions / R output – Interpretation	regression-analysis		4	1
+c062	CS 229 – ML: Classification & Regression / Linear Regression – Least Squares	linear-models		4	2
+c063	[Error assumptions; Gaussian noise; conditional distribution of y]	linear-models	estimation-optim	4	4
+c064	[Likelihood of linear regression]	linear-models	estimation-optim	3	5
+c065	[Log-likelihood ⇒ least squares]	linear-models	estimation-optim	4	3
+c066	Classification [logistic regression]	linear-models		4	3
+c067	[Logistic-regression gradient] / Exponential Family Models	linear-models		4	4
+c068	[Log-partition function A(η) — three properties]	linear-models		4	3
+c069	[Bernoulli in exponential-family form; Gaussian set-up]	linear-models		4	2
+c070	[Gaussian in exponential-family form; MLE concavity]	linear-models		4	3
+c071	Generalized Linear Models (GLMs)	linear-models		4	3
+c072	[GLM response distributions (cont.): Gamma, Inverse Gaussian, Negative Binomial]	linear-models		4	4
+c073	[Multinomial; GLM assumptions 2 & 3; procedure flow of GLM]	linear-models		4	3
+c074	Terminology [GLM parameters] / Ex – Logistic Regression, Gaussian	linear-models		4	2
+c075	Multi-class via Softmax	linear-models		3	2
+c076	Softmax fn / How do you train?	linear-models		4	2
+c077	Generative Learning Algos vs Discriminative Learning Algo	generative-classifiers		4	2
+c078	[Bayes' rule evidence term P(x) — worked example]	generative-classifiers		4	2
+c079	x can be of two types / Gaussian Discriminative Analysis [sic] / Covariance Matrix	generative-classifiers		3	4
+c080	[Covariance vs correlation] / Multi-dimensional Gaussian Distribution	linalg-mvn	generative-classifiers	4	3
+c081	[Worked example: covariance matrix from outer products]	linalg-mvn	generative-classifiers	3	3
+c082	[Multivariate Gaussian pdf; identity / isotropic covariance] / Going back to GDA	linalg-mvn	generative-classifiers	4	3
+c083	How do we model P(y) now? / How do we learn parameters?	generative-classifiers		4	0
+c084	[GDA log-likelihood and MLE for φ]	generative-classifiers		4	2
+c085	[GDA MLE: μ0, μ1, Σ]	generative-classifiers		4	1
+c086	Prediction / Decision Boundary	generative-classifiers		4	1
+c087	[GDA posterior is logistic; linear decision boundary]	generative-classifiers		4	3
+c088	Decision Boundary in GDA	generative-classifiers		4	2
+c089	Discriminative Vs Generative	generative-classifiers		3	2
+c090	Spam Classification (Naive Bayes)	generative-classifiers		4	4
+c091	[Naive Bayes parameters and likelihood]	generative-classifiers		4	1
+c092	[Naive Bayes MLE solutions]	generative-classifiers		4	1
+c093	Prediction [Naive Bayes: unseen word gives zero probability]	generative-classifiers		3	2
+c094	Laplace Smoothing	generative-classifiers		4	2
+c095	Kernel methods	kernels-svm		4	2
+c096	[Linear regression with a feature map; dimension blow-up]	kernels-svm		3	3
+c097	Kernel Trick	kernels-svm		4	1
+c098	[Kernel trick — induction step and β update]	kernels-svm		4	1
+c099	"[Kernelized β update; ""the magic"": precomputed / cheap inner products]"	kernels-svm		4	1
+c100	[Polynomial kernel in O(d); kernel method steps]	kernels-svm		4	4
+c101	[Kernel methods: test-time prediction, valid kernel, kernel trick]	kernels-svm		4	2
+c102	[Polynomial kernel; when is a kernel valid (kernel matrix PSD)]	kernels-svm		4	3
+c103	[Other kernels: polynomial feature map, Gaussian kernel; why kernels are used less]	kernels-svm		3	3
+c104	Neural Nets	nn-fundamentals	estimation-optim	3	1
+c105	Minibatch SGD — Alternative (Deep Learning)	nn-fundamentals	estimation-optim	4	2
+c106	Model Generalization	generalization		4	2
+c107	[Bias–variance trade-off curve; bias vs variance and mitigation]	generalization		4	2
+c108	[Bias/variance in practice: model selection, tuning, CV, learning curves]	generalization		5	2
+c109	[Why bias–variance is not complete: double descent]	generalization		4	2
+c110	[Regularization removes the peak; implicit regularization; complexity measures; regularization intro]	generalization		4	1
+c111	[Common regularizers: L2, L0, L1 and when to use which]	generalization		4	3
+c112	[Lasso vs ridge; L2 in deep learning; implicit regularization effect]	generalization		4	4
+c113	[Implicit regularization picture; why not reuse the test set; train/val/test split]	generalization		4	1
+c114	Applied ML Advice; Unsupervised Learning — K-Means	clustering-em	monitoring-mlops	4	3
+c115	[K-means: update step, convergence, initialization (k-means++)]	clustering-em		4	4
+c116	[k-means++ end; choosing k; Mixture of Gaussians motivation]	clustering-em		4	2
+c117	[MoG intuition: unequal mixture weights, soft assignment, 1-D example, latent labels]	clustering-em		4	2
+c118	[GMM set-up: soft assignment, joint $P(x,z)$, latent $z \sim$ Multinomial($\phi$)]	clustering-em		4	2
+c119	[GMM generative process, parameters, latent variable, worked example]	clustering-em		4	1
+c120	Actual GMM Algo (EM way)	clustering-em		4	3
+c121	[M-step; EM for latent variables; Convexity & Jensen's inequality (tech detour)]	clustering-em		4	2
+c122	[Convex functions; second-derivative test; Jensen's inequality]	estimation-optim	clustering-em	4	3
+c123	[Concavity; back to EM: log-likelihood with latent variables; lower-bound picture of EM]	clustering-em		3	4
+c124	[EM lower-bound properties; rough algorithm; choosing $L_t$ via $Q(z)$]	clustering-em		4	3
+c125	[Jensen ⇒ ELBO lower bound; making the bound tight]	clustering-em		4	2
+c126	[EM: making the bound tight — Q(z) = posterior; ELBO]	clustering-em		4	3
+c127	WRAP so far / EM for GMM	clustering-em		4	3
+c128	M-step [EM for GMM]	clustering-em		4	3
+c129	Factor Analysis	dim-reduction	linalg-mvn	4	3
+c130	[Why Σ is not full rank when n ≪ d; inverse & determinant]	dim-reduction	linalg-mvn	4	5
+c131	Determinant / DETOUR – EigenVectors & EigenValues	linalg-mvn		4	4
+c132	[Eigenvectors: vectors that stay on their span]	linalg-mvn		4	2
+c133	Transformation of EigenVector	linalg-mvn		4	4
+c134	[Eigenvalues/eigenvectors of [3 1; 0 2]; eigenbasis & diagonalization]	linalg-mvn		4	1
+c135	Back to Factor Analysis	dim-reduction		4	3
+c136	[Gaussian MLE objective; Building Block 1: Σ = σ²I]	dim-reduction		4	3
+c137	[Building Block 2: diagonal Σ; Our Factor Model]	dim-reduction		4	3
+c138	[FA generative example; Technical Tools: marginal & conditional Gaussians]	dim-reduction	linalg-mvn	4	1
+c139	Back to Factor Analysis [joint Gaussian of (z, x); EM outline]	dim-reduction		4	2
+c140	Principal Component Analysis (PCA)	dim-reduction		4	1
+c141	[PCA: coordinates in an orthonormal basis; preprocessing; PCA as optimization]	dim-reduction		4	3
+c142	[Two ways to find PCA; maximizing projected variance; spectral theorem]	linalg-mvn	dim-reduction	4	2
+c143	[Action of A in its eigenbasis; quadratic forms; max xᵀAx]	linalg-mvn	dim-reduction	4	2
+c144	[max xᵀAx = λ₁; back to PCA: top eigenvector of the covariance; representing data]	linalg-mvn	dim-reduction	3	4
+c145	How do we pick k? / PCA by Andrew Ng	dim-reduction		4	3
+c146	[PCA via Lagrange multiplier: u is an eigenvector of Σ]	dim-reduction		4	2
+c147	General Case / PCA in nutshell	dim-reduction		4	2
+c148	[PCA steps 2–3: eigenvalue problem, projection; Singular Value Decomposition]	dim-reduction	linalg-mvn	3	5
+c149	What are U & Σ & V in SVD? / PCA (using SVD) in Python	dim-reduction	linalg-mvn	4	4
+x001	[PCA — maximum-variance derivation -> eigenvectors of Sigma]	duplicate		4	4
+d001	Deep Learning — Regularization & overfitting	dl-regularization		5	3
+d002	[Techniques to improve generalization, continued]	dl-regularization		5	0
+d003	Generalization using more data / Data Augmentation	dl-regularization	model-evaluation	4	4
+d004	[Data-augmentation transforms in torchvision] / Early Stopping	dl-regularization		4	3
+d005	[Early stopping, cont.] / L2 Regularization	dl-regularization		4	4
+d006	[L2-regularized gradient descent & PyTorch code] / Dropout	dl-regularization		4	5
+d007	Dropout in a nutshell / Bernoulli sampling	dl-regularization		4	1
+d008	[Test-time scaling] / Dropout intuition — co-adaptation & ensemble	dl-regularization		5	1
+d009	[Dropout as an ensemble, cont.] / Dropout in PyTorch	dl-regularization		5	3
+d010	[MLP with dropout in PyTorch] / How to use Dropout	dl-regularization		4	1
+d011	Input Normalization & Weight Initialization	norm-init		4	1
+d012	[BatchNorm — normalize net inputs, scale & shift]	norm-init		4	3
+d013	[BatchNorm data flow, bias redundancy] / BatchNorm in PyTorch	norm-init		4	0
+d014	[BatchNorm running statistics] / Why BatchNorm Works? / pre- vs post-activation BN / BN stability	norm-init		4	3
+d015	Why batch sizes are in power of 2ⁿ? / Weight Initialization	norm-init	dl-optimization	4	2
+d016	[Zero-centred weights, older initialization schemes] / Xavier Initialization (or Glorot)	norm-init		4	1
+d017	[Xavier initialization — method & rationale]	norm-init		4	2
+d018	He Initialization / Weight Initialization — not-to-do things	norm-init		4	2
+d019	[What can be done now? — Xavier/Glorot vs He, normal variants]	norm-init		4	4
+d020	Uniform Initialization / PyTorch Implementation	norm-init		4	3
+d021	Advanced Optimization Algorithms / Learning Rate decay	dl-optimization		4	3
+d022	Learning Rate Decay	dl-optimization		5	4
+d023	Learning Rate Schedulers / Learning Rate decay in PyTorch	dl-optimization		4	4
+d024	Saving/Loading PyTorch Model	dl-optimization		4	3
+d025	"Training with ""Momentum"" (Momentum Learning)"	dl-optimization		4	2
+d026	Adaptive Learning Rate (Adaptive Learning)	dl-optimization		5	3
+d027	Adaptive Learning via RMSProp; ADAM – Adaptive Moment Estimation	dl-optimization		4	4
+d028	RMSProp term; ADAM Update; Optimization in PyTorch	dl-optimization		3	4
+d029	CNN — Siamese Network; sparse connectivity, parameter sharing; Weight Sharing (Feature Detector/Kernel)	cnn		4	3
+d030	Feature map size; No. of Trainable Parameters; invariance & pooling	cnn		3	2
+d031	Cross-Correlations Vs Convolution; BackProp in CNNs	cnn		3	4
+d032	CNN Architectures (Big Picture); Convolutions with color channel; Multilabel classification; Self supervised facial recog.	cnn		4	2
+d033	Padding; Valid/Same convolution; Spatial Dropout & BatchNorm	cnn		4	3
+d034	BatchNorm2D; VGG-16 Architecture (Deep CNN)	cnn		4	3
+d035	[VGG-16 in PyTorch: blocks, AdaptiveAvgPool2d, forward]; ResNet & Skip-Connections	cnn		4	4
+d036	[Residual block equations, dimension matching & projection shortcut]	cnn		4	3
+d037	Replacing Max Pooling with Convolutional layers; Replacing fully connected layer with Global Avg Pooling	cnn		4	3
+d038	Replacing FC layer with CNN layer; Transfer Learning	cnn		4	1
+d039	Fine tuning in PyTorch	cnn		4	2
+d040	Recurrent Neural Network (RNNs); Different Types of Sequence Modelling Tasks	rnn-sequences		4	1
+d041	Many to many (Direct/Delayed); Backpropagation through Time	rnn-sequences		3	2
+d042	Backpropagation step; LSTM; Solutions to Vanishing/Exploding Gradient in Backprop	rnn-sequences		4	4
+d043	[LSTM cell: diagram, dimensions, gate equations]	rnn-sequences		4	3
+d044	Gated Recurrent Unit (GRU); Many to One modeling task steps (Steps 1–3)	rnn-sequences		4	3
+d045	Step 4 – From one hot to Real Numbers via Embedding matrix (Weight matrix)	rnn-sequences		4	2
+d046	Sentiment Classifier PyTorch	rnn-sequences		4	4
+d047	[collate function and DataLoaders]	rnn-sequences		4	5
+d048	Define LSTM classifier; Define Loss/optimizer	rnn-sequences		4	4
+d049	Training function; Define Evaluation fn	rnn-sequences		4	4
+d050	Auto Encoders; Dimensionality Reduction; Fully Connected Auto-encoders (Fancy PCA)	autoencoders-vae	dim-reduction	4	2
+d051	Loss fn; Why AutoEncoders over PCA?; Potential AutoEncoder Applications	autoencoders-vae	dim-reduction	5	5
+d052	A Simple Autoencoder (MNIST); Convolutional AutoEncoders	autoencoders-vae		4	4
+d053	Fractionally Strided Convolutions / De-Convolutions	autoencoders-vae		4	4
+d054	AutoEncoders in PyTorch	autoencoders-vae		4	2
+d055	[Custom Reshape/Trim layers and autoencoder training loop]	autoencoders-vae		4	2
+d056	Autoencoder & Dropout / Denoising Autoencoders / Sparse Autoencoder	autoencoders-vae		4	2
+d057	How is it achieved [sparsity: L1 penalty and KL divergence]	autoencoders-vae		4	4
+d058	Variational Autoencoders	autoencoders-vae		4	5
+d059	Sampling from Variational Autoencoder	autoencoders-vae		4	2
+d060	[Multivariate normal, diagonal covariance and sampling from a VAE]	autoencoders-vae		4	5
+d061	Log-Var Trick	autoencoders-vae		4	2
+d062	VAE Loss Function	autoencoders-vae		3	3
+d063	Variational Autoencoder in PyTorch	autoencoders-vae		4	3
+d064	# defining training [VAE training loop and generating new data]	autoencoders-vae		4	3
+d065	VAEs & Latent Space Arithmetic	autoencoders-vae		5	1
+d066	Generative Adversarial Network (GAN)	gans		4	2
+d067	Outline of the training Process [GAN]	gans		4	1
+d068	Adversarial Game	gans		4	2
+d069	Generator gradients for update (Descent, minimization) / Original Paper Training Methodology	gans		4	2
+d070	GAN Convergence / Modifying GAN loss function for Practical Use	gans		4	2
+d071	How to solve [the] discriminator [being] too strong problem?	gans		4	4
+d072	GAN Loss f[unctio]n in real life	gans		4	2
+d073	New strategy for Generator: to flip the label	gans		5	1
+d074	PyTorch Implementation of GAN - # defining Model	gans		4	3
+d075	[GAN: discriminator forward, optimizers, start of training loop]	gans		4	1
+d076	[GAN training step: fake images, discriminator update, generator update]	gans		4	3
+d077	Tips & Tricks to make GAN Work	gans		4	3
+r001	[Notebook cover]	cover		5	0
+r002	Decision Trees	decision-trees		4	3
+r003	Big O(n) of Tree building	decision-trees		4	2
+r004	Types of Decision Trees	decision-trees		4	3
+r005	[Shannon entropy, worked example, cross-entropy]	decision-trees		4	1
+r006	Information Gain	decision-trees		3	3
+r007	Misclassification error	decision-trees		4	2
+r008	[Concavity of entropy] / Improvements & dealing with overfitting	decision-trees		4	2
+r009	[Overfitting, pre-pruning, post-pruning]	decision-trees		4	4
+r010	Regression Trees / Summary on Decision Trees	decision-trees		4	1
+r011	[Decision trees and ML categories] / Code Decision Tree – Sklearn	decision-trees		5	4
+r012	Ensemble Methods / Majority Voting	ensembles		5	1
+r013	"Using cumulative prob fn [ensemble error] / ""Soft"" Voting / Code"	ensembles		5	2
+r014	Bagging — Bootstrap Aggregating	ensembles		5	0
+r015	Loss = Bias + Variance + Noise [bias–variance examples]	ensembles	generalization	4	1
+r016	[Bagging code] / Boosting	ensembles		4	3
+r017	"[General Boosting] / Outline of ""General Boosting"""	ensembles		4	1
+r018	AdaBoost / SAMME	ensembles		4	3
+r019	Code implementation – AdaBoost	ensembles		4	1
+r020	Gradient Boosting	ensembles		4	2
+r021	[Gradient boosting: combining trees, algorithm overview]	ensembles		4	3
+r022	[Gradient boosting algorithm discussion: Step 1, Step 2a–b, Step 2c, prediction time]	ensembles		4	2
+r023	XGBoost vs Normal Boosting / LightGBM	ensembles		4	5
+r024	Vanilla Boosting / XGBoost [and LightGBM code]	ensembles		5	2
+r025	Random forest	ensembles		4	3
+r026	Stacking	ensembles		4	3
+r027	[Stacking with K-fold cross-validation; naive vs. CV stacking code]	ensembles		3	1
+r028	Model Evaluation	generalization		4	3
+r029	Bias-Variance for squared error loss	generalization		4	2
+r030	[Error vs. capacity curves; Bias-Variance Decomposition for Binary (0-1) Loss]	generalization		4	2
+r031	Model Evaluation-2 - Confidence Interval and Resampling Methods	model-evaluation		4	3
+r032	Using hold out set for model selection	model-evaluation		4	0
+r033	Confidence Interval	model-evaluation		4	3
+r034	Estimating confidence interval using Resampling and repeated holdout Method	model-evaluation		4	3
+r035	[Repeated holdout: estimate model stability]	model-evaluation		4	1
+r036	Empirical Confidence Interval - using bootstrap re-sampling method	model-evaluation		4	3
+r037	[Bootstrap CI; 0.632 and 0.632+ Bootstrapping technique]	model-evaluation		4	3
+r038	Model Evaluation 3 - Cross Validation	model-evaluation		4	4
+r039	[k-fold CV properties, special cases, and code example]	model-evaluation		4	4
+r040	[Stratified k-fold, manual vs. cross_val_score; CV for Model Selection]	model-evaluation		4	3
+r041	Grid Search to tune hyperparameters	model-evaluation		3	3
+r042	[Pipeline + GridSearchCV; ParameterSampler; RandomizedSearchCV example]	model-evaluation		4	3
+r043	What if we have competing set of parameters combination that gives us the same performance?	model-evaluation		3	3
+r044	Model Evaluation 4 - Algorithm Selection	model-evaluation		4	2
+r045	[McNemar test: conditions, worked 2x2 example; Chi-Square vs McNemar Test; McNemar to compare two ML models]	model-evaluation	hypothesis-tests	5	2
+r046	[McNemar test for two classifiers; worked example; Multiple Pairwise Comparisons]	model-evaluation	hypothesis-tests	4	3
+r047	[Multiple Hypothesis Testing Issue; Algorithm Selection (Statistical Inference)]	model-evaluation	hypothesis-tests	4	2
+r048	[Recap 3-way holdout; Selecting different algos - Nested Cross Validation]	model-evaluation		4	3
+r049	Code implementation Nested CV.	model-evaluation		4	3
+r050	Performance Metrics — Balanced Accuracy	metrics-imbalance		4	2
+r051	Receiver Operating Characteristic Curve (ROC Curve)	metrics-imbalance		4	3
+r052	Code ROC Curve · Multi-class Evaluation	metrics-imbalance		4	5
+r053	Weighted Precision	metrics-imbalance		5	1
+r054	Dimensionality Reduction	features		4	1
+r055	[Embedded and wrapper methods]	features		5	2
+r056	Filter Methods — Variance Threshold	features		4	3
+r057	Embedded Methods — for feature selection	features		4	2
+r058	Random Forest Feature Importance	features		4	3
+r059	Method B – Permutation Importance	features		4	2
+r060	Wrapper Methods for feature Selection — Recursive Feature Elimination	features		4	3
+r061	Pros/Cons RFE	features		5	2
+r062	Permutation Importance	features		4	2
+r063	Code example – Permutation Selection	features		4	1
+r064	Sequential feature Selection — Sequential Backward Selection	features		4	2
+r065	[Sequential backward/forward selection; Backward vs Forward Approach]	features		3	2
+r066	Code Sequential feature Selection	features		5	0
+r067	Beta Distribution · Multinomial Distribution	prob-bayes		4	3
+r068	[Multinomial pmf] · Multiple stats test & p-value (α) adjustment	prob-bayes	hypothesis-tests	4	3
+r069	Rejection Sampling	puzzles-sampling		4	4
+r070	[Rejection sampling with U(0,1); sampler code] · Use Case of Rejection Sampling — RAND10 from RAND7	puzzles-sampling		5	3
+r071	RAND2 → RAND7	puzzles-sampling		5	1
+s001	[Notebook cover]	cover		5	0
+s002	Different kinds of DBs & When to use which?	data-infra		4	4
+s003	[ACID: Durability; Disadvantages of ACID; BASE (NoSQL)]	data-infra		4	2
+s004	[Eventual Consistency; CAP Theorem]	data-infra		4	6
+s005	[SQL use cases; NoSQL]	data-infra		4	1
+s006	Different Modern DBs	data-infra		4	6
+s007	[Cassandra: partitioning, gossip, single-node LSM storage; MongoDB vs Cassandra conclusion]	data-infra		3	6
+s008	[Cassandra summary; Redis; Memcached vs Redis]	data-infra		3	6
+s009	Relational Vs NoSQL vs Vector DBs	data-infra		4	3
+s010	Vector Databases	vector-search		4	2
+s011	Locality Sensitive Hashing; Different Methods to create Embeddings (TF-IDF)	vector-search		4	4
+s012	[TF-IDF vectors; BM25 (Best Match 25)]	vector-search		4	2
+s013	[BM25 formula & BM25 IDF; FAISS]	vector-search		4	5
+s014	[FAISS tutorial: loading sentence embeddings; all-mpnet-base-v2; MPNet (MLM + PLM)]	vector-search		3	3
+s015	Index Flat L2	vector-search		4	2
+s016	Inverted File Index (IVF)	vector-search		4	2
+s017	Product Quantization (PQ) Indexing	vector-search		4	3
+s018	Locality Sensitive Hashing	vector-search		4	2
+s019	Hierarchical Navigable Small Worlds (HNSW)	vector-search		4	2
+s020	[HNSW: combined structure, construction, querying, key parameters]	vector-search		3	4
+s021	Key Parameters LSH; Key Parameters IVF (IVF-PQ)	vector-search		4	2
+s022	How to handle class imbalance?	metrics-imbalance		4	2
+s023	Oversampling techniques	metrics-imbalance		4	2
+s024	[ADASYN; GANs; Cost-sensitive learning; Balanced ensembles]	metrics-imbalance		4	5
+s025	AB Testing	ab-testing		4	3
+s026	[α, β and power; sample-size formulas; test duration; test & control assignment]	ab-testing		4	5
+s027	[Sanity Checks & Validation; Test Results Statistical Analysis; Common Metrics in A/B Testing]	ab-testing		4	4
+s028	ML Pipeline Overview	mlsd-framework		5	1
+s029	Predicting kitchen preparation time at Zomato — Real time Prediction	feature-stores-serving		4	3
+s030	Apache Flink (Stream Processing Platform)	data-infra		4	2
+s031	Back to Flink / Kafka	data-infra		4	2
+s032	[Kafka: tight coupling → events, producers, topics]	data-infra		4	2
+s033	[Kafka: creating topics, consumers, chain of events]	data-infra		4	1
+s034	Kafka streams / Scalability using Partitions in Kafka	data-infra		4	2
+s035	[Kafka broker, fault tolerance, retention, ZooKeeper / KRaft]	data-infra		4	3
+s036	Back to Zomato's kitchen Prediction time	feature-stores-serving		4	1
+s037	[Static Feature Store (Cassandra) / Model Manager (MLflow)]	feature-stores-serving		4	2
+s038	Model Inference Platforms / Feature Enricher	feature-stores-serving		4	4
+s039	ML Gateway (Feature Enricher)	feature-stores-serving		5	0
+s040	End to End ML Pipeline / Data Ingestion / Data Validation & Pre-processing	monitoring-mlops		4	1
+s041	[Data validation: Facets, Schema Validation, Model-driven Validation]	monitoring-mlops		3	3
+s042	Skew Detection	monitoring-mlops		4	3
+s043	Common Tools for data validation / Data Preprocessing / Feature Engineering	monitoring-mlops	features	4	1
+s044	[Feature engineering (cont.) / ML Pipeline – Model Training, Evaluation, Deployment]	monitoring-mlops	features	4	2
+s045	[Model Registry & versioning / Inference / Model Monitoring]	monitoring-mlops		4	0
+s046	[KS test: D-statistic and worked example]	monitoring-mlops	hypothesis-tests	4	2
+s047	KL Divergence / Coming Back to Model Monitoring	monitoring-mlops	hypothesis-tests	4	2
+s048	[Drift response (cont.) / Outliers Monitoring — Isolation Forest]	monitoring-mlops		3	3
+s049	[Isolation Forest (cont.), Autoencoders / Concept Drift / Model Drift]	monitoring-mlops		4	3
+s050	How to handle concept drift? / Model configuration & artifacts / Tools for monitoring	monitoring-mlops		3	2
+s051	Pipeline Scenarios & Variations	monitoring-mlops		4	2
+s052	Personalized Recsys – Retrieval & Ranking Architecture	recsys-retrieval		4	1
+s053	Online Rec. Systems	recsys-retrieval		4	3
+s054	[Personalized music discovery playlist: retrieval, filtering (Bloom filter), ranking]	recsys-retrieval		4	3
+s055	"[Social media feed and eCommerce ""Add to Cart"": retrieval / filtering / ranking examples]"	recsys-retrieval		4	2
+s056	[Retrieval & ranking architecture: offline vs online steps, infrastructure, stages of a rec sys]	recsys-retrieval		4	1
+s057	[Two-tower retrieval: user query into item space; training data and negative sampling]	recsys-retrieval		4	4
+s058	"[Two-tower model: query and item encoders, serving flow; ""Ranking Job""]"	recsys-retrieval		4	2
+s059	Offline infrastructure for Ranking & Retrieval	recsys-retrieval		4	1
+s060	Implementation of R & R Rec.Sys.	recsys-retrieval		3	2
+s061	"[Feature views; ""Training Retrieval Model (Two Tower Model)""]"	recsys-retrieval		3	2
+s062	[User Tower / Item Tower code]	recsys-retrieval		4	1
+s063	[Two Tower dot product loss; Ranking dataset Preparation]	recsys-retrieval		4	4
+s064	[Training the ranking classifier (CatBoost)]	recsys-retrieval		4	2
+s065	DNN for YouTube Recommendations	recsys-retrieval		5	4
+s066	[Multi-armed bandit: explore-only / exploit-only / ε-greedy, regret]; Thompson Sampling	recsys-retrieval		3	5
+s067	System Overview; Candidate Generation	recsys-retrieval		5	2
+s068	[Training with sampled softmax, inference with ANN; Model Architecture (Retrieval)]	recsys-retrieval		4	2
+s069	Clever training data preparation; Ranking (features)	recsys-ranking		4	2
+s070	[Ranking features (context / item / user / user–item); Embedding Categorical Features]	recsys-ranking		4	3
+s071	[Continuous-feature normalisation; Weighted Logistic Regression]	recsys-ranking		5	3
+s072	Vinija Rec Sys Notes — RecSys Intro; Funnel Architecture; Candidates Generation	recsys-retrieval		4	1
+s073	[Univalent vs multivalent features, pooling vs self-attention; delayed feedback]	recsys-retrieval		4	4
+s074	Ranking — Ranking evaluation metrics: Precision@K, Recall@K	recsys-ranking		5	2
+s075	MRR; MAP@K; DCG / NDCG	recsys-ranking		4	3
+s076	Learning to Rank — Point Wise Ranking; Pair Wise Methods; LambdaMART	recsys-ranking		5	4
+s077	[How ranking data looks; LambdaMART lambda computation; List Wise Methods]	recsys-ranking		4	3
+s078	ListNet	recsys-ranking		4	4
+s079	Pros & Cons for GBT in RecSys	recsys-ranking		5	3
+s080	Popular Architecture RecSys (including CTR prediction) — Wide & Deep	recsys-ranking		4	2
+s081	Deep & Cross Networks (DCN) (DCN V2)	recsys-ranking		4	2
+s082	Cross Network · Cons of Deep & Cross Network · DCN V2	recsys-ranking		4	4
+s083	[DCN-V2: cross layer, low-rank, stacked vs parallel, mixture of low-rank experts]	recsys-ranking		4	2
+s084	[DCN-V2: mixture of low-rank experts, parallel structure, loss]	recsys-ranking		5	1
+s085	Filtering in Recommender systems — Bloom filters	recsys-advanced		4	3
+s086	[Bloom filter lookup] · Hash Embeddings	recsys-advanced		4	3
+s087	Transformers in Recommendation Systems · Transformer for Next Sequence Prediction	recsys-advanced		4	3
+s088	[Transformer next-movie prediction: vocab, sequences, split, DataLoader]	recsys-advanced		4	4
+s089	[Transformer next-movie prediction: model, hyperparameters, training loop]	recsys-advanced		4	3
+s090	YouTube Music Rec Sys	recsys-advanced		4	1
+s091	[YouTube Music: vector projections, transformer intuition, ranker + transformer, loss]	recsys-advanced		4	0
+s092	Transformers of RecSys – Vinija · Pinterest Product Recommendation System	recsys-advanced		4	1
+s093	[Pinterest: challenges, purchase-optimization architecture, ItemSage intro]	recsys-advanced		4	1
+s094	[ItemSage: purchase-optimized embeddings, embedding-based candidates, architecture]	recsys-advanced		4	3
+s095	[ItemSage training: positives, minibatch, softmax loss, negatives]	recsys-advanced		4	2
+s096	Features & labels · Embeddings to Purchase Probability Estimation	recsys-advanced		4	4
+s097	Purchase Prediction Model · Previous Ranker with Multiple Heads	recsys-advanced		4	2
+s098	Biases in Recommendation System	recsys-advanced		4	3
+s099	Selection Bias · Duration Bias · Quantile Based Watch Time Prediction	recsys-advanced		4	2
+s100	Single Interest Bias · Cold Start Problem	recsys-advanced		4	2
+s101	[ChatGPT answer: does hashing help cold start?]	recsys-advanced		3	1
+s102	LSH (Locality Sensitive Hashing) using minhash	vector-search		4	1
+s103	[MinHash & LSH banding illustrations + AI-assistant summary]	vector-search		4	0
+s104	Framework · Clarifying Requirements	mlsd-framework		4	0
+s105	Framing as ML task · Data Preparation / feature engineering	mlsd-framework		4	1
+s106	[RAG indexing sketch: offline vs online]	vector-search		4	1
+s107	Scaling LLM training — Why GPUs?	scaling-training		4	3
+s108	[Matrix multiplication parallelism; Llama 3.1 memory; Data Parallelism]	scaling-training		4	6
+s109	NCCL (Nvidia Collective Communication Lib) (NVLink)	scaling-training		4	3
+s110	Limitation of Data Parallelism / Pipeline Parallelism	scaling-training		4	3
+s111	[Column & row (tensor) parallelism; FSDP intro; How DDP works]	scaling-training		4	5
+s112	[FSDP units, FlatParameter sharding, all-gather & reduce-scatter]	scaling-training		4	2
+s113	Other optimization techniques / Quantization (floating-point formats)	efficient-inference		4	4
+s114	[Quantization: int8 arithmetic, quantize/dequantize error]	efficient-inference		4	2
+s115	[Asymmetric vs symmetric quantization; asymmetric formulas]	efficient-inference		4	2
+s116	[Symmetric quantization; integer case; dynamic quantization; choosing the range]	efficient-inference		4	1
+s117	[Choosing the range (MSE, cross-entropy); Post-Training Quantization; observers in PyTorch]	efficient-inference		4	2
+s118	[PTQ calibration: observers record min/max]	efficient-inference		4	3
+s119	Mixed Precision Training	scaling-training		4	4
+s120	Flash Attention	efficient-inference		4	3
+s121	[FlashAttention: tiling and recomputation]	efficient-inference		3	2
+s122	Paged Attention	efficient-inference		4	1
+s123	[vLLM: KV-cache waste, logical vs physical KV blocks, memory efficiency]	efficient-inference		4	0
+s124	Speculative Decoding / Summary of all LLM Inference Optimization	efficient-inference		4	4
+s125	[LLM inference optimization summary (cont.)]	efficient-inference		4	4
+s126	Inference Engines/Frameworks; ONNX (Open Neural Network Exchange)	efficient-inference		4	2
+s127	DoorDash — ML platform / Feature Platform	feature-stores-serving		4	1
+s128	Model Training & Management / Model Prediction Service / MLflow	feature-stores-serving		4	1
+s129	Scaling online predictions — Challenges / Horizontal Scaling	feature-stores-serving		4	2
+s130	Latencies observed across models / Next strategy — Model Isolation	feature-stores-serving		4	2
+s131	[DoorDash: feature-store shard limit; Optimization (Phase 3)]	feature-stores-serving		5	2
+n001	[Notebook cover]	cover		5	0
+n002	Sequence Modeling	rnn-sequences		4	1
+n003	Character RNN	rnn-sequences		4	3
+n004	Advantage of character RNN over word RNN; Implementation of char RNN - PyTorch: Concepts	rnn-sequences		4	5
+n005	LSTM Cell Class; PyTorch Implementation	rnn-sequences		4	3
+n006	[Char RNN code: char_to_tensor, draw_random_sample, model class]	rnn-sequences		4	2
+n007	[Char RNN code: model/optimizer init, training loop, evaluate with priming]	rnn-sequences		4	5
+n008	[Char RNN code: sampling with temperature]	rnn-sequences		5	3
+n009	RNNs with Attention; Detour: What's BLEU score?	transformers		4	1
+n010	BLEU Score on Bi-grams	transformers		4	4
+n011	Back to RNNs with Attention	transformers		3	4
+n012	Attention is all we need!; A very basic form of Self-attention	transformers		4	3
+n013	Self Attention - Attention is all you need!	transformers		4	3
+n014	[Self-Attention Mechanism: dimensions; all A_i in parallel]	transformers		4	3
+n015	[Self-Attention Mechanism (Scaled Dot Product Attention)]	transformers		4	1
+n016	Multi-head Attention	transformers		4	2
+n017	[Multi-head output projection W_o; residual connections]	transformers		3	1
+n018	Transformer Architecture (Scaled Dot-Product Attention Recap; multi-head part)	transformers		3	2
+n019	[Transformer architecture: encoder/decoder stack, residuals, masked decoder]	transformers		4	4
+n020	Positional Encodings	transformers		4	3
+n021	Why relative positions are better?; RoPE	transformers		4	2
+n022	[RoPE: relative-position derivation, 2-D blocks, frequency & rotation speed]	transformers		4	1
+n023	[RoPE: high/low frequencies, long-range dependencies, Llama base N]	transformers		5	3
+n024	What if m > L_train?	transformers		4	2
+n025	Coming back to RoPE	transformers		4	2
+n026	Coming Back to Transformers	transformers	norm-init	3	6
+n027	GPT-V1 key concepts	pretrained-lms		4	1
+n028	BERT - Bi-directional Encoder Representation from Transformer	pretrained-lms		4	4
+n029	[WordPiece training; BERT pre-training data and MLM]	pretrained-lms		3	3
+n030	[BERT NSP; pre-training & downstream tasks; general training approach]	pretrained-lms		4	3
+n031	Fine-tuning	pretrained-lms		4	2
+n032	Additional Nuggets on BERT!	pretrained-lms		4	1
+n033	GPT-V2 (1.5 billion parameters)	pretrained-lms		4	4
+n034	GPT-V3 (Language models are few shot learners)	pretrained-lms		4	5
+n035	Back to GPT-V3	pretrained-lms		4	1
+n036	BART - Bidirectional Auto-Regressive Transformer	pretrained-lms		4	2
+n037	Transformer in PyTorch	pretrained-lms		4	3
+n038	[Tokenizer output and PyTorch Dataset class]	pretrained-lms		4	4
+n039	[DataLoaders, loading DistilBERT, training loop]	pretrained-lms		4	3
+n040	[Evaluation step and accuracy function]	pretrained-lms		4	3
+n041	OBJECT DETECTION	cnn		4	4
+n042	[IoU threshold; YOLO motivation]	cnn		4	2
+n043	[YOLO output tensor]	cnn		5	2
+n044	Activation functions	nn-fundamentals		4	2
+n045	[Blank page]	blank		5	0

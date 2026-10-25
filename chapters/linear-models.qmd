@@ -1,0 +1,9 @@
+# Linear models: least squares, logistic & softmax regression, GLMs {#sec-linear-models}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** least squares as MLE, logistic, exponential family, GLMs, softmax.
+
+**Source notes:** c062–c076 (classical notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

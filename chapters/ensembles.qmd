@@ -1,0 +1,9 @@
+# Ensembles: bagging, random forests, boosting & stacking {#sec-ensembles}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** voting, bagging, boosting, AdaBoost, GBM, XGBoost, LightGBM, RF, stacking.
+
+**Source notes:** r012–r027 (Raschka notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

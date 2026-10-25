@@ -1,0 +1,9 @@
+# Hypothesis testing: t, chi-square, ANOVA, KS & multiple testing {#sec-hypothesis-tests}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** errors, p-values, chi-square, ANOVA, Levene, Tukey.
+
+**Source notes:** c025–c037 (classical notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

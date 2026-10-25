@@ -1,0 +1,44 @@
+order	part	chapter_id	title	interview_weight	expansion_needed
+F1	Front matter	preface	Preface: how this book was built from 470 pages of notes	-	new
+F2	Front matter	how-to-use	How to use this book (chapter anatomy, 2/6/12-week study plans)	-	new
+F3	Front matter	interview-loop	The MLE interview loop: rounds, signals, and how to prepare	-	new
+1	I. Mathematical & statistical foundations	prob-bayes	Probability, Bayes' theorem & distributions	high	MAP vs MLE preview; expectation/variance rules
+2	I. Mathematical & statistical foundations	linalg-mvn	Linear algebra & the multivariate Gaussian	high	matrix calculus basics; norms
+3	I. Mathematical & statistical foundations	estimation-optim	Estimation & optimization: MLE, convexity, Jensen, gradient descent, Lagrange	high	MAP; Newton's method; constrained optimization (thin in notes)
+4	I. Mathematical & statistical foundations	clt-ci	Sampling distributions, the CLT & confidence intervals	medium	-
+5	I. Mathematical & statistical foundations	hypothesis-tests	Hypothesis testing: t, chi-square, ANOVA, KS & multiple testing	medium	-
+6	I. Mathematical & statistical foundations	regression-analysis	Regression analysis: inference, diagnostics & model building	medium	-
+7	II. Core ML concepts	generalization	Generalization: bias–variance, double descent & regularization	very high	-
+8	II. Core ML concepts	model-evaluation	Model evaluation & selection: holdout, bootstrap, cross-validation, tuning, comparing models	very high	-
+9	II. Core ML concepts	metrics-imbalance	Metrics & imbalanced data	very high	confusion matrix, precision/recall/F1, PR curves, calibration (thin in notes)
+10	II. Core ML concepts	features	Feature engineering & feature selection	high	encoding categorical/high-cardinality features, leakage
+11	III. Classical models	linear-models	Linear models: least squares, logistic & softmax regression, GLMs	very high	-
+12	III. Classical models	generative-classifiers	Generative classifiers: GDA & Naive Bayes	high	-
+13	III. Classical models	kernels-svm	Kernel methods & SVMs	medium	SVM margin, hinge loss, dual (absent from notes)
+14	III. Classical models	decision-trees	Decision trees	very high	-
+15	III. Classical models	ensembles	Ensembles: bagging, random forests, boosting & stacking	very high	-
+16	III. Classical models	clustering-em	Clustering & mixture models: k-means, GMMs & EM	high	DBSCAN/hierarchical (optional)
+17	III. Classical models	dim-reduction	Dimensionality reduction: PCA, SVD & factor analysis	high	t-SNE/UMAP (optional)
+18	IV. Deep learning	nn-fundamentals	Neural network fundamentals: MLPs, activations & backpropagation	very high	backpropagation, computational graphs, universal approximation (thin in notes)
+19	IV. Deep learning	dl-optimization	Optimizing deep networks: SGD, momentum, RMSProp, Adam & LR schedules	very high	AdamW, warmup + cosine schedules
+20	IV. Deep learning	dl-regularization	Regularizing deep networks: augmentation, early stopping, weight decay & dropout	high	-
+21	IV. Deep learning	norm-init	Normalization & initialization: BatchNorm, LayerNorm, Xavier & He	high	RMSNorm, pre-norm vs post-norm
+22	IV. Deep learning	cnn	Convolutional networks, architectures, transfer learning & detection	high	-
+23	IV. Deep learning	rnn-sequences	Recurrent networks & sequence modeling: RNN, LSTM, GRU, char-RNN	medium	-
+24	IV. Deep learning	autoencoders-vae	Autoencoders & variational autoencoders	medium	-
+25	IV. Deep learning	gans	Generative adversarial networks (and what came next)	medium	diffusion models, WGAN-GP, FID (absent from notes)
+26	V. Transformers & LLMs	transformers	Attention & the transformer: self-attention, multi-head, positional encodings, RoPE	very high	KV cache intuition, GQA/MQA
+27	V. Transformers & LLMs	pretrained-lms	Pretrained language models & fine-tuning: GPT, BERT, BART	very high	instruction tuning, RLHF/DPO, LoRA (absent from notes)
+28	V. Transformers & LLMs	scaling-training	Scaling training: parallelism, DDP/FSDP & mixed precision	high	ZeRO stages, activation checkpointing
+29	V. Transformers & LLMs	efficient-inference	Efficient inference: quantization, FlashAttention, PagedAttention, speculative decoding	high	-
+30	VI. ML system design	mlsd-framework	The ML system design interview: a framework	very high	full worked walkthrough (thin in notes)
+31	VI. ML system design	data-infra	Data infrastructure: databases, CAP, caching & streaming	medium	-
+32	VI. ML system design	feature-stores-serving	Production ML: feature stores, pipelines & serving at scale	high	-
+33	VI. ML system design	monitoring-mlops	Data validation, monitoring & MLOps	high	-
+34	VI. ML system design	ab-testing	Online experimentation & A/B testing	very high	novelty effects, CUPED, interleaving (thin in notes)
+35	VI. ML system design	vector-search	Embeddings, vector search & retrieval (incl. RAG)	very high	RAG pipeline end-to-end (one page in notes)
+36	VI. ML system design	recsys-retrieval	Recommender systems I: funnel architecture, retrieval & two-tower models	very high	-
+37	VI. ML system design	recsys-ranking	Recommender systems II: ranking, CTR models & learning to rank	very high	-
+38	VI. ML system design	recsys-advanced	Recommender systems III: sequence models, filtering, biases & case studies	high	-
+39	VII. Interview toolkit	puzzles-sampling	Probability & sampling puzzles for coding rounds	medium	-
+A	Appendices	appendices	Notation · Question bank · Cheat sheets · Glossary · References · Index	-	new

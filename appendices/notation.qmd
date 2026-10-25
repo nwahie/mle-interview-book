@@ -1,0 +1,76 @@
+# Notation {#sec-notation}
+
+The whole book uses one set of symbols. Different courses and papers use different conventions, so the last table shows how to translate the most common ones.
+
+## Data
+
+| Symbol | Meaning |
+|---|---|
+| $n$ | number of training examples |
+| $d$ | number of features (input dimension) |
+| $\mathbf{x}^{(i)} \in \mathbb{R}^d$ | the $i$-th training example, a column vector |
+| $x_j^{(i)}$ | feature $j$ of example $i$ |
+| $y^{(i)}$ | the label (target) of example $i$ |
+| $\mathbf{X} \in \mathbb{R}^{n \times d}$ | design matrix: row $i$ is $(\mathbf{x}^{(i)})^\top$ |
+| $\mathbf{y} \in \mathbb{R}^{n}$ | vector of labels |
+| $\mathcal{D} = \{(\mathbf{x}^{(i)}, y^{(i)})\}_{i=1}^{n}$ | a dataset |
+| $K$ | number of classes (or clusters) |
+| $B$ | minibatch size |
+
+## Models, losses and optimization
+
+| Symbol | Meaning |
+|---|---|
+| $\boldsymbol{\theta}$ | all parameters of a model |
+| $\mathbf{w}, b$ | weights and bias, when written separately |
+| $h_{\boldsymbol{\theta}}(\mathbf{x})$ or $f(\mathbf{x})$ | the model's prediction function |
+| $\hat{y}$ | a prediction |
+| $\ell(\hat{y}, y)$ | loss on one example |
+| $J(\boldsymbol{\theta}) = \frac{1}{n}\sum_{i=1}^{n} \ell(\hat{y}^{(i)}, y^{(i)})$ | average training loss (cost) |
+| $L(\boldsymbol{\theta})$ and $\log L(\boldsymbol{\theta})$ | likelihood and log-likelihood |
+| $\eta$ | learning rate |
+| $\lambda$ | regularization strength |
+| $\nabla_{\boldsymbol{\theta}} J$ | gradient of $J$ with respect to $\boldsymbol{\theta}$ |
+| $\sigma(z) = 1/(1+e^{-z})$ | the sigmoid (logistic) function |
+
+## Probability and statistics
+
+| Symbol | Meaning |
+|---|---|
+| $P(A)$ | probability of an event $A$ |
+| $p(x)$ | probability mass or density function |
+| $\mathbb{E}[X]$, $\operatorname{Var}(X)$, $\operatorname{Cov}(X, Y)$ | expectation, variance, covariance |
+| $\mathcal{N}(\mu, \sigma^2)$ | normal distribution with mean $\mu$ and **variance** $\sigma^2$ |
+| $\mathcal{N}(\boldsymbol{\mu}, \boldsymbol{\Sigma})$ | multivariate normal with mean vector $\boldsymbol{\mu}$ and covariance matrix $\boldsymbol{\Sigma}$ |
+| $\mathbb{1}\{\cdot\}$ | indicator: 1 if the condition holds, else 0 |
+| $\log$ | natural logarithm ($\log_2$ is written explicitly) |
+
+## Linear algebra
+
+| Symbol | Meaning |
+|---|---|
+| $a$, $\mathbf{a}$, $\mathbf{A}$ | scalar, column vector, matrix |
+| $\mathbf{A}^\top$, $\mathbf{A}^{-1}$, $\lvert \mathbf{A} \rvert$ | transpose, inverse, determinant |
+| $\lVert \mathbf{a} \rVert_2$, $\lVert \mathbf{a} \rVert_1$ | Euclidean ($\ell_2$) norm and $\ell_1$ norm |
+| $\mathbf{I}$ | identity matrix |
+| $\mathbf{X} = \mathbf{U}\mathbf{S}\mathbf{V}^\top$ | singular value decomposition (singular values in $\mathbf{S}$, so they never clash with the covariance $\boldsymbol{\Sigma}$) |
+
+## Neural networks and sequences
+
+| Symbol | Meaning |
+|---|---|
+| $L$ | number of layers |
+| $\mathbf{W}^{[l]}, \mathbf{b}^{[l]}$ | weights and biases of layer $l$ |
+| $\mathbf{h}^{[l]}$ | activations (outputs) of layer $l$ |
+| $T$ | sequence length; $\mathbf{x}_t$ is the input at step $t$ |
+| $\mathbf{Q}, \mathbf{K}, \mathbf{V}$ | query, key and value matrices in attention |
+| $d_{\text{model}}$, $d_k$, $h$ | model width, key dimension, number of attention heads |
+
+## Translating other conventions
+
+| Source | Examples | Features | Learning rate | Other differences |
+|---|---|---|---|---|
+| This book | $n$ | $d$ | $\eta$ | vectors and matrices in bold |
+| Stanford CS229 notes | $m$ (older) or $n$ (newer) | $n$ (older) or $d$ (newer) | $\alpha$ | vectors not bold |
+| Raschka's lecture notes | $n$ | $m$ | $\eta$ | |
+| Factor analysis texts | | | | noise covariance $\boldsymbol{\Psi}$ (some notes write $\Phi$) |

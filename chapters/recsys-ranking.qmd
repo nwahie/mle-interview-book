@@ -1,0 +1,9 @@
+# Recommender systems II: ranking, CTR models & learning to rank {#sec-recsys-ranking}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** YouTube ranking features, weighted logistic regression; ranking metrics, LTR (pointwise/pairwise/listwise, LambdaMART), GBTs, Wide & Deep, DCN/DCN-V2.
+
+**Source notes:** s069–s071, s074–s084 (ML-system-design notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

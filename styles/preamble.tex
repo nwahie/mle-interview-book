@@ -1,0 +1,19 @@
+% Index: add entries with \index{term} in chapter text during the final editing pass.
+\usepackage{imakeidx}
+\makeindex[intoc]
+
+% Wrap long code lines so nothing runs into the margin (KDP rejects such PDFs).
+\usepackage{fvextra}
+\DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,commandchars=\\\{\}}
+
+% Let pages end short rather than stretch vertical space.
+\raggedbottom
+
+% Bold Greek vectors (\boldsymbol{\theta}): under LuaLaTeX, unicode-math needs \symbfit.
+\makeatletter
+\@ifpackageloaded{unicode-math}{\renewcommand{\boldsymbol}[1]{\symbfit{#1}}}{}
+\makeatother
+
+% Room for two-digit chapter numbers (and 14.10-style sections) in the table of contents.
+\RedeclareSectionCommand[tocnumwidth=2.3em]{chapter}
+\RedeclareSectionCommand[tocindent=2.3em, tocnumwidth=3.1em]{section}

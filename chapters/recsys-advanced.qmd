@@ -1,0 +1,9 @@
+# Recommender systems III: sequence models, filtering, biases & case studies {#sec-recsys-advanced}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** Bloom filters, hash embeddings, transformers in RecSys, YouTube Music, Pinterest, biases, cold start.
+
+**Source notes:** s085–s101 (ML-system-design notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

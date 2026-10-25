@@ -1,0 +1,11 @@
+# Probability, Bayes' theorem & distributions {#sec-prob-bayes}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** Bayes: librarian/farmer, disease test; discrete & continuous distributions; beta, multinomial.
+
+**Source notes:** c001–c003, c011–c015, r067–r068 (Raschka notebook, classical notebook).
+
+**Not in the notes, to add:** MAP vs MLE preview; expectation/variance rules.
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

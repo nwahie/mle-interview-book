@@ -1,0 +1,11 @@
+# Attention & the transformer: self-attention, multi-head, positional encodings, RoPE {#sec-transformers}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** RNN attention, BLEU, self-attention, MHA, transformer, positional encodings, RoPE, LayerNorm.
+
+**Source notes:** n009–n026 (char-RNN/transformer notebook).
+
+**Not in the notes, to add:** KV cache intuition, GQA/MQA.
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

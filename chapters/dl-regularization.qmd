@@ -1,0 +1,9 @@
+# Regularizing deep networks: augmentation, early stopping, weight decay & dropout {#sec-dl-regularization}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** overfitting, generalization techniques overview; learning curves, data augmentation; augmentation, early stopping, L2/weight decay, dropout.
+
+**Source notes:** d001–d002, d003, d004–d010 (deep-learning notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

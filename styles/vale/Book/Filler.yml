@@ -1,0 +1,15 @@
+extends: existence
+message: "Cut the filler word '%s'."
+level: warning
+ignorecase: true
+tokens:
+  - simply
+  - obviously
+  - clearly
+  - basically
+  - essentially
+  - of course
+  - very
+  - really
+  - just
+  - quite

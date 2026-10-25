@@ -1,0 +1,11 @@
+# Estimation & optimization: MLE, convexity, Jensen, gradient descent, Lagrange {#sec-estimation-optim}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** convexity, Jensen's inequality.
+
+**Source notes:** c122 (classical notebook).
+
+**Not in the notes, to add:** MAP; Newton's method; constrained optimization (thin in notes).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

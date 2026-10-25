@@ -1,0 +1,9 @@
+# Efficient inference: quantization, FlashAttention, PagedAttention, speculative decoding {#sec-efficient-inference}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** number formats, quantization, PTQ; FlashAttention, PagedAttention, speculative decoding, engines, ONNX.
+
+**Source notes:** s113–s118, s120–s126 (ML-system-design notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

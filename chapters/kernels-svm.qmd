@@ -1,0 +1,11 @@
+# Kernel methods & SVMs {#sec-kernels-svm}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** feature maps, kernel trick, valid kernels, RBF.
+
+**Source notes:** c095–c103 (classical notebook).
+
+**Not in the notes, to add:** SVM margin, hinge loss, dual (absent from notes).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

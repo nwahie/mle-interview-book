@@ -1,0 +1,9 @@
+# Production ML: feature stores, pipelines & serving at scale {#sec-feature-stores-serving}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** Zomato kitchen-prep-time case study; Zomato feature stores, MLflow, serving, feature enricher; DoorDash ML platform.
+
+**Source notes:** s029, s036–s039, s127–s131 (ML-system-design notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

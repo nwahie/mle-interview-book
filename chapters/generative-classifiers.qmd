@@ -1,0 +1,9 @@
+# Generative classifiers: GDA & Naive Bayes {#sec-generative-classifiers}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** generative vs discriminative, GDA set-up; GDA MLE, boundary, GDA vs LR, Naive Bayes, Laplace smoothing.
+
+**Source notes:** c077–c079, c083–c094 (classical notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

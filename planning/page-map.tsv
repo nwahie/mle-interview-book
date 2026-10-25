@@ -1,0 +1,94 @@
+pages	chapter_id	role	note
+c001-c003	prob-bayes	primary	Bayes: librarian/farmer, disease test
+c004	puzzles-sampling	primary	rejection sampling, rand7→rand10, reservoir intro; speculative sampling → efficient-inference
+c004	efficient-inference	also	speculative sampling mention
+c005-c010	puzzles-sampling	primary	reservoir sampling + proofs
+c011-c015	prob-bayes	primary	discrete & continuous distributions
+c016-c024	clt-ci	primary	sampling distributions, CLT, SE, t, CIs
+c025-c037	hypothesis-tests	primary	errors, p-values, chi-square, ANOVA, Levene, Tukey
+c038-c061	regression-analysis	primary	OLS inference, diagnostics, VIF, CI vs PI, model selection, causation, transforms, dummies, interactions
+c062-c076	linear-models	primary	least squares as MLE, logistic, exponential family, GLMs, softmax
+c063-c065	estimation-optim	also	MLE worked example
+c077-c079	generative-classifiers	primary	generative vs discriminative, GDA set-up
+c080-c082	linalg-mvn	primary	covariance vs correlation, covariance matrix, multivariate Gaussian
+c080-c082	generative-classifiers	also	used by GDA
+c083-c094	generative-classifiers	primary	GDA MLE, boundary, GDA vs LR, Naive Bayes, Laplace smoothing
+c095-c103	kernels-svm	primary	feature maps, kernel trick, valid kernels, RBF
+c104-c105	nn-fundamentals	primary	non-linear models, GD → SGD → mini-batch
+c104-c105	estimation-optim	also	GD/SGD
+c106-c113	generalization	primary	bias–variance, double descent, implicit regularization, L1/L2/L0, train/val/test
+c114	clustering-em	primary	k-means start
+c114	monitoring-mlops	also	applied ML advice: distribution shift
+c115-c121	clustering-em	primary	k-means++, choosing k, GMM, E-step
+c122	estimation-optim	primary	convexity, Jensen's inequality
+c122	clustering-em	also	detour inside EM
+c123-c128	clustering-em	primary	EM derivation, ELBO, EM for GMM
+c129-c130	dim-reduction	primary	factor analysis motivation (singular Σ when n ≪ d)
+c129-c130	linalg-mvn	also	rank, inverse, determinant
+c131-c134	linalg-mvn	primary	determinant, eigenvectors/eigenvalues, diagonalization
+c135-c141	dim-reduction	primary	factor analysis model, PCA set-up
+c138	linalg-mvn	also	marginal & conditional Gaussians
+c142-c144	linalg-mvn	primary	spectral theorem, quadratic forms, max xᵀAx
+c142-c144	dim-reduction	also	PCA as top eigenvector
+c145-c149	dim-reduction	primary	PCA (Ng), Lagrangian, choosing k, SVD, PCA via SVD
+c148-c149	linalg-mvn	also	SVD
+x001	dim-reduction	duplicate	second photo of c146
+d001-d002	dl-regularization	primary	overfitting, generalization techniques overview
+d003	dl-regularization	primary	learning curves, data augmentation
+d003	model-evaluation	also	learning curves
+d004-d010	dl-regularization	primary	augmentation, early stopping, L2/weight decay, dropout
+d011-d014	norm-init	primary	input normalization, BatchNorm
+d015	norm-init	primary	weight init intro
+d015	dl-optimization	also	power-of-2 batch sizes
+d016-d020	norm-init	primary	Xavier, He, what not to do, PyTorch init
+d021-d028	dl-optimization	primary	mini-batch, LR decay/schedulers, checkpoints, momentum, RMSProp, Adam
+d029-d039	cnn	primary	conv basics, VGG, ResNet, GAP, transfer learning
+d040-d049	rnn-sequences	primary	RNN, BPTT, LSTM, GRU, embeddings, IMDB LSTM
+d050-d065	autoencoders-vae	primary	AE, conv AE, transposed conv, denoising/sparse AE, VAE, latent arithmetic
+d050-d051	dim-reduction	also	autoencoder vs PCA
+d066-d077	gans	primary	GAN theory, training, failure modes, PyTorch, tips
+r001	-	cover	notebook cover
+r002-r011	decision-trees	primary	trees, complexity, entropy/Gini, pruning, regression trees
+r012-r027	ensembles	primary	voting, bagging, boosting, AdaBoost, GBM, XGBoost, LightGBM, RF, stacking
+r015	generalization	also	bias–variance examples
+r028-r030	generalization	primary	bias–variance for squared and 0-1 loss
+r031-r049	model-evaluation	primary	holdout, CIs, bootstrap, .632, CV, grid/random search, 1-SE, McNemar, nested CV
+r045-r047	hypothesis-tests	also	McNemar, multiple comparisons
+r050-r053	metrics-imbalance	primary	balanced accuracy, ROC/AUC, micro/macro/weighted
+r054-r066	features	primary	filter/wrapper/embedded selection, permutation importance, RFE, SFS
+r067-r068	prob-bayes	primary	beta, multinomial
+r068	hypothesis-tests	also	Bonferroni / multiple testing
+r069-r071	puzzles-sampling	primary	rejection sampling, rand7→rand10, rand2→rand7
+s001	-	cover	notebook cover
+s002-s009	data-infra	primary	DB types, ACID/BASE, CAP, MongoDB, Cassandra, Redis
+s010-s021	vector-search	primary	vector DBs, LSH, TF-IDF, BM25, FAISS, IVF, PQ, HNSW
+s022-s024	metrics-imbalance	primary	class imbalance, SMOTE, ADASYN, cost-sensitive
+s025-s027	ab-testing	primary	A/B testing: metrics, power, sample size, analysis
+s028	mlsd-framework	primary	ML pipeline overview
+s029	feature-stores-serving	primary	Zomato kitchen-prep-time case study
+s030-s035	data-infra	primary	Flink, Kafka
+s036-s039	feature-stores-serving	primary	Zomato feature stores, MLflow, serving, feature enricher
+s040-s051	monitoring-mlops	primary	ingestion, validation, skew, monitoring, drift, MLOps levels
+s043-s044	features	also	feature engineering
+s046-s047	hypothesis-tests	also	KS test, KL divergence
+s052-s068	recsys-retrieval	primary	retrieval & ranking architecture, two-tower, H&M implementation, bandits, YouTube candidate generation
+s069-s071	recsys-ranking	primary	YouTube ranking features, weighted logistic regression
+s072-s073	recsys-retrieval	primary	funnel, candidate generation, multivalent features
+s074-s084	recsys-ranking	primary	ranking metrics, LTR (pointwise/pairwise/listwise, LambdaMART), GBTs, Wide & Deep, DCN/DCN-V2
+s085-s101	recsys-advanced	primary	Bloom filters, hash embeddings, transformers in RecSys, YouTube Music, Pinterest, biases, cold start
+s102-s103	vector-search	primary	MinHash LSH
+s104-s105	mlsd-framework	primary	framework: requirements, framing, data
+s106	vector-search	primary	RAG indexing sketch
+s107-s112	scaling-training	primary	GPUs, data/pipeline/tensor parallelism, NCCL, DDP, FSDP
+s113-s118	efficient-inference	primary	number formats, quantization, PTQ
+s119	scaling-training	primary	mixed precision
+s120-s126	efficient-inference	primary	FlashAttention, PagedAttention, speculative decoding, engines, ONNX
+s127-s131	feature-stores-serving	primary	DoorDash ML platform
+n001	-	cover	notebook cover
+n002-n008	rnn-sequences	primary	sequence modeling, char-RNN, temperature sampling
+n009-n026	transformers	primary	RNN attention, BLEU, self-attention, MHA, transformer, positional encodings, RoPE, LayerNorm
+n026	norm-init	also	BatchNorm vs LayerNorm
+n027-n040	pretrained-lms	primary	GPT-1/2/3, BERT, BART, WordPiece, DistilBERT fine-tuning
+n041-n043	cnn	primary	object detection, IoU, YOLO
+n044	nn-fundamentals	primary	activation functions
+n045	-	blank	blank page

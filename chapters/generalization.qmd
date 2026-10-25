@@ -1,0 +1,9 @@
+# Generalization: bias–variance, double descent & regularization {#sec-generalization}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** bias–variance, double descent, implicit regularization, L1/L2/L0, train/val/test; bias–variance for squared and 0-1 loss.
+
+**Source notes:** c106–c113, r028–r030 (Raschka notebook, classical notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

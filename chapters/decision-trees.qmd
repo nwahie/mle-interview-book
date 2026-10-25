@@ -1,0 +1,9 @@
+# Decision trees {#sec-decision-trees}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** trees, complexity, entropy/Gini, pruning, regression trees.
+
+**Source notes:** r002–r011 (Raschka notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

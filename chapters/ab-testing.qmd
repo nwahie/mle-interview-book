@@ -1,0 +1,11 @@
+# Online experimentation & A/B testing {#sec-ab-testing}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** A/B testing: metrics, power, sample size, analysis.
+
+**Source notes:** s025–s027 (ML-system-design notebook).
+
+**Not in the notes, to add:** novelty effects, CUPED, interleaving (thin in notes).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

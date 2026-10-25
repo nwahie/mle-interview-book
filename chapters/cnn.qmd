@@ -1,0 +1,9 @@
+# Convolutional networks, architectures, transfer learning & detection {#sec-cnn}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** conv basics, VGG, ResNet, GAP, transfer learning; object detection, IoU, YOLO.
+
+**Source notes:** d029–d039, n041–n043 (char-RNN/transformer notebook, deep-learning notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

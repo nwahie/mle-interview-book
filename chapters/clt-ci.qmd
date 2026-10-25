@@ -1,0 +1,9 @@
+# Sampling distributions, the CLT & confidence intervals {#sec-clt-ci}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** sampling distributions, CLT, SE, t, CIs.
+
+**Source notes:** c016–c024 (classical notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

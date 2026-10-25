@@ -1,0 +1,5 @@
+# Question bank {#sec-question-bank}
+
+::: {.callout-note title="Not written yet"}
+Every interview question from every chapter, grouped by topic and difficulty, with a link back to its model answer. This appendix is compiled automatically once chapters are written.
+:::

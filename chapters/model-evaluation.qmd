@@ -1,0 +1,9 @@
+# Model evaluation & selection: holdout, bootstrap, cross-validation, tuning, comparing models {#sec-model-evaluation}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** holdout, CIs, bootstrap, .632, CV, grid/random search, 1-SE, McNemar, nested CV.
+
+**Source notes:** r031–r049 (Raschka notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

@@ -1,0 +1,47 @@
+# How to use this book {.unnumbered}
+
+## Who this book is for
+
+You have written code for a living, or you recently finished a degree. You have probably taken an ML course or two, and now you need to *explain*, *derive*, *implement* and *apply* these ideas under interview pressure. The book does not assume you remember the math: every step of a derivation is shown, and every term is explained the first time it appears.
+
+## How every chapter is organized
+
+| Section | What it gives you |
+|---|---|
+| **The 60-second answer** | What you would say if an interviewer asked "explain X" |
+| **Intuition** | The idea in plain language, with a picture |
+| **How it works** | Definitions, the algorithm and the key equations; full derivations are in expandable boxes |
+| **Worked example** | A small example done by hand, then checked in code |
+| **In code** | A from-scratch implementation, then the library call you would use at work |
+| **Practical notes** | Cost, hyperparameters, assumptions and failure modes |
+| **How it compares** | A table against the alternatives |
+| **Interview questions** | Easy, medium and hard questions with model answers and likely follow-ups |
+| **Common mistakes** | Misconceptions, including ones the author held while preparing |
+| **Cheat sheet** | The chapter on half a page |
+
+## Three ways to read a chapter
+
+- **Skim** (10 minutes): the 60-second answer and the cheat sheet.
+- **Study** (an hour): add the intuition, how it works and the interview questions.
+- **Master**: work through the derivations, run the code and read the practical notes.
+
+## Study plans
+
+Two-, six- and twelve-week plans will be added when the chapters are complete.
+
+## Running the code
+
+All code is Python and runs on a laptop CPU in seconds. This edition was built with:
+
+```{python}
+#| echo: false
+#| output: asis
+import platform
+from importlib.metadata import version
+
+packages = ["numpy", "scipy", "pandas", "scikit-learn", "statsmodels", "matplotlib", "torch"]
+print("| Package | Version |\n|---|---|")
+print(f"| Python | {platform.python_version()} |")
+for name in packages:
+    print(f"| {name} | {version(name)} |")
+```

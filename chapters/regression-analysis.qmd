@@ -1,0 +1,9 @@
+# Regression analysis: inference, diagnostics & model building {#sec-regression-analysis}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** OLS inference, diagnostics, VIF, CI vs PI, model selection, causation, transforms, dummies, interactions.
+
+**Source notes:** c038–c061 (classical notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

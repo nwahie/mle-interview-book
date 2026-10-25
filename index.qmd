@@ -1,0 +1,11 @@
+# Preface {.unnumbered}
+
+::: {.callout-note title="Work in progress"}
+This book is being written chapter by chapter. Chapters marked *Not written yet* list the notes they will be built from.
+:::
+
+This book is for people preparing for machine learning engineer, applied scientist and AI engineer interviews. Some readers are new graduates; many are software engineers moving into AI work. It covers what those interviews ask: the math and statistics underneath ML, the classical models, deep learning, transformers and LLMs, and ML system design.
+
+It grew out of more than 470 pages of handwritten notes made while preparing for these interviews. Every topic in those notes is in here, rewritten, re-derived and corrected, then turned into the kind of answer you can give out loud.
+
+Each chapter starts with a 60-second answer and ends with graded interview questions and a one-page cheat sheet. In between, it builds the intuition, works through the math step by step, and shows code you can run. *How to use this book* explains the layout and suggests study plans.

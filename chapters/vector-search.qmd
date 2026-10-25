@@ -1,0 +1,11 @@
+# Embeddings, vector search & retrieval (incl. RAG) {#sec-vector-search}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** vector DBs, LSH, TF-IDF, BM25, FAISS, IVF, PQ, HNSW; MinHash LSH; RAG indexing sketch.
+
+**Source notes:** s010–s021, s102–s103, s106 (ML-system-design notebook).
+
+**Not in the notes, to add:** RAG pipeline end-to-end (one page in notes).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

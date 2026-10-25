@@ -1,0 +1,9 @@
+# Probability & sampling puzzles for coding rounds {#sec-puzzles-sampling}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** rejection sampling, rand7$\to$rand10, reservoir intro; speculative sampling $\to$ efficient-inference; reservoir sampling + proofs; rejection sampling, rand7$\to$rand10, rand2$\to$rand7.
+
+**Source notes:** c004, c005–c010, r069–r071 (Raschka notebook, classical notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

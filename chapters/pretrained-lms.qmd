@@ -1,0 +1,11 @@
+# Pretrained language models & fine-tuning: GPT, BERT, BART {#sec-pretrained-lms}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** GPT-1/2/3, BERT, BART, WordPiece, DistilBERT fine-tuning.
+
+**Source notes:** n027–n040 (char-RNN/transformer notebook).
+
+**Not in the notes, to add:** instruction tuning, RLHF/DPO, LoRA (absent from notes).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

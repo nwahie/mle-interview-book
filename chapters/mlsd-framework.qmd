@@ -1,0 +1,11 @@
+# The ML system design interview: a framework {#sec-mlsd-framework}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** ML pipeline overview; framework: requirements, framing, data.
+
+**Source notes:** s028, s104–s105 (ML-system-design notebook).
+
+**Not in the notes, to add:** full worked walkthrough (thin in notes).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

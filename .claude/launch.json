@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "book-preview",
+      "runtimeExecutable": "quarto",
+      "runtimeArgs": ["preview", "--to", "html", "--port", "4321", "--no-browser"],
+      "port": 4321
+    },
+    {
+      "name": "book-static",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "4322", "--directory", "_book"],
+      "port": 4322
+    }
+  ]
+}

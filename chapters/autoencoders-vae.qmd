@@ -1,0 +1,9 @@
+# Autoencoders & variational autoencoders {#sec-autoencoders-vae}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** AE, conv AE, transposed conv, denoising/sparse AE, VAE, latent arithmetic.
+
+**Source notes:** d050–d065 (deep-learning notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

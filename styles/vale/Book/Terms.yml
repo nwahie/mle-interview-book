@@ -1,0 +1,23 @@
+extends: substitution
+message: "Use '%s' instead of '%s'."
+level: error
+ignorecase: false
+swap:
+  data set: dataset
+  data sets: datasets
+  mini-batch: minibatch
+  mini-batches: minibatches
+  hyper-parameter: hyperparameter
+  hyper-parameters: hyperparameters
+  back-propagation: backpropagation
+  back propagation: backpropagation
+  Pytorch: PyTorch
+  pytorch: PyTorch
+  Numpy: NumPy
+  numpy: NumPy
+  Tensorflow: TensorFlow
+  Scikit-learn: scikit-learn
+  sklearn: scikit-learn
+  Xgboost: XGBoost
+  XGboost: XGBoost
+  LightGbm: LightGBM

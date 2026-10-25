@@ -1,0 +1,11 @@
+# Feature engineering & feature selection {#sec-features}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** filter/wrapper/embedded selection, permutation importance, RFE, SFS.
+
+**Source notes:** r054–r066 (Raschka notebook).
+
+**Not in the notes, to add:** encoding categorical/high-cardinality features, leakage.
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

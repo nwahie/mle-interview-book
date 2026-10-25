@@ -1,0 +1,11 @@
+# Linear algebra & the multivariate Gaussian {#sec-linalg-mvn}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** covariance vs correlation, covariance matrix, multivariate Gaussian; determinant, eigenvectors/eigenvalues, diagonalization; spectral theorem, quadratic forms, max xᵀAx.
+
+**Source notes:** c080–c082, c131–c134, c142–c144 (classical notebook).
+
+**Not in the notes, to add:** matrix calculus basics; norms.
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

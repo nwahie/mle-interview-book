@@ -1,0 +1,11 @@
+# Dimensionality reduction: PCA, SVD & factor analysis {#sec-dim-reduction}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** factor analysis motivation (singular $\Sigma$ when n $\ll$ d); factor analysis model, PCA set-up; PCA (Ng), Lagrangian, choosing k, SVD, PCA via SVD.
+
+**Source notes:** c129–c130, c135–c141, c145–c149 (classical notebook).
+
+**Not in the notes, to add:** t-SNE/UMAP (optional).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

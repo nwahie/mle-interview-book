@@ -1,0 +1,9 @@
+# Data infrastructure: databases, CAP, caching & streaming {#sec-data-infra}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** DB types, ACID/BASE, CAP, MongoDB, Cassandra, Redis; Flink, Kafka.
+
+**Source notes:** s002–s009, s030–s035 (ML-system-design notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

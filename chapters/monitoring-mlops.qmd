@@ -1,0 +1,9 @@
+# Data validation, monitoring & MLOps {#sec-monitoring-mlops}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** ingestion, validation, skew, monitoring, drift, MLOps levels.
+
+**Source notes:** s040–s051 (ML-system-design notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

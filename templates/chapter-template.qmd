@@ -1,0 +1,95 @@
+# <Chapter title> {#sec-<id>}
+
+<!-- Every chapter follows this skeleton so readers always know where to look.
+     Delete the guidance comments when drafting. No emoji or Unicode math symbols: use LaTeX. -->
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** <one sentence: what signal this topic gives them>\
+**You should be able to:** <3–5 concrete abilities, e.g. "derive the gradient of the log-loss">\
+**Prerequisites:** @sec-<id>, @sec-<id>\
+**Interview frequency:** <medium | high | very high> · **Reading time:** about <n> minutes
+:::
+
+## The 60-second answer {#sec-<id>-short}
+
+<!-- What you would say if an interviewer asked "explain X" — 4–6 sentences, no math.
+     Readers short on time read only this section and the cheat sheet. -->
+
+## Intuition {#sec-<id>-intuition}
+
+<!-- Plain language plus one figure. Reuse the examples from the notes
+     (e.g. the librarian-vs-farmer story for Bayes). -->
+
+## How it works {#sec-<id>-how}
+
+<!-- Definitions, algorithm, key equations. Use the book notation (appendices/notation.qmd):
+     n examples, d features, x^{(i)} ∈ ℝ^d, θ parameters. -->
+
+::: {.callout-note title="Derivation" collapse="true"}
+<!-- Full step-by-step derivation from the notes, corrected. Collapsed on the web, expanded in print. -->
+:::
+
+## Worked example {#sec-<id>-example}
+
+<!-- A tiny numeric example worked by hand, then checked in code. -->
+
+```{python}
+#| label: <id>-example
+# verify the hand calculation
+```
+
+## In code {#sec-<id>-code}
+
+<!-- (1) from-scratch NumPy/PyTorch implementation (~30 lines, interview-style);
+     (2) the library call people use in practice (scikit-learn / PyTorch). -->
+
+## Practical notes {#sec-<id>-practical}
+
+<!-- Time/space complexity, hyperparameters and what they do, data assumptions,
+     when to use it and when not to, failure modes, how to debug. -->
+
+## How it compares {#sec-<id>-compare}
+
+| | <This method> | <Alternative A> | <Alternative B> |
+|---|---|---|---|
+| Assumptions | | | |
+| Complexity | | | |
+| When to prefer | | | |
+
+## Interview questions {#sec-<id>-questions}
+
+<!-- 6–12 questions, graded. Each one has a model answer, the follow-up an interviewer
+     usually asks next, and (optionally) the answer that is a red flag. -->
+
+::: {.callout-tip title="Q1 (easy). <question>" collapse="true"}
+**Answer.** …
+
+**Likely follow-up.** …
+:::
+
+::: {.callout-tip title="Q2 (medium). <question>" collapse="true"}
+**Answer.** …
+
+**Red flag.** …
+:::
+
+::: {.callout-tip title="Q3 (hard). <question>" collapse="true"}
+**Answer.** …
+:::
+
+## Common mistakes {#sec-<id>-mistakes}
+
+<!-- Misconceptions, including errors found in the original notes
+     (see source-notes/ERRATA.md) — "a mistake I made while preparing" is useful to readers. -->
+
+::: {.callout-warning title="Mistake: <short name>"}
+…
+:::
+
+## Cheat sheet {#sec-<id>-cheatsheet}
+
+<!-- Half a page, printable: key formulas, complexity, 5 facts to remember. -->
+
+## Further reading {#sec-<id>-reading}
+
+<!-- Cite the sources the notes were built from (lecture notes, papers, videos) with [@key]. -->

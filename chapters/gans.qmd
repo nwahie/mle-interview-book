@@ -1,0 +1,11 @@
+# Generative adversarial networks (and what came next) {#sec-gans}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** GAN theory, training, failure modes, PyTorch, tips.
+
+**Source notes:** d066–d077 (deep-learning notebook).
+
+**Not in the notes, to add:** diffusion models, WGAN-GP, FID (absent from notes).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

@@ -1,0 +1,9 @@
+/*-- scss:defaults --*/
+$font-size-root: 17px;
+
+/*-- scss:rules --*/
+// Long display equations scroll sideways instead of overflowing on small screens.
+.math.display {
+  overflow-x: auto;
+  overflow-y: hidden;
+}

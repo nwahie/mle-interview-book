@@ -1,0 +1,9 @@
+# Recommender systems I: funnel architecture, retrieval & two-tower models {#sec-recsys-retrieval}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** retrieval & ranking architecture, two-tower, H&M implementation, bandits, YouTube candidate generation; funnel, candidate generation, multivalent features.
+
+**Source notes:** s052–s068, s072–s073 (ML-system-design notebook).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

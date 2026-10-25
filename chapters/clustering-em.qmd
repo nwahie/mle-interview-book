@@ -1,0 +1,11 @@
+# Clustering & mixture models: k-means, GMMs & EM {#sec-clustering-em}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** k-means start; k-means++, choosing k, GMM, E-step; EM derivation, ELBO, EM for GMM.
+
+**Source notes:** c114, c115–c121, c123–c128 (classical notebook).
+
+**Not in the notes, to add:** DBSCAN/hierarchical (optional).
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

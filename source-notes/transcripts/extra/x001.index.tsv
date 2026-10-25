@@ -1,0 +1,2 @@
+page_id	source	title	topics	continuity	legibility_1to5	issue_count	notes
+x001	iCloud Photos.zip -> IMG_2068.JPG	[PCA — maximum-variance derivation -> eigenvectors of Sigma]	PCA; projection onto unit vector; maximize projected variance; u^T Sigma u; Lagrange multipliers; eigenvalue equation	duplicate of c146 (IMG_2221): continues from c145; continues on c147	4	4	DUPLICATE PHOTO of classical c146 (same physical page, shot 2025-03-20 vs 03-26); blue ink + red notes; covariance step written with scalar x^T u instead of outer product x x^T; largest-eigenvalue choice missing

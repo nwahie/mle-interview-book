@@ -1,0 +1,11 @@
+# Normalization & initialization: BatchNorm, LayerNorm, Xavier & He {#sec-norm-init}
+
+::: {.callout-note title="Not written yet"}
+**Planned content:** input normalization, BatchNorm; weight init intro; Xavier, He, what not to do, PyTorch init.
+
+**Source notes:** d011–d014, d015, d016–d020 (deep-learning notebook).
+
+**Not in the notes, to add:** RMSNorm, pre-norm vs post-norm.
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::
