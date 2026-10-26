@@ -64,22 +64,22 @@ Columns: **Pages** = primary source pages · **Also** = pages shared with anothe
 |---|---|---|---|---|---|---|---|---|---|
 | 26 | **Attention & the transformer: self-attention, multi-head, positional encodings, RoPE** `transformers` | n009–n026 | — | 18 | 6/16 | 15 | 10 | very high | KV cache intuition, GQA/MQA |
 | 27 | **Pretrained language models & fine-tuning: GPT, BERT, BART** `pretrained-lms` | n027–n040 | — | 14 | 7/14 | 8 | 10 | very high | instruction tuning, RLHF/DPO, LoRA (absent from notes) |
-| 28 | **Scaling training: parallelism, DDP/FSDP & mixed precision** `scaling-training` | s107–s112, s119 | — | 7 | 3/7 | 11 | 5 | high | ZeRO stages, activation checkpointing |
-| 29 | **Efficient inference: quantization, FlashAttention, PagedAttention, speculative decoding** `efficient-inference` | s113–s118, s120–s126 | c004 | 13 | 2/10 | 14 | 4 | high | - |
 
 ## VI. ML system design
 
 | # | Chapter | Pages | Also | n | Err (H/M) | ❓ | 🕳️ | Weight | Must add (not in notes) |
 |---|---|---|---|---|---|---|---|---|---|
-| 30 | **The ML system design interview: a framework** `mlsd-framework` | s028, s104–s105 | — | 3 | 0/0 | 0 | 2 | very high | full worked walkthrough (thin in notes) |
-| 31 | **Data infrastructure: databases, CAP, caching & streaming** `data-infra` | s002–s009, s030–s035 | — | 14 | 7/23 | 11 | 5 | medium | - |
-| 32 | **Production ML: feature stores, pipelines & serving at scale** `feature-stores-serving` | s029, s036–s039, s127–s131 | — | 10 | 0/5 | 11 | 2 | high | - |
-| 33 | **Data validation, monitoring & MLOps** `monitoring-mlops` | s040–s051 | c114 | 12 | 3/8 | 6 | 7 | high | - |
-| 34 | **Online experimentation & A/B testing** `ab-testing` | s025–s027 | — | 3 | 3/4 | 2 | 3 | very high | novelty effects, CUPED, interleaving (thin in notes) |
-| 35 | **Embeddings, vector search & retrieval (incl. RAG)** `vector-search` | s010–s021, s102–s103, s106 | — | 15 | 7/10 | 9 | 9 | very high | RAG pipeline end-to-end (one page in notes) |
-| 36 | **Recommender systems I: funnel architecture, retrieval & two-tower models** `recsys-retrieval` | s052–s068, s072–s073 | — | 19 | 2/18 | 12 | 14 | very high | - |
-| 37 | **Recommender systems II: ranking, CTR models & learning to rank** `recsys-ranking` | s069–s071, s074–s084 | — | 14 | 5/15 | 11 | 7 | very high | - |
-| 38 | **Recommender systems III: sequence models, filtering, biases & case studies** `recsys-advanced` | s085–s101 | — | 17 | 5/15 | 9 | 9 | high | - |
+| 28 | **The ML system design interview: a framework** `mlsd-framework` | s028, s104–s105 | — | 3 | 0/0 | 0 | 2 | very high | full worked walkthrough (thin in notes) |
+| 29 | **Data infrastructure: databases, CAP, caching & streaming** `data-infra` | s002–s009, s030–s035 | — | 14 | 7/23 | 11 | 5 | medium | - |
+| 30 | **Production ML: feature stores, pipelines & serving at scale** `feature-stores-serving` | s029, s036–s039, s127–s131 | — | 10 | 0/5 | 11 | 2 | high | - |
+| 31 | **Data validation, monitoring & MLOps** `monitoring-mlops` | s040–s051 | c114 | 12 | 3/8 | 6 | 7 | high | - |
+| 32 | **Online experimentation & A/B testing** `ab-testing` | s025–s027 | — | 3 | 3/4 | 2 | 3 | very high | novelty effects, CUPED, interleaving (thin in notes) |
+| 33 | **Embeddings, vector search & retrieval (incl. RAG)** `vector-search` | s010–s021, s102–s103, s106 | — | 15 | 7/10 | 9 | 9 | very high | RAG pipeline end-to-end (one page in notes) |
+| 34 | **Recommender systems I: funnel architecture, retrieval & two-tower models** `recsys-retrieval` | s052–s068, s072–s073 | — | 19 | 2/18 | 12 | 14 | very high | - |
+| 35 | **Recommender systems II: ranking, CTR models & learning to rank** `recsys-ranking` | s069–s071, s074–s084 | — | 14 | 5/15 | 11 | 7 | very high | - |
+| 36 | **Recommender systems III: sequence models, filtering, biases & case studies** `recsys-advanced` | s085–s101 | — | 17 | 5/15 | 9 | 9 | high | - |
+| 37 | **Training LLMs at scale: parallelism, DDP/FSDP & mixed precision** `scaling-training` | s107–s112, s119 | — | 7 | 3/7 | 11 | 5 | high | ZeRO stages, activation checkpointing |
+| 38 | **Serving LLMs efficiently: quantization, KV cache, FlashAttention, PagedAttention & speculative decoding** `efficient-inference` | s113–s118, s120–s126 | c004 | 13 | 2/10 | 14 | 4 | high | - |
 
 ## VII. Interview toolkit
 

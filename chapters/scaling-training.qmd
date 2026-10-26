@@ -1,4 +1,4 @@
-# Scaling training: parallelism, DDP/FSDP & mixed precision {#sec-scaling-training}
+# Training LLMs at scale: parallelism, DDP/FSDP & mixed precision {#sec-scaling-training}
 
 ::: {.callout-note title="Not written yet"}
 **Planned content:** GPUs, data/pipeline/tensor parallelism, NCCL, DDP, FSDP; mixed precision.

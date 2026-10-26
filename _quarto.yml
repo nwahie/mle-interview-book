@@ -59,8 +59,6 @@ book:
       chapters:
         - chapters/transformers.qmd
         - chapters/pretrained-lms.qmd
-        - chapters/scaling-training.qmd
-        - chapters/efficient-inference.qmd
     - part: "ML system design"
       chapters:
         - chapters/mlsd-framework.qmd
@@ -72,6 +70,8 @@ book:
         - chapters/recsys-retrieval.qmd
         - chapters/recsys-ranking.qmd
         - chapters/recsys-advanced.qmd
+        - chapters/scaling-training.qmd
+        - chapters/efficient-inference.qmd
     - part: "Interview toolkit"
       chapters:
         - chapters/puzzles-sampling.qmd
@@ -107,6 +107,8 @@ format:
     documentclass: scrbook
     classoption:
       - paper=7in:10in      # trim size for print (KDP); see TOOLING.md
+      - BCOR=0.25in         # binding correction: inner margin about 0.73in (KDP gutter minimum for 300-500 pages is 0.625in)
+      - DIV=14              # larger text block, about 5.3in wide
       - headinclude=on
       - footinclude=on
       - fontsize=10pt

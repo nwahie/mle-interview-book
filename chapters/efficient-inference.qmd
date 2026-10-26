@@ -1,4 +1,4 @@
-# Efficient inference: quantization, FlashAttention, PagedAttention, speculative decoding {#sec-efficient-inference}
+# Serving LLMs efficiently: quantization, KV cache, FlashAttention, PagedAttention & speculative decoding {#sec-efficient-inference}
 
 ::: {.callout-note title="Not written yet"}
 **Planned content:** number formats, quantization, PTQ; FlashAttention, PagedAttention, speculative decoding, engines, ONNX.

@@ -91,19 +91,19 @@ The working title is a placeholder: *The MLE Interview Handbook* (decision in §
 **Part V: Transformers and LLMs**
 26. Attention & the transformer: self-attention, multi-head, positional encodings, RoPE [18]
 27. Pretrained language models & fine-tuning: GPT, BERT, BART [14]
-28. Scaling training: parallelism, DDP/FSDP & mixed precision [7]
-29. Efficient inference: quantization, FlashAttention, PagedAttention, speculative decoding [13]
 
 **Part VI: ML system design**
-30. The ML system design interview: a framework [3; add a full worked walkthrough]
-31. Data infrastructure: databases, CAP, caching & streaming [14]
-32. Production ML: feature stores, pipelines & serving at scale (Zomato, DoorDash) [10]
-33. Data validation, monitoring & MLOps [12]
-34. Online experimentation & A/B testing [3; expand]
-35. Embeddings, vector search & retrieval, including RAG [15]
-36. Recommender systems I: funnel architecture, retrieval & two-tower models [19]
-37. Recommender systems II: ranking, CTR models & learning to rank [14]
-38. Recommender systems III: sequence models, filtering, biases & case studies [17]
+28. The ML system design interview: a framework [3; add a full worked walkthrough]
+29. Data infrastructure: databases, CAP, caching & streaming [14]
+30. Production ML: feature stores, pipelines & serving at scale (Zomato, DoorDash) [10]
+31. Data validation, monitoring & MLOps [12]
+32. Online experimentation & A/B testing [3; expand]
+33. Embeddings, vector search & retrieval, including RAG [15]
+34. Recommender systems I: funnel architecture, retrieval & two-tower models [19]
+35. Recommender systems II: ranking, CTR models & learning to rank [14]
+36. Recommender systems III: sequence models, filtering, biases & case studies [17]
+37. Training LLMs at scale: parallelism, DDP/FSDP & mixed precision [7]
+38. Serving LLMs efficiently: quantization, KV cache, FlashAttention, PagedAttention & speculative decoding [13]
 
 **Part VII: Interview toolkit**
 39. Probability & sampling puzzles for coding rounds (reservoir sampling, rand7 → rand10, rejection sampling) [10]
@@ -112,7 +112,7 @@ The working title is a placeholder: *The MLE Interview Handbook* (decision in §
 
 **Why this order**
 - Concepts that apply to every model (generalization, evaluation, metrics, features) come before the model zoo. Each model chapter can then just point back to them.
-- Transformers and LLMs get their own part, because that is where 2026 interviews spend the most time.
+- Transformer and LLM *modeling* gets its own part (V). Training and serving LLMs at scale sit at the end of system design (VI), because that is the round where they are asked. If v2 adds more LLM system design (end-to-end RAG, agents, LLM evaluation), that block can become its own part.
 - System design is self-contained, so someone preparing only for an ML system-design round can start at Part VI.
 - Readers see the foundations first, but **we write them last.** They are partly assembled from detours in later chapters, so writing them last avoids duplication.
 
@@ -251,8 +251,8 @@ Claude writes, so your time per chapter is mostly the review in step 8: roughly 
 1. **Pilot: Ch. 14, Decision trees.** It exercises everything: math (entropy, information gain), an algorithm, complexity, code, figures, very common interview questions, and known errors to fix. It is also slide-heavy, so it tests "own words over slides".
 2. Parts II–III (core ML, 10 chapters): the highest interview weight and the most notes.
 3. Part IV (deep learning, 8 chapters).
-4. Part V (transformers and LLMs, 4 chapters).
-5. Part VI (system design, 9 chapters).
+4. Part V (transformers and LLMs, 2 chapters).
+5. Part VI (system design, 11 chapters, including the two LLM-systems chapters).
 6. Part I (foundations, 6 chapters) and Part VII (1 chapter), last, so they contain exactly what the rest needs.
 7. Front matter and appendices.
 
@@ -299,8 +299,8 @@ Assumptions:
 | M1 (Nov 2026) | **A** Setup, decisions, pilot | Ch 14 | Template and time estimate calibrated |
 | M2–M3 (Dec–Jan) | **B** Core ML | Ch 7–13, 15–17 (10) | **Beta 1** (11 chapters) on the web and Leanpub |
 | M4–M5 (Feb–Mar) | **C** Deep learning | Ch 18–25 (8) | |
-| M5–M6 (Mar–Apr) | **D** Transformers and LLMs | Ch 26–29 (4) | **Beta 2** (23 chapters) |
-| M6–M7 (Apr–May) | **E** ML system design | Ch 30–38 (9) | **Beta 3** (32 chapters) |
+| M5 (Mar) | **D** Transformers and LLMs | Ch 26–27 (2) | **Beta 2** (21 chapters) |
+| M6–M7 (Apr–May) | **E** ML system design, incl. LLM systems | Ch 28–38 (11) | **Beta 3** (32 chapters) |
 | M8 (Jun) | **F** Foundations and toolkit | Ch 1–6, 39 (7) | All 39 chapters drafted and verified |
 | M9 (Jul 2027) | **G** Integration, review, production | front matter, appendices, index | **v1.0**: web, PDF/EPUB and paperback |
 

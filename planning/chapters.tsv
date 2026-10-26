@@ -29,16 +29,16 @@ F3	Front matter	interview-loop	The MLE interview loop: rounds, signals, and how 
 25	IV. Deep learning	gans	Generative adversarial networks (and what came next)	medium	diffusion models, WGAN-GP, FID (absent from notes)
 26	V. Transformers & LLMs	transformers	Attention & the transformer: self-attention, multi-head, positional encodings, RoPE	very high	KV cache intuition, GQA/MQA
 27	V. Transformers & LLMs	pretrained-lms	Pretrained language models & fine-tuning: GPT, BERT, BART	very high	instruction tuning, RLHF/DPO, LoRA (absent from notes)
-28	V. Transformers & LLMs	scaling-training	Scaling training: parallelism, DDP/FSDP & mixed precision	high	ZeRO stages, activation checkpointing
-29	V. Transformers & LLMs	efficient-inference	Efficient inference: quantization, FlashAttention, PagedAttention, speculative decoding	high	-
-30	VI. ML system design	mlsd-framework	The ML system design interview: a framework	very high	full worked walkthrough (thin in notes)
-31	VI. ML system design	data-infra	Data infrastructure: databases, CAP, caching & streaming	medium	-
-32	VI. ML system design	feature-stores-serving	Production ML: feature stores, pipelines & serving at scale	high	-
-33	VI. ML system design	monitoring-mlops	Data validation, monitoring & MLOps	high	-
-34	VI. ML system design	ab-testing	Online experimentation & A/B testing	very high	novelty effects, CUPED, interleaving (thin in notes)
-35	VI. ML system design	vector-search	Embeddings, vector search & retrieval (incl. RAG)	very high	RAG pipeline end-to-end (one page in notes)
-36	VI. ML system design	recsys-retrieval	Recommender systems I: funnel architecture, retrieval & two-tower models	very high	-
-37	VI. ML system design	recsys-ranking	Recommender systems II: ranking, CTR models & learning to rank	very high	-
-38	VI. ML system design	recsys-advanced	Recommender systems III: sequence models, filtering, biases & case studies	high	-
+28	VI. ML system design	mlsd-framework	The ML system design interview: a framework	very high	full worked walkthrough (thin in notes)
+29	VI. ML system design	data-infra	Data infrastructure: databases, CAP, caching & streaming	medium	-
+30	VI. ML system design	feature-stores-serving	Production ML: feature stores, pipelines & serving at scale	high	-
+31	VI. ML system design	monitoring-mlops	Data validation, monitoring & MLOps	high	-
+32	VI. ML system design	ab-testing	Online experimentation & A/B testing	very high	novelty effects, CUPED, interleaving (thin in notes)
+33	VI. ML system design	vector-search	Embeddings, vector search & retrieval (incl. RAG)	very high	RAG pipeline end-to-end (one page in notes)
+34	VI. ML system design	recsys-retrieval	Recommender systems I: funnel architecture, retrieval & two-tower models	very high	-
+35	VI. ML system design	recsys-ranking	Recommender systems II: ranking, CTR models & learning to rank	very high	-
+36	VI. ML system design	recsys-advanced	Recommender systems III: sequence models, filtering, biases & case studies	high	-
+37	VI. ML system design	scaling-training	Training LLMs at scale: parallelism, DDP/FSDP & mixed precision	high	ZeRO stages, activation checkpointing
+38	VI. ML system design	efficient-inference	Serving LLMs efficiently: quantization, KV cache, FlashAttention, PagedAttention & speculative decoding	high	-
 39	VII. Interview toolkit	puzzles-sampling	Probability & sampling puzzles for coding rounds	medium	-
 A	Appendices	appendices	Notation · Question bank · Cheat sheets · Glossary · References · Index	-	new
