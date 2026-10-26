@@ -9,6 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -31,18 +32,21 @@ jobs:
       - name: Render HTML, PDF and EPUB
         run: quarto render
 
+      # The runner image ships with Java, so use the official epubcheck release (installing it with apt hung).
       - name: Validate EPUB
         continue-on-error: true   # make this strict before the production phase
+        timeout-minutes: 5
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq epubcheck
-          epubcheck _book/*.epub
+          curl -sSL -o /tmp/epubcheck.zip https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip
+          unzip -q /tmp/epubcheck.zip -d /tmp
+          java -jar /tmp/epubcheck-5.4.0/epubcheck.jar _book/*.epub
 
       - name: Lint prose
         continue-on-error: true
-        uses: errata-ai/vale-action@v2
-        with:
-          files: '["index.qmd", "front", "chapters", "appendices"]'
-          fail_on_error: false
+        timeout-minutes: 5
+        run: |
+          curl -sSL https://github.com/errata-ai/vale/releases/download/v3.25.1/vale_3.25.1_Linux_64-bit.tar.gz | tar -xz -C /tmp vale
+          /tmp/vale index.qmd front chapters appendices
 
       - uses: actions/upload-artifact@v4
         with:
