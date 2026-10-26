@@ -1,7 +1,7 @@
 # Neural network fundamentals: MLPs, activations & backpropagation {#sec-nn-fundamentals}
 
 ::: {.callout-note title="Not written yet"}
-**Planned content:** non-linear models, GD $\to$ SGD $\to$ mini-batch; activation functions.
+**Planned content:** non-linear models, GD $\to$ SGD $\to$ minibatch; activation functions.
 
 **Source notes:** c104–c105, n044 (char-RNN/transformer notebook, classical notebook).
 

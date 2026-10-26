@@ -84,3 +84,16 @@ CART's
 Fayyad
 Irani
 [Bb]ackpropagation
+(GBT|GLM|GMM|MLP|SVM)s
+RMSNorm
+[Cc]onv
+[Dd]iagonalization
+[Ee]nricher
+[Mm]ultinomial
+[Pp]retrained
+[Rr]ecommender
+Flink
+Levene
+Ng
+Pinterest
+Zomato

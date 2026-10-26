@@ -1,7 +1,7 @@
 # Optimizing deep networks: SGD, momentum, RMSProp, Adam & LR schedules {#sec-dl-optimization}
 
 ::: {.callout-note title="Not written yet"}
-**Planned content:** mini-batch, LR decay/schedulers, checkpoints, momentum, RMSProp, Adam.
+**Planned content:** minibatch, LR decay/schedulers, checkpoints, momentum, RMSProp, Adam.
 
 **Source notes:** d021–d028 (deep-learning notebook).
 

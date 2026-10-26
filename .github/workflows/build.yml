@@ -33,16 +33,16 @@ jobs:
         run: quarto render
 
       # The runner image ships with Java, so use the official epubcheck release (installing it with apt hung).
+      # Strict: any epubcheck error fails the build.
       - name: Validate EPUB
-        continue-on-error: true   # make this strict before the production phase
         timeout-minutes: 5
         run: |
           curl -sSL -o /tmp/epubcheck.zip https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip
           unzip -q /tmp/epubcheck.zip -d /tmp
           java -jar /tmp/epubcheck-5.4.0/epubcheck.jar _book/*.epub
 
+      # Strict: Vale exits non-zero on error-level alerts (spelling, terms); warnings and suggestions only report.
       - name: Lint prose
-        continue-on-error: true
         timeout-minutes: 5
         run: |
           curl -sSL https://github.com/errata-ai/vale/releases/download/v3.25.1/vale_3.25.1_Linux_64-bit.tar.gz | tar -xz -C /tmp vale

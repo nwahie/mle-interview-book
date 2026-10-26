@@ -84,6 +84,7 @@ book:
   # <<< chapters
 
 bibliography: references.bib
+lang: en-US         # without this the EPUB takes the build machine's locale ("C" on CI), which epubcheck rejects
 
 execute:
   freeze: auto      # re-run a chapter's code only when that chapter changes
@@ -122,3 +123,6 @@ format:
   epub:
     toc: true
     toc-depth: 2
+    filters:
+      - path: filters/epub-figure-alt.lua
+        at: post-render
