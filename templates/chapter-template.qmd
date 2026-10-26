@@ -7,7 +7,7 @@
 **Why interviewers ask this:** <one sentence: what signal this topic gives them>\
 **You should be able to:** <3–5 concrete abilities, e.g. "derive the gradient of the log-loss">\
 **Prerequisites:** @sec-<id>, @sec-<id>\
-**Interview frequency:** <medium | high | very high> · **Reading time:** about <n> minutes
+**How often it comes up:** <e.g. in most ML breadth rounds> · **Reading time:** about <n> minutes
 :::
 
 ## The 60-second answer {#sec-<id>-short}

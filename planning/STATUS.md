@@ -1,49 +1,49 @@
 # Chapter status board
 
-Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlined (approved) → **4** drafted → **5** verified → **6** Q&A → **7** coverage 100% → **8** reviewed → **9** done. See PLAN.md §4.3.
+Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlined → **4** drafted → **5** verified → **6** Q&A → **7** coverage 100% → **8** ready for author review → **9** done. See PLAN.md §4.3.
 
 | # | Chapter | Notes pages | Stage | Owner | Updated | Notes |
 |---|---|---|---|---|---|---|
-| F1 | Preface: how this book was built from 470 pages of notes (`preface`) | 0 | — | | 2026-10-24 | new content |
-| F2 | How to use this book (chapter anatomy, 2/6/12-week study plans) (`how-to-use`) | 0 | — | | 2026-10-24 | new content |
-| F3 | The MLE interview loop: rounds, signals, and how to prepare (`interview-loop`) | 0 | — | | 2026-10-24 | new content |
-| 1 | Probability, Bayes' theorem & distributions (`prob-bayes`) | 10 | 0 | | 2026-10-24 |  |
-| 2 | Linear algebra & the multivariate Gaussian (`linalg-mvn`) | 10 | 0 | | 2026-10-24 |  |
-| 3 | Estimation & optimization: MLE, convexity, Jensen, gradient descent, Lagrange (`estimation-optim`) | 1 | 0 | | 2026-10-24 | thin in notes — needs bridge content |
-| 4 | Sampling distributions, the CLT & confidence intervals (`clt-ci`) | 9 | 0 | | 2026-10-24 |  |
-| 5 | Hypothesis testing: t, chi-square, ANOVA, KS & multiple testing (`hypothesis-tests`) | 13 | 0 | | 2026-10-24 |  |
-| 6 | Regression analysis: inference, diagnostics & model building (`regression-analysis`) | 24 | 0 | | 2026-10-24 |  |
-| 7 | Generalization: bias–variance, double descent & regularization (`generalization`) | 11 | 0 | | 2026-10-24 |  |
-| 8 | Model evaluation & selection: holdout, bootstrap, cross-validation, tuning, comparing models (`model-evaluation`) | 19 | 0 | | 2026-10-24 |  |
-| 9 | Metrics & imbalanced data (`metrics-imbalance`) | 7 | 0 | | 2026-10-24 | thin in notes — needs bridge content |
-| 10 | Feature engineering & feature selection (`features`) | 13 | 0 | | 2026-10-24 |  |
-| 11 | Linear models: least squares, logistic & softmax regression, GLMs (`linear-models`) | 15 | 0 | | 2026-10-24 |  |
-| 12 | Generative classifiers: GDA & Naive Bayes (`generative-classifiers`) | 15 | 0 | | 2026-10-24 |  |
-| 13 | Kernel methods & SVMs (`kernels-svm`) | 9 | 0 | | 2026-10-24 |  |
-| 14 | Decision trees (`decision-trees`) | 10 | 0 | | 2026-10-24 | **pilot** |
-| 15 | Ensembles: bagging, random forests, boosting & stacking (`ensembles`) | 16 | 0 | | 2026-10-24 |  |
-| 16 | Clustering & mixture models: k-means, GMMs & EM (`clustering-em`) | 14 | 0 | | 2026-10-24 |  |
-| 17 | Dimensionality reduction: PCA, SVD & factor analysis (`dim-reduction`) | 14 | 0 | | 2026-10-24 |  |
-| 18 | Neural network fundamentals: MLPs, activations & backpropagation (`nn-fundamentals`) | 3 | 0 | | 2026-10-24 | thin in notes — needs bridge content |
-| 19 | Optimizing deep networks: SGD, momentum, RMSProp, Adam & LR schedules (`dl-optimization`) | 8 | 0 | | 2026-10-24 |  |
-| 20 | Regularizing deep networks: augmentation, early stopping, weight decay & dropout (`dl-regularization`) | 10 | 0 | | 2026-10-24 |  |
-| 21 | Normalization & initialization: BatchNorm, LayerNorm, Xavier & He (`norm-init`) | 10 | 0 | | 2026-10-24 |  |
-| 22 | Convolutional networks, architectures, transfer learning & detection (`cnn`) | 14 | 0 | | 2026-10-24 |  |
-| 23 | Recurrent networks & sequence modeling: RNN, LSTM, GRU, char-RNN (`rnn-sequences`) | 17 | 0 | | 2026-10-24 |  |
-| 24 | Autoencoders & variational autoencoders (`autoencoders-vae`) | 16 | 0 | | 2026-10-24 |  |
-| 25 | Generative adversarial networks (and what came next) (`gans`) | 12 | 0 | | 2026-10-24 |  |
-| 26 | Attention & the transformer: self-attention, multi-head, positional encodings, RoPE (`transformers`) | 18 | 0 | | 2026-10-24 |  |
-| 27 | Pretrained language models & fine-tuning: GPT, BERT, BART (`pretrained-lms`) | 14 | 0 | | 2026-10-24 |  |
-| 28 | Scaling training: parallelism, DDP/FSDP & mixed precision (`scaling-training`) | 7 | 0 | | 2026-10-24 |  |
-| 29 | Efficient inference: quantization, FlashAttention, PagedAttention, speculative decoding (`efficient-inference`) | 13 | 0 | | 2026-10-24 |  |
-| 30 | The ML system design interview: a framework (`mlsd-framework`) | 3 | 0 | | 2026-10-24 | thin in notes — needs bridge content |
-| 31 | Data infrastructure: databases, CAP, caching & streaming (`data-infra`) | 14 | 0 | | 2026-10-24 |  |
-| 32 | Production ML: feature stores, pipelines & serving at scale (`feature-stores-serving`) | 10 | 0 | | 2026-10-24 |  |
-| 33 | Data validation, monitoring & MLOps (`monitoring-mlops`) | 12 | 0 | | 2026-10-24 |  |
-| 34 | Online experimentation & A/B testing (`ab-testing`) | 3 | 0 | | 2026-10-24 | thin in notes — needs bridge content |
-| 35 | Embeddings, vector search & retrieval (incl. RAG) (`vector-search`) | 15 | 0 | | 2026-10-24 |  |
-| 36 | Recommender systems I: funnel architecture, retrieval & two-tower models (`recsys-retrieval`) | 19 | 0 | | 2026-10-24 |  |
-| 37 | Recommender systems II: ranking, CTR models & learning to rank (`recsys-ranking`) | 14 | 0 | | 2026-10-24 |  |
-| 38 | Recommender systems III: sequence models, filtering, biases & case studies (`recsys-advanced`) | 17 | 0 | | 2026-10-24 |  |
-| 39 | Probability & sampling puzzles for coding rounds (`puzzles-sampling`) | 10 | 0 | | 2026-10-24 |  |
-| A | Notation · Question bank · Cheat sheets · Glossary · References · Index (`appendices`) | 0 | — | | 2026-10-24 | new content |
+| F1 | Preface: how this book was built from 470 pages of notes (`preface`) | 0 | — |  | 2026-10-24 | new content |
+| F2 | How to use this book (chapter anatomy, 2/6/12-week study plans) (`how-to-use`) | 0 | — |  | 2026-10-24 | new content |
+| F3 | The MLE interview loop: rounds, signals, and how to prepare (`interview-loop`) | 0 | — |  | 2026-10-24 | new content |
+| 1 | Probability, Bayes' theorem & distributions (`prob-bayes`) | 10 | 0 |  | 2026-10-24 |  |
+| 2 | Linear algebra & the multivariate Gaussian (`linalg-mvn`) | 10 | 0 |  | 2026-10-24 |  |
+| 3 | Estimation & optimization: MLE, convexity, Jensen, gradient descent, Lagrange (`estimation-optim`) | 1 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
+| 4 | Sampling distributions, the CLT & confidence intervals (`clt-ci`) | 9 | 0 |  | 2026-10-24 |  |
+| 5 | Hypothesis testing: t, chi-square, ANOVA, KS & multiple testing (`hypothesis-tests`) | 13 | 0 |  | 2026-10-24 |  |
+| 6 | Regression analysis: inference, diagnostics & model building (`regression-analysis`) | 24 | 0 |  | 2026-10-24 |  |
+| 7 | Generalization: bias–variance, double descent & regularization (`generalization`) | 11 | 0 |  | 2026-10-24 |  |
+| 8 | Model evaluation & selection: holdout, bootstrap, cross-validation, tuning, comparing models (`model-evaluation`) | 19 | 0 |  | 2026-10-24 |  |
+| 9 | Metrics & imbalanced data (`metrics-imbalance`) | 7 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
+| 10 | Feature engineering & feature selection (`features`) | 13 | 0 |  | 2026-10-24 |  |
+| 11 | Linear models: least squares, logistic & softmax regression, GLMs (`linear-models`) | 15 | 0 |  | 2026-10-24 |  |
+| 12 | Generative classifiers: GDA & Naive Bayes (`generative-classifiers`) | 15 | 0 |  | 2026-10-24 |  |
+| 13 | Kernel methods & SVMs (`kernels-svm`) | 9 | 0 |  | 2026-10-24 |  |
+| 14 | Decision trees (`decision-trees`) | 10 | 8 | Claude | 2026-10-26 | **pilot**: drafted, verified, fresh-eyes reviewed; awaiting your review |
+| 15 | Ensembles: bagging, random forests, boosting & stacking (`ensembles`) | 16 | 0 |  | 2026-10-24 |  |
+| 16 | Clustering & mixture models: k-means, GMMs & EM (`clustering-em`) | 14 | 0 |  | 2026-10-24 |  |
+| 17 | Dimensionality reduction: PCA, SVD & factor analysis (`dim-reduction`) | 14 | 0 |  | 2026-10-24 |  |
+| 18 | Neural network fundamentals: MLPs, activations & backpropagation (`nn-fundamentals`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
+| 19 | Optimizing deep networks: SGD, momentum, RMSProp, Adam & LR schedules (`dl-optimization`) | 8 | 0 |  | 2026-10-24 |  |
+| 20 | Regularizing deep networks: augmentation, early stopping, weight decay & dropout (`dl-regularization`) | 10 | 0 |  | 2026-10-24 |  |
+| 21 | Normalization & initialization: BatchNorm, LayerNorm, Xavier & He (`norm-init`) | 10 | 0 |  | 2026-10-24 |  |
+| 22 | Convolutional networks, architectures, transfer learning & detection (`cnn`) | 14 | 0 |  | 2026-10-24 |  |
+| 23 | Recurrent networks & sequence modeling: RNN, LSTM, GRU, char-RNN (`rnn-sequences`) | 17 | 0 |  | 2026-10-24 |  |
+| 24 | Autoencoders & variational autoencoders (`autoencoders-vae`) | 16 | 0 |  | 2026-10-24 |  |
+| 25 | Generative adversarial networks (and what came next) (`gans`) | 12 | 0 |  | 2026-10-24 |  |
+| 26 | Attention & the transformer: self-attention, multi-head, positional encodings, RoPE (`transformers`) | 18 | 0 |  | 2026-10-24 |  |
+| 27 | Pretrained language models & fine-tuning: GPT, BERT, BART (`pretrained-lms`) | 14 | 0 |  | 2026-10-24 |  |
+| 28 | The ML system design interview: a framework (`mlsd-framework`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
+| 29 | Data infrastructure: databases, CAP, caching & streaming (`data-infra`) | 14 | 0 |  | 2026-10-24 |  |
+| 30 | Production ML: feature stores, pipelines & serving at scale (`feature-stores-serving`) | 10 | 0 |  | 2026-10-24 |  |
+| 31 | Data validation, monitoring & MLOps (`monitoring-mlops`) | 12 | 0 |  | 2026-10-24 |  |
+| 32 | Online experimentation & A/B testing (`ab-testing`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
+| 33 | Embeddings, vector search & retrieval (incl. RAG) (`vector-search`) | 15 | 0 |  | 2026-10-24 |  |
+| 34 | Recommender systems I: funnel architecture, retrieval & two-tower models (`recsys-retrieval`) | 19 | 0 |  | 2026-10-24 |  |
+| 35 | Recommender systems II: ranking, CTR models & learning to rank (`recsys-ranking`) | 14 | 0 |  | 2026-10-24 |  |
+| 36 | Recommender systems III: sequence models, filtering, biases & case studies (`recsys-advanced`) | 17 | 0 |  | 2026-10-24 |  |
+| 37 | Training LLMs at scale: parallelism, DDP/FSDP & mixed precision (`scaling-training`) | 7 | 0 |  | 2026-10-24 |  |
+| 38 | Serving LLMs efficiently: quantization, KV cache, FlashAttention, PagedAttention & speculative decoding (`efficient-inference`) | 13 | 0 |  | 2026-10-24 |  |
+| 39 | Probability & sampling puzzles for coding rounds (`puzzles-sampling`) | 10 | 0 |  | 2026-10-24 |  |
+| A | Notation · Question bank · Cheat sheets · Glossary · References · Index (`appendices`) | 0 | — |  | 2026-10-24 | new content |

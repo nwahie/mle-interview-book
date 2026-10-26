@@ -1,9 +1,749 @@
 # Decision trees {#sec-decision-trees}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** trees, complexity, entropy/Gini, pruning, regression trees.
+```{python}
+#| include: false
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.colors import ListedColormap
 
-**Source notes:** r002–r011 (Raschka notebook).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833"]        # colorblind-safe (Paul Tol "bright")
+LIGHT = ListedColormap(["#C6D7EB", "#F8D0D6", "#C3E2C9"])   # matching region shades, 3 classes
+LIGHT2 = ListedColormap(["#C6D7EB", "#F8D0D6"])             # 2 classes
+```
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** trees are the building block of random forests and gradient boosting, which still beat deep learning on most tabular-data benchmarks [@grinsztajn2022why]. They also test whether you understand greedy optimization, impurity and overfitting.\
+**You should be able to:** compute entropy, Gini impurity and information gain by hand; explain why misclassification error is a poor splitting criterion; derive the cost of training a tree; prune a tree to control overfitting; explain how regression trees predict and why they cannot extrapolate.\
+**Prerequisites:** basic probability (@sec-prob-bayes) and overfitting (@sec-generalization)\
+**How often it comes up:** in most ML breadth rounds · **Reading time:** about 50 minutes
 :::
+
+## The 60-second answer {#sec-decision-trees-short}
+
+A decision tree predicts by asking a sequence of yes/no questions about the features, such as "is petal width at most 0.75 cm?", until it reaches a leaf. A classification leaf outputs its majority class; a regression leaf outputs the mean target of its training examples. The tree is learned greedily from the top down: at each node, try every feature and threshold, keep the split that most reduces impurity (measured by entropy or Gini impurity), and repeat on each side until the nodes are pure or a stopping rule fires. Trees are easy to read, need no feature scaling and capture interactions between features. Their weakness is variance: a deep tree memorizes its training data and changes a lot when the data changes. In practice you limit or prune a single tree, or combine many trees in a random forest or a gradient-boosted model.
+
+## Intuition {#sec-decision-trees-intuition}
+
+Think of the game *20 questions*. Each question splits the remaining possibilities into groups, and a good question teaches you as much as possible about the answer. A decision tree plays this game with your data. Each internal node asks one question about one feature, each branch is one answer, and each leaf holds a prediction.
+
+@fig-decision-trees-iris shows a tree of depth 2 trained on the petal measurements of 105 Iris flowers. The first question, *petal width* $\leq 0.75$ cm, isolates every Setosa flower. The second, *petal length* $\leq 4.75$ cm, separates most Versicolor flowers from the Virginica ones. Every split cuts the feature space with a line parallel to one axis, so a tree carves the space into rectangles (boxes, in higher dimensions) and predicts one value per box.
+
+```{python}
+#| label: fig-decision-trees-iris
+#| echo: false
+#| fig-cap: "A depth-2 tree on the Iris petal measurements (left) and the three boxes it carves out of the feature space (right). Points are the 105 training flowers."
+#| fig-alt: "Left: a tree diagram with root test petal width at most 0.75, a pure Setosa leaf, and a second test petal length at most 4.75 leading to a pure Versicolor leaf and a mostly Virginica leaf. Right: a scatter plot of petal length against petal width with three shaded axis-aligned regions matching the tree's leaves."
+from sklearn.datasets import load_iris
+from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeClassifier, plot_tree
+
+iris = load_iris()
+X, y = iris.data[:, [2, 3]], iris.target                # petal length, petal width (cm)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.3, random_state=1, stratify=y)    # 35 / 15 flowers per species
+iris_tree = DecisionTreeClassifier(criterion="entropy", max_depth=2, random_state=1)
+iris_tree.fit(X_train, y_train)
+
+fig, (ax_tree, ax_box) = plt.subplots(1, 2, figsize=(7.2, 3.0), width_ratios=[1.15, 1])
+plot_tree(iris_tree, feature_names=["petal length", "petal width"], class_names=iris.target_names,
+          impurity=True, rounded=True, fontsize=6, ax=ax_tree)
+g1, g2 = np.meshgrid(np.linspace(0.8, 7.2, 400), np.linspace(0, 2.7, 300))
+regions = iris_tree.predict(np.c_[g1.ravel(), g2.ravel()]).reshape(g1.shape)
+ax_box.contourf(g1, g2, regions, levels=[-0.5, 0.5, 1.5, 2.5], cmap=LIGHT)
+for k, (marker, name) in enumerate(zip("os^", iris.target_names)):
+    ax_box.scatter(*X_train[y_train == k].T, s=10, marker=marker, color=COLORS[k], label=name)
+ax_box.set(xlabel="petal length (cm)", ylabel="petal width (cm)")
+ax_box.legend(loc="upper left", frameon=False)
+plt.show()
+```
+
+Each node in the tree plot reports five things:
+
+- the **test**, here *petal width* $\leq 0.75$. Examples that pass go to the left child, the rest go right. The test only routes examples; predictions are made in the leaves.
+- the **impurity** of the node, here its entropy (see @sec-decision-trees-impurity).
+- **samples**, the number of training examples that reach the node.
+- **value**, the number of those examples in each class. At the root, `value = [35, 35, 35]` means 35 flowers of each species.
+- **class**, the majority class: what the node would predict if it were a leaf. When counts tie, as at the root, scikit-learn picks the class that comes first.
+
+This readability is why trees are popular wherever a model has to be explained. In drug discovery, for example, shallow trees have shown chemists which chemical groups, such as a sulfur atom or a sulfate ester, separate biologically active molecules from inactive ones [@raschka2018automated].
+
+## How it works {#sec-decision-trees-how}
+
+### Growing a tree, one greedy split at a time {#sec-decision-trees-growing}
+
+Finding the optimal tree is intractable: even building the tree that classifies the training data with the fewest expected tests is NP-complete [@hyafil1976optimal]. Every standard algorithm therefore grows the tree greedily, from the top down, by divide and conquer:
+
+```text
+grow(D):                                   # D = the training examples at this node
+    if a stopping rule fires on D:         # pure, too few examples, too deep, or no useful split
+        return Leaf(majority class of D)   # mean of y for a regression tree
+    (j, tau) = feature and threshold whose split reduces impurity the most
+    D_left  = examples in D with x_j <= tau
+    D_right = examples in D with x_j >  tau
+    return Node(j, tau, grow(D_left), grow(D_right))
+```
+
+Three things to notice:
+
+1. **Greedy means no look-ahead.** Each split is chosen as if it were the last one, and it is never revisited. A split that looks useless on its own but would enable two great splits below it will not be chosen.
+2. **The stopping rules decide the tree's size.** A node becomes a leaf when it is *pure* (all its examples share one label), when it has too few examples, when the tree reaches a depth limit, or when no split reduces impurity enough. Implementations differ on that last rule: many textbook versions, including the code in this chapter, stop at zero gain, while scikit-learn keeps splitting an impure node unless you set `min_impurity_decrease`. Purity is a property of a single node, so one branch can stop while another keeps growing.
+3. **Without limits, the tree grows until every leaf is pure.** With no two identical inputs carrying different labels, that can mean one training example per leaf: a perfect fit to the training data and, usually, poor performance on new data (@sec-decision-trees-practical).
+
+### Where to cut a feature {#sec-decision-trees-thresholds}
+
+For a numeric feature, only the order of the values matters. Sort the $n_t$ examples at node $t$ by feature $j$. Any threshold between the same two adjacent values produces the same split, so there are at most $n_t - 1$ distinct candidates. scikit-learn puts the threshold at the midpoint of each gap; C4.5 uses the largest observed value below it. Most candidates can be skipped: for entropy, the best threshold always falls between two adjacent examples with *different* labels [@fayyad1992handling]. Inside a run of examples that share a label, the best cut is at one end of the run, so only the label boundaries need to be checked.
+
+A categorical feature can be split in two ways. ID3 and C4.5 split it *multiway*, one branch per category. CART keeps every split binary, so it must choose which subset of the $q$ categories goes left, and there are $2^{q-1} - 1$ such partitions. That number explodes for large $q$, but for a binary target there is a shortcut: sort the categories by their fraction of positive examples and treat the feature as ordered. The best of the resulting $q - 1$ cuts is the best of all $2^{q-1} - 1$ partitions, for both Gini impurity and entropy [@breiman1984cart; @hastie2009esl]. For a regression target, sort the categories by their mean.
+
+### Measuring impurity {#sec-decision-trees-impurity}
+
+A split is good when its children are purer than its parent. Three impurity measures are in common use. Each is computed from the class proportions in a node $t$: write $p_k$ for the fraction of the node's examples that belong to class $k$, for $k = 1, \dots, K$. All three are zero for a pure node and largest when the classes are perfectly mixed.
+
+**Entropy.** Start with *self-information*: an outcome with probability $p$ carries $-\log_2 p$ bits of surprise. A certain outcome ($p = 1$) carries none, and rare outcomes carry a lot. Entropy is the *expected* surprise, averaged over all outcomes:
+
+$$
+H(t) = -\sum_{k=1}^{K} p_k \log_2 p_k ,
+$$ {#eq-decision-trees-entropy}
+
+with $0 \cdot \log_2 0$ taken as $0$. Entropy is measured in bits. For two classes it peaks at 1 bit, at a 50/50 mix; with $K$ equally common classes it reaches its maximum, $\log_2 K$ bits, which is why the Iris root in @fig-decision-trees-iris shows $\log_2 3 = 1.585$. A node with labels $[1, 1, 1, 1, 0, 0]$ has $p = (\tfrac{2}{3}, \tfrac{1}{3})$ and $H = 0.918$ bits, while $[1, 1, 1, 0, 0, 0]$ has $H = 1$ bit, the maximum: higher entropy means a more mixed node.
+
+**Gini impurity** is the probability that two examples drawn at random (with replacement) from the node have different labels. Equivalently, it is the probability of mislabeling a random example if you label it at random in proportion to the classes:
+
+$$
+G(t) = 1 - \sum_{k=1}^{K} p_k^2 = \sum_{k=1}^{K} p_k (1 - p_k) .
+$$ {#eq-decision-trees-gini}
+
+Its maximum is $1 - 1/K$, when all classes are equally common. Despite the name it is sometimes given, "Gini entropy", it contains no logarithm, which makes it slightly cheaper to compute, and it is scikit-learn's default. For two classes, $G = 2p(1 - p)$, where $p$ is the fraction of class 1. That is twice the variance of the 0/1 labels, so a Gini split is a variance-reduction split on the labels (@sec-decision-trees-regression).
+
+**Misclassification error** is the error rate of the node if it predicts its majority class:
+
+$$
+E(t) = 1 - \max_k p_k .
+$$ {#eq-decision-trees-error}
+
+@fig-decision-trees-impurity compares the three for two classes, as functions of $p$, the fraction of the node's examples in class 1. Scaled to the same height, entropy and Gini impurity are almost the same curve, and in practice they rarely produce different trees. Misclassification error is different: it is a triangle, a straight line on each side of $p = 0.5$. That shape is the reason it is not used to grow trees, as the next section shows.
+
+```{python}
+#| label: fig-decision-trees-impurity
+#| echo: false
+#| fig-cap: "Impurity of a two-class node as a function of the fraction $p$ of class-1 examples. All measures are zero for pure nodes ($p = 0$ or $1$) and peak at $p = 0.5$."
+#| fig-alt: "Line plot of four impurity curves against p from 0 to 1: entropy peaks at 1, and scaled entropy, Gini impurity and misclassification error all peak at 0.5. Scaled entropy and Gini are smooth arches that nearly overlap; misclassification error is a triangle."
+p = np.linspace(1e-6, 1 - 1e-6, 400)
+entropy_curve = -(p * np.log2(p) + (1 - p) * np.log2(1 - p))
+fig, ax = plt.subplots(figsize=(4.6, 2.8))
+ax.plot(p, entropy_curve, color="black", label="Entropy")
+ax.plot(p, entropy_curve / 2, color="grey", lw=1, label="Entropy (scaled by 1/2)")
+ax.plot(p, 2 * p * (1 - p), "--", color=COLORS[1], label="Gini impurity")
+ax.plot(p, np.minimum(p, 1 - p), "-.", color=COLORS[2], label="Misclassification error")
+ax.set(xlabel="fraction of class-1 examples, $p$", ylabel="impurity")
+ax.legend(frameon=False, loc="lower center", fontsize=7)
+plt.show()
+```
+
+::: {.callout-tip title="Interview tip: the same entropy as in cross-entropy loss"}
+Classifiers such as logistic regression minimize the *cross-entropy* between the one-hot label vector $\mathbf{y}$ and the predicted probabilities $\hat{\mathbf{p}}$: $H(\mathbf{y}, \hat{\mathbf{p}}) = -\sum_k y_k \log \hat{p}_k = -\log \hat{p}_{\text{true class}}$, which is small when the model gives the true class a high probability. It decomposes as $H(\mathbf{y}, \hat{\mathbf{p}}) = H(\mathbf{y}) + D_{\mathrm{KL}}(\mathbf{y} \,\|\, \hat{\mathbf{p}})$, and $H(\mathbf{y}) = 0$ for a one-hot label, so minimizing cross-entropy minimizes the KL divergence. Trees connect to this directly. A leaf that predicts its own class proportions $p_k$ as probabilities has an average log loss of $-\sum_k p_k \log p_k$ on its training examples, which is its entropy (up to the base of the logarithm). So the weighted entropy of a tree's leaves *is* the tree's training log loss, and growing by information gain greedily minimizes it. That is why scikit-learn accepts `criterion="log_loss"` as a synonym for `"entropy"`.
+:::
+
+### Information gain, and why not misclassification error {#sec-decision-trees-gain}
+
+The quality of a split is the drop in impurity from the parent to its children, with each child weighted by its share of the parent's examples. For a split of node $t$ into children $c$ with $n_c$ examples each,
+
+$$
+\Delta I = I(t) - \sum_{c} \frac{n_c}{n_t}\, I(c),
+$$ {#eq-decision-trees-gain}
+
+where $I$ is any impurity measure. With entropy, $\Delta I$ is the **information gain**. It equals the mutual information between the split and the label: how many bits the answer to the node's question tells you about the class. The tree picks the split with the largest gain.
+
+Now take a node with 40 examples of class 0 and 80 of class 1, so the fraction of class 1 is $p = \tfrac{2}{3}$. Consider splitting it into $[28, 42]$ (70 examples) and $[12, 38]$ (50 examples):
+
+| | Parent $[40, 80]$ | Left $[28, 42]$ | Right $[12, 38]$ | Weighted children | Gain |
+|---|---|---|---|---|---|
+| Entropy | 0.9183 | 0.9710 | 0.7950 | $\tfrac{70}{120}(0.9710) + \tfrac{50}{120}(0.7950) = 0.8977$ | **0.0206** |
+| Misclassification error | $\tfrac{40}{120} = 0.333$ | $\tfrac{28}{70} = 0.4$ | $\tfrac{12}{50} = 0.24$ | $\tfrac{70}{120}(0.4) + \tfrac{50}{120}(0.24) = 0.333$ | **0** |
+
+Entropy says *split*; misclassification error says the split is worthless. Worse, misclassification error gives the same zero to *every* split that leaves class 1 the majority in both children, so it cannot tell this split from a useless one. Suppose each child could then be split into pure leaves. A tree that stops at zero gain would never get there, and one that keeps splitting would be choosing among zero-gain splits blindly.
+
+The reason is concavity (@fig-decision-trees-concavity). The parent's proportion is the weighted average of the children's proportions: $\tfrac{70}{120}(0.6) + \tfrac{50}{120}(0.76) = \tfrac{2}{3}$. So the weighted child impurity is a point on the chord between the two children's points, directly below the parent. For any concave impurity the chord lies on or below the curve, so the gain is never negative. Entropy and Gini impurity are *strictly* concave: the chord lies strictly below the curve whenever the children's proportions differ, so every split that changes the class mix has positive gain. Misclassification error is concave too, but only piecewise linear. When both children stay on the same side of $p = 0.5$, as here, the chord lies *on* the line and the gain is exactly zero.
+
+Every criterion gives zero gain for a split whose children have the same class mix as the parent. Such a split has learned nothing.
+
+A second classic example shows the same blind spot [@hastie2009esl]. Split a parent with 400 examples of each class either into $[300, 100] + [100, 300]$ or into $[200, 400] + [200, 0]$. Both splits misclassify 200 of the 800 examples, so misclassification error cannot choose between them. Gini impurity and entropy both prefer the second split, which creates a pure node.
+
+```{python}
+#| label: fig-decision-trees-concavity
+#| echo: false
+#| fig-cap: "Why entropy finds a useful split that misclassification error misses. The weighted child impurity (blue dot) lies on the chord between the children. For strictly concave entropy it is below the parent, so the gain is positive; for piecewise-linear error it equals the parent, so the gain is zero."
+#| fig-alt: "Two panels showing a curve for p from 0.45 to 0.85. Left, entropy: parent point at p two thirds, child points at 0.6 and 0.76, and the chord between the children passing below the parent. Right, misclassification error: the same points, with the chord lying on the straight-line curve so the child average equals the parent."
+parent_p, left_p, right_p, w_left = 2 / 3, 42 / 70, 38 / 50, 70 / 120     # fractions of class 1
+curves = {"Entropy": lambda q: -(q * np.log2(q) + (1 - q) * np.log2(1 - q)),
+          "Misclassification error": lambda q: np.minimum(q, 1 - q)}
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.6))
+for ax, (name, f) in zip(axes, curves.items()):
+    q = np.linspace(0.45, 0.85, 200)
+    ax.plot(q, f(q), color="black", lw=1)
+    ax.plot([right_p, left_p], [f(right_p), f(left_p)], "--", color="grey", lw=1)
+    avg = w_left * f(left_p) + (1 - w_left) * f(right_p)
+    ax.scatter([right_p, left_p], [f(right_p), f(left_p)], marker="s", color=COLORS[2], zorder=3, label="children")
+    ax.scatter([parent_p], [avg], color=COLORS[0], zorder=3, label="weighted children")
+    ax.scatter([parent_p], [f(parent_p)], marker="^", s=70, facecolors="none", edgecolors=COLORS[1],
+               linewidths=1.5, zorder=4, label="parent")    # hollow, so a coinciding dot stays visible
+    ax.set(title=f"{name}: gain = {round(f(parent_p) - avg, 3) + 0.0:.3f}",   # + 0.0 avoids "-0.000"
+           xlabel="fraction of class-1 examples, $p$")
+axes[0].legend(frameon=False, loc="lower left", fontsize=7)
+plt.show()
+```
+
+### Many-valued features and the gain ratio {#sec-decision-trees-gain-ratio}
+
+Information gain is biased toward features with many distinct values. A row ID or a timestamp gives every example its own branch, so all the children are pure and the gain is the largest possible, yet the feature is useless on new data. Quinlan's fix, proposed with ID3 [@quinlan1986id3] and the default in C4.5 [@quinlan1993c45], divides the gain by the *split information*: the entropy of the partition itself, computed from the branch sizes rather than from the labels:
+
+$$
+\operatorname{SplitInfo} = -\sum_{c} \frac{n_c}{n_t} \log_2 \frac{n_c}{n_t}, \qquad
+\operatorname{GainRatio} = \frac{\mathrm{IG}}{\operatorname{SplitInfo}} .
+$$ {#eq-decision-trees-gain-ratio}
+
+A split into $m$ equal branches has $\operatorname{SplitInfo} = \log_2 m$, so the gain is divided by 3.32 for 10 equal branches and by 6.64 for 100. The gain ratio therefore prefers splits into a few large groups, which also makes overfitting less likely. Because the ratio blows up when the split information is close to zero (a split that sends almost everything one way), Quinlan therefore maximizes it only among splits whose gain is at least average. Binary splits, as in CART, reduce the bias but do not remove it: a feature with more distinct values offers more candidate thresholds, so it wins more often by chance. Conditional inference trees [@hothorn2006unbiased] and GUIDE [@loh2002regression] remove it by first choosing the feature with a statistical test, and only then the threshold.
+
+### ID3, C4.5 and CART {#sec-decision-trees-algorithms}
+
+Three algorithms shaped how trees are built today:
+
+| | ID3 [@quinlan1986id3] | C4.5 [@quinlan1993c45] | CART [@breiman1984cart] |
+|---|---|---|---|
+| Features | categorical only | categorical and numeric | categorical and numeric |
+| Splits | multiway, one branch per value | multiway on categories, binary thresholds on numbers | always binary |
+| Criterion | information gain | gain ratio | Gini impurity or twoing (classification), MSE (regression) |
+| Missing values | not handled in the basic algorithm | spread fractionally down every branch | surrogate splits on correlated features |
+| Pruning | none in the basic algorithm, so it overfits | post-pruning from an error estimate | cost-complexity pruning |
+| Typical shape | short and wide | short and wide | tall and narrow |
+
+Binary splits make CART trees taller and harder to read than C4.5 trees. They can generalize better, because each split keeps more data in each branch than a multiway split does. They are also what you will meet in practice: scikit-learn implements an optimized version of CART.
+
+The ID3 column describes the algorithm as it is usually taught. Quinlan's 1986 paper already sketched the gain ratio, a way to spread examples with unknown values across branches, and a $\chi^2$ test against splitting on noise; C4.5 made them standard. *Twoing*, from CART, is a criterion for many classes: it favors splits that send whole groups of classes to opposite sides.
+
+### Regression trees {#sec-decision-trees-regression}
+
+A regression tree is grown the same way, with a different impurity. The impurity of a node is the mean squared error around the node's own mean, which is the variance of the targets inside the node:
+
+$$
+\operatorname{MSE}(t) = \frac{1}{n_t} \sum_{i \in t} \left(y^{(i)} - \bar{y}_t\right)^2, \qquad
+\bar{y}_t = \frac{1}{n_t} \sum_{i \in t} y^{(i)} .
+$$ {#eq-decision-trees-mse}
+
+The gain of a split, @eq-decision-trees-gain with MSE as the impurity, is called the **variance reduction**: the parent's MSE minus the weighted average of the children's MSEs. Each leaf predicts $\bar{y}_t$, the constant that minimizes squared error on its examples. A leaf holding the targets $[1.1, 1.2, 3.1]$ predicts $(1.1 + 1.2 + 3.1)/3 = 1.8$. If you use absolute error as the criterion instead, each leaf predicts the median.
+
+Two consequences follow. The fitted function is a step function, constant on every box. And the tree **cannot extrapolate**: every prediction is the mean of some training targets, so predictions never leave the range of the training targets (@fig-decision-trees-regression).
+
+### How much it costs {#sec-decision-trees-cost}
+
+Write $n$ for the number of training examples and $d$ for the number of features, and assume the tree stays roughly balanced.
+
+1. **One node.** Suppose the $n_t$ values of feature $j$ at node $t$ are sorted. Sweep the candidate thresholds from left to right, moving one example at a time from the right child to the left child and updating the class counts. Each candidate's impurity then costs $O(K)$, about constant, so one feature costs $O(n_t)$ and one node costs $O(d\, n_t)$.
+2. **One level.** The nodes at one depth partition the training set, so their sizes add up to $n$ and the whole level costs $O(d\, n)$.
+3. **The whole tree.** A balanced tree has about $\log_2 n$ levels, so all the split searches cost $O(d\, n \log n)$. Sorting every feature once at the start costs $O(d\, n \log n)$ as well, and the sorted order can be passed down to the children in linear time. Training therefore costs $O(d\, n \log n)$.
+
+If you re-sort at every node instead, as scikit-learn's splitter does, each level costs $O(d\, n \log n)$ and the total becomes $O(d\, n \log^2 n)$. If the tree is badly unbalanced, so that each split peels off only a few examples, the depth approaches $n$ and the cost approaches $O(d\, n^2)$.
+
+A common shortcut argument ("we only sort once, so the total is $d\, n \log n$") is incomplete. Sorting is only part of the cost. The sweeps are the other part, and they repeat once per level, so their cost grows with the depth of the tree: about $\log n$ levels for a balanced tree, up to $n$ for a badly unbalanced one.
+
+**Prediction** follows one path from the root to a leaf, so it costs $O(\text{depth})$ comparisons per example: $O(\log n)$ for a balanced tree, independent of $d$. A perfect binary tree with $n$ leaves, one training example in each, has $n - 1$ internal nodes and $2n - 1$ nodes in total.
+
+## Worked example {#sec-decision-trees-example}
+
+Here are two small calculations done by hand and then checked in code.
+
+**1. Information gain and its bias.** Five days, and whether a game was played:
+
+| Day | Outlook | Play? |
+|---|---|---|
+| 1 | Sunny | No |
+| 2 | Sunny | No |
+| 3 | Overcast | Yes |
+| 4 | Rain | Yes |
+| 5 | Rain | Yes |
+
+With 2 *No* and 3 *Yes*, the root's entropy is
+
+$$
+H(\text{root}) = -\left(\tfrac{2}{5}\log_2\tfrac{2}{5} + \tfrac{3}{5}\log_2\tfrac{3}{5}\right) = 0.971 \text{ bits}.
+$$
+
+Splitting on *Outlook* gives three pure children: Sunny $[2\ \text{No}, 0\ \text{Yes}]$ with weight $\tfrac{2}{5}$, Overcast $[0, 1]$ with weight $\tfrac{1}{5}$, and Rain $[0, 2]$ with weight $\tfrac{2}{5}$. Each child has entropy 0, so the weighted child entropy is 0 and the information gain is the full $0.971$ bits.
+
+Now split on *Day* instead, a column with a different value in every row. It also produces pure children, so its information gain is also $0.971$: by information gain, the useless ID column is as good as Outlook. The gain ratio breaks the tie. Outlook's branches have sizes $(2, 1, 2)$, so its split information is
+
+$$
+-\left(\tfrac{2}{5}\log_2\tfrac{2}{5} + \tfrac{1}{5}\log_2\tfrac{1}{5} + \tfrac{2}{5}\log_2\tfrac{2}{5}\right) = 1.522,
+$$
+
+and its gain ratio is $0.971 / 1.522 = 0.638$. *Day* has five branches of size 1, so its split information is $\log_2 5 = 2.322$ and its gain ratio is $0.971 / 2.322 = 0.418$. The gain ratio prefers Outlook.
+
+**2. One split, three criteria.** For the $[40, 80] \to [28, 42] + [12, 38]$ split from @sec-decision-trees-gain, the code below confirms that entropy and Gini impurity both reward the split while misclassification error does not:
+
+```{python}
+#| label: decision-trees-impurity
+def entropy(counts):
+    p = np.asarray(counts, dtype=float) / np.sum(counts)
+    p = p[p > 0]                                    # 0 * log(0) counts as 0
+    return -np.sum(p * np.log2(p))
+
+def gini(counts):
+    p = np.asarray(counts, dtype=float) / np.sum(counts)
+    return 1.0 - np.sum(p ** 2)
+
+def error(counts):
+    p = np.asarray(counts, dtype=float) / np.sum(counts)
+    return 1.0 - p.max()
+
+def gain(parent, children, impurity):
+    n = np.sum(parent)
+    return impurity(parent) - sum(np.sum(c) / n * impurity(c) for c in children)
+
+def split_info(children):
+    return entropy([np.sum(c) for c in children])  # entropy of the branch sizes
+
+for name, f in [("entropy", entropy), ("Gini", gini), ("error", error)]:
+    print(f"{name:8s} parent = {f([40, 80]):.3f}   gain = {gain([40, 80], [[28, 42], [12, 38]], f):.3f}")
+
+play = [2, 3]                                       # 2 No, 3 Yes
+splits = {"Outlook": [[2, 0], [0, 1], [0, 2]],      # Sunny, Overcast, Rain
+          "Day": [[1, 0], [1, 0], [0, 1], [0, 1], [0, 1]]}
+for name, children in splits.items():
+    ig = gain(play, children, entropy)
+    print(f"{name:8s} IG = {ig:.3f}   SplitInfo = {split_info(children):.3f}   "
+          f"gain ratio = {ig / split_info(children):.3f}")
+```
+
+```{python}
+#| include: false
+# The numbers quoted in the text, checked.
+np.testing.assert_allclose([entropy([2, 1]), entropy([1, 1])], [0.918, 1.0], atol=5e-4)
+np.testing.assert_allclose(entropy([40, 80]), 0.9183, atol=5e-5)
+np.testing.assert_allclose(gain([40, 80], [[28, 42], [12, 38]], entropy), 0.0206, atol=5e-5)
+np.testing.assert_allclose(gain([40, 80], [[28, 42], [12, 38]], gini), 0.012, atol=5e-4)
+np.testing.assert_allclose(gain([40, 80], [[28, 42], [12, 38]], error), 0.0, atol=1e-12)
+np.testing.assert_allclose([entropy([28, 42]), entropy([12, 38])], [0.9710, 0.7950], atol=5e-5)
+np.testing.assert_allclose(70 / 120 * entropy([28, 42]) + 50 / 120 * entropy([12, 38]), 0.8977, atol=5e-5)
+np.testing.assert_allclose(entropy(play), 0.971, atol=5e-4)
+np.testing.assert_allclose([split_info(splits["Outlook"]), split_info(splits["Day"])], [1.522, 2.322], atol=5e-4)
+np.testing.assert_allclose(gain(play, splits["Outlook"], entropy) / split_info(splits["Outlook"]), 0.638, atol=5e-4)
+np.testing.assert_allclose(gain(play, splits["Day"], entropy) / split_info(splits["Day"]), 0.418, atol=5e-4)
+assert np.isclose(np.mean([1.1, 1.2, 3.1]), 1.8)
+```
+
+## In code {#sec-decision-trees-code}
+
+### From scratch
+
+This is the interview version: CART for classification in two short listings, reusing the impurity functions above. `best_split` tries every feature and every cut between distinct sorted values:
+
+```{python}
+#| label: decision-trees-from-scratch
+def node_impurity(y, impurity):
+    return impurity(np.unique(y, return_counts=True)[1])
+
+def best_split(X, y, impurity):
+    """Return (feature, threshold, gain) of the best binary split, or None."""
+    n, d = X.shape
+    parent, best = node_impurity(y, impurity), None
+    for j in range(d):
+        order = np.argsort(X[:, j], kind="stable")
+        xs, ys = X[order, j], y[order]
+        for i in range(1, n):
+            if xs[i] == xs[i - 1]:
+                continue                            # cut only between distinct values
+            child = (i * node_impurity(ys[:i], impurity)
+                     + (n - i) * node_impurity(ys[i:], impurity)) / n
+            if best is None or parent - child > best[2]:
+                best = (j, (xs[i - 1] + xs[i]) / 2, parent - child)
+    return best
+```
+
+`grow` applies the stopping rules and recurses, and `predict` walks each example down to a leaf. Like most textbook versions, `grow` stops when the best split has no gain; scikit-learn would keep splitting (@sec-decision-trees-growing).
+
+```{python}
+#| label: decision-trees-grow
+def grow(X, y, depth=0, max_depth=3, min_samples_split=2, impurity=gini):
+    labels, counts = np.unique(y, return_counts=True)
+    leaf = {"predict": labels[np.argmax(counts)]}  # ties go to the first class
+    if depth == max_depth or len(y) < min_samples_split or len(labels) == 1:
+        return leaf
+    split = best_split(X, y, impurity)
+    if split is None or split[2] <= 1e-12:          # no cut point, or no gain
+        return leaf
+    j, threshold, _ = split
+    left = X[:, j] <= threshold
+    args = dict(max_depth=max_depth, min_samples_split=min_samples_split, impurity=impurity)
+    return {"feature": j, "threshold": threshold,
+            "left": grow(X[left], y[left], depth + 1, **args),
+            "right": grow(X[~left], y[~left], depth + 1, **args)}
+
+def predict(tree, X):
+    def one(x, node):
+        while "predict" not in node:
+            node = node["left"] if x[node["feature"]] <= node["threshold"] else node["right"]
+        return node["predict"]
+    return np.array([one(x, tree) for x in X])
+```
+
+For clarity, this version recomputes each child's impurity from scratch with `np.unique`, which sorts, so each candidate threshold costs $O(n_t \log n_t)$. Real implementations update running class counts instead and reach the $O(d\, n_t)$ per node of @sec-decision-trees-cost.
+
+### With scikit-learn
+
+The Iris tree from @fig-decision-trees-iris: a stratified 70/30 split, entropy as the criterion and a depth limit of 2. The code prints the tree as text and compares it with the from-scratch version:
+
+```{python}
+#| label: decision-trees-sklearn
+from sklearn.datasets import load_iris
+from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeClassifier, export_text
+
+iris = load_iris()
+X, y = iris.data[:, [2, 3]], iris.target                # petal length, petal width (cm)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.3, random_state=1, stratify=y)    # 35 / 15 flowers per species
+iris_tree = DecisionTreeClassifier(criterion="entropy", max_depth=2, random_state=1)
+iris_tree.fit(X_train, y_train)
+print(export_text(iris_tree, feature_names=["petal length", "petal width"],
+                  class_names=list(iris.target_names)))
+
+ours = grow(X_train, y_train, max_depth=2, impurity=entropy)
+print("root test (ours):", ["petal length", "petal width"][ours["feature"]], "<=", round(ours["threshold"], 3))
+print(f"test accuracy, ours:     {np.mean(predict(ours, X_test) == y_test):.3f}")
+print(f"test accuracy, sklearn:  {iris_tree.score(X_test, y_test):.3f}")
+print(f"same predictions:        {np.array_equal(predict(ours, X_test), iris_tree.predict(X_test))}")
+```
+
+```{python}
+#| include: false
+assert np.array_equal(predict(ours, X_test), iris_tree.predict(X_test))
+assert np.isclose(iris_tree.score(X_test, y_test), 43 / 45)
+assert iris_tree.tree_.feature[0] == 1 and np.isclose(iris_tree.tree_.threshold[0], 0.75)
+assert ours["feature"] == 0                         # petal length: the tie discussed below
+```
+
+The two trees make identical predictions but start with different tests. Petal length and petal width both isolate every Setosa flower, so the two root splits tie. Our loop keeps the first feature it tries. scikit-learn shuffles the features at every split (that is what `random_state` controls) and keeps the best one it sees in that order. Ties like this are common, which is why a tree's structure can change with the random seed even when its accuracy does not.
+
+### A regression tree
+
+```{python}
+#| label: fig-decision-trees-regression
+#| echo: false
+#| fig-cap: "A regression tree (depth 3) fits a step function. The shaded band is the range of the training inputs. Outside it, the tree's prediction stays flat, while linear regression keeps the trend going."
+#| fig-alt: "Scatter of noisy points rising with x between 0 and 5, a staircase-shaped tree prediction through them that stays flat beyond the data on both sides, and a straight line from linear regression that continues rising past the data."
+from sklearn.linear_model import LinearRegression
+from sklearn.tree import DecisionTreeRegressor
+
+rng = np.random.default_rng(0)
+x = np.sort(rng.uniform(0, 5, 80))[:, None]
+y_reg = 0.8 * x.ravel() + np.sin(2 * x.ravel()) + rng.normal(0, 0.3, 80)
+reg_tree = DecisionTreeRegressor(max_depth=3, random_state=0).fit(x, y_reg)
+line = LinearRegression().fit(x, y_reg)
+
+grid = np.linspace(-1.5, 7.5, 600)[:, None]
+fig, ax = plt.subplots(figsize=(4.8, 2.8))
+ax.axvspan(x.min(), x.max(), color="0.94", lw=0)
+ax.scatter(x, y_reg, s=8, color="grey", label="training data")
+ax.plot(grid, reg_tree.predict(grid), color=COLORS[0], label="regression tree")
+ax.plot(grid, line.predict(grid), "--", color=COLORS[1], label="linear regression")
+ax.set(xlabel="$x$", ylabel="$y$")
+ax.legend(frameon=False, loc="upper left", fontsize=7)
+plt.show()
+```
+
+```{python}
+#| include: false
+pred = reg_tree.predict(grid)
+assert y_reg.min() <= pred.min() and pred.max() <= y_reg.max()   # never leaves the target range
+assert reg_tree.predict([[-100.0]]) == reg_tree.predict([[x.min()]])
+```
+
+## Practical notes {#sec-decision-trees-practical}
+
+### Overfitting, and when to stop {#sec-decision-trees-overfitting}
+
+Every split with positive gain makes the training data fit better, so an unrestricted tree keeps splitting until its leaves are pure. A deep enough tree can represent any labeling of the training data (its hypothesis space is complete), which gives it low bias and high variance. @fig-decision-trees-depth shows the usual result. Training accuracy climbs toward 100% as the tree deepens. Validation accuracy rises at first, then falls as the extra splits start fitting noise.
+
+At depth 0 the "tree" is a single leaf that predicts the majority class, so accuracy starts at the majority-class rate: about 50% for a balanced two-class problem.
+
+```{python}
+#| label: fig-decision-trees-depth
+#| echo: false
+#| fig-cap: "Training and validation accuracy as the depth limit grows, on a synthetic two-class problem in which 10% of the labels were reassigned at random (so about 5% are wrong). Depth 0 is a single leaf predicting the majority class."
+#| fig-alt: "Line plot of accuracy against maximum depth from 0 to 16. Training accuracy rises from about 0.5 to 1.0. Validation accuracy rises to a peak at a small depth and then declines."
+from sklearn.datasets import make_classification
+
+X_syn, y_syn = make_classification(n_samples=800, n_features=10, n_informative=4,
+                                   flip_y=0.1, random_state=0)
+X_tr, X_va, y_tr, y_va = train_test_split(X_syn, y_syn, test_size=0.4, random_state=0)
+depths = range(0, 17)
+train_acc, valid_acc = [], []
+for depth in depths:
+    if depth == 0:                                  # a single leaf: the majority class
+        majority = np.bincount(y_tr).argmax()
+        train_acc.append(np.mean(y_tr == majority)); valid_acc.append(np.mean(y_va == majority))
+        continue
+    model = DecisionTreeClassifier(max_depth=depth, random_state=0).fit(X_tr, y_tr)
+    train_acc.append(model.score(X_tr, y_tr)); valid_acc.append(model.score(X_va, y_va))
+
+fig, ax = plt.subplots(figsize=(4.8, 2.8))
+ax.plot(depths, train_acc, "o-", ms=3, color=COLORS[0], label="training")
+ax.plot(depths, valid_acc, "s-", ms=3, color=COLORS[1], label="validation")
+ax.set(xlabel="maximum depth", ylabel="accuracy")
+ax.legend(frameon=False)
+plt.show()
+```
+
+```{python}
+#| include: false
+best_depth = int(np.argmax(valid_acc))
+assert 0 < best_depth < 12 and valid_acc[-1] < max(valid_acc) and train_acc[-1] > 0.99
+assert abs(train_acc[0] - 0.5) < 0.05
+```
+
+There are two ways to keep a tree from overfitting.
+
+**Pre-pruning** stops growth early. scikit-learn offers `max_depth`, `min_samples_split`, `min_samples_leaf`, `min_impurity_decrease` and `max_leaf_nodes`. Setting `max_leaf_nodes` also changes the growth order: the tree then grows best-first, always expanding the leaf whose split reduces impurity the most, instead of depth-first. Statistical stopping rules, such as refusing splits that fail a $\chi^2$ significance test, exist in other tools but not in scikit-learn. All of these are hyperparameters, so tune them on validation data or by cross-validation (@sec-model-evaluation), never on the test set. The risk of stopping early is the greedy blind spot from @sec-decision-trees-growing: a split with little gain can lead to excellent splits below it.
+
+**Post-pruning** grows the full tree, then cuts it back from the leaves toward the root:
+
+- *Reduced-error pruning* [@quinlan1987simplifying] replaces a subtree with a leaf whenever that does not lower accuracy on a held-out validation set. It is simple, but it uses up data, which hurts when data is scarce.
+- *Rule post-pruning* (C4.5) turns each root-to-leaf path into a rule and drops conditions from the rules when that does not hurt the estimated accuracy.
+- *Cost-complexity pruning* (CART, and scikit-learn's `ccp_alpha`) trades training error against size:
+
+$$
+R_\alpha(T) = R(T) + \alpha\, |\operatorname{leaves}(T)| ,
+$$ {#eq-decision-trees-ccp}
+
+where $R(T) = \sum_{\text{leaves } t} \frac{n_t}{n} I(t)$ is the impurity of the leaves, each weighted by its share of the training examples (scikit-learn; CART uses the training misclassification rate), and $\alpha \geq 0$ is the price of one extra leaf. Increasing $\alpha$ prunes the "weakest links" one at a time and produces a nested sequence of smaller trees; you pick $\alpha$ by cross-validation. Pruning removes nodes wherever they help least, so a pruned tree can keep its depth while losing many nodes. Pruned trees typically hold validation accuracy near its peak even when the full tree is deep.
+
+```{python}
+#| label: decision-trees-ccp
+from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import GridSearchCV
+
+X_bc, y_bc = load_breast_cancer(return_X_y=True)
+X_bc_tr, X_bc_te, y_bc_tr, y_bc_te = train_test_split(X_bc, y_bc, test_size=0.3,
+                                                      random_state=0, stratify=y_bc)
+full = DecisionTreeClassifier(random_state=0).fit(X_bc_tr, y_bc_tr)
+alphas = full.cost_complexity_pruning_path(X_bc_tr, y_bc_tr).ccp_alphas
+search = GridSearchCV(DecisionTreeClassifier(random_state=0), {"ccp_alpha": alphas}, cv=5)
+pruned = search.fit(X_bc_tr, y_bc_tr).best_estimator_
+
+for name, model in [("full tree", full), ("pruned", pruned)]:
+    print(f"{name:9s} leaves = {model.get_n_leaves():2d}  depth = {model.get_depth()}  "
+          f"test accuracy = {model.score(X_bc_te, y_bc_te):.3f}")
+```
+
+```{python}
+#| include: false
+assert pruned.get_n_leaves() < full.get_n_leaves()
+assert pruned.score(X_bc_te, y_bc_te) >= full.score(X_bc_te, y_bc_te)
+```
+
+Here pruning cuts the tree from `{python} int(full.get_n_leaves())` leaves to `{python} int(pruned.get_n_leaves())` and its depth from `{python} full.get_depth()` to `{python} pruned.get_depth()`, while test accuracy goes from `{python} f"{full.score(X_bc_te, y_bc_te):.3f}"` to `{python} f"{pruned.score(X_bc_te, y_bc_te):.3f}"`. The leaves it removed were fitting noise.
+
+### Preparing the data {#sec-decision-trees-data}
+
+- **No scaling needed.** Splits depend only on the order of a feature's values, so any strictly increasing transformation, such as standardizing or taking logs, produces the same partition of the training data. For affine transformations such as standardization the predictions are identical too. For nonlinear ones such as a log, the midpoint thresholds shift slightly within their gaps, so a new point that falls between two training values can occasionally land on the other side.
+- **Missing values.** C4.5 sends an example with a missing value down every branch with fractional weights, and CART uses *surrogate* splits on correlated features. scikit-learn (version 1.3 and later) learns, for each split, which child missing values should go to.
+- **Categorical features.** scikit-learn's trees need numeric input, so encode categories first. One-hot encoding forces many small binary splits; ordinal encoding often works well for trees. Gradient-boosting libraries handle categories natively (@sec-ensembles).
+- **Imbalanced classes.** Impurity is dominated by the majority class. Use `class_weight="balanced"` or sample weights (@sec-metrics-imbalance).
+
+### Known weaknesses
+
+- **Axis-aligned boundaries.** Every split is a cut on one feature, so a diagonal boundary such as $x_1 + x_2 = 1$ needs a staircase of many splits (@fig-decision-trees-staircase). The tree has to be deep, and its steps sit wherever the training points happen to fall, which is overfitting. Fixes: engineer the feature that matters (here $x_1 + x_2$, after which one split suffices), rotate the data first (for example with PCA, @sec-dim-reduction), or average many trees.
+- **High variance.** A small change in the data can change the root split and with it the whole tree. Averaging many trees fixes this; it is the subject of @sec-ensembles.
+- **Greedy blind spots.** For an XOR pattern, with label $= x_1 \oplus x_2$, no single split on either feature has any gain, although two levels of splits classify the data perfectly. A tree that stops at zero gain never finds them. scikit-learn accepts zero-gain splits by default, so on clean XOR data it stumbles into the right tree; with `min_impurity_decrease` above zero, it stops at the root.
+- **Biased feature importances.** A tree's built-in importance for a feature, the mean decrease in impurity (MDI), adds up the weighted gains $\frac{n_t}{n}\Delta I$ of every split on that feature and normalizes the totals to sum to 1. It favors features with many distinct values and is computed on the training data, so prefer permutation importance on held-out data (@sec-features).
+- **Poor probability estimates.** `predict_proba` returns the class fractions of the leaf, so the pure leaves of a deep tree output probabilities of exactly 0 or 1. Calibrate them (@sec-metrics-imbalance) or use an ensemble if you need probabilities.
+- **No extrapolation** for regression (@sec-decision-trees-regression).
+
+```{python}
+#| include: false
+# Claims about scikit-learn and the impurity measures made in the text, checked.
+X_xor, y_xor = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], float), np.array([0, 1, 1, 0])
+assert DecisionTreeClassifier(random_state=0).fit(X_xor, y_xor).get_n_leaves() == 4
+assert DecisionTreeClassifier(min_impurity_decrease=1e-9, random_state=0).fit(X_xor, y_xor).get_n_leaves() == 1
+split_a, split_b = [[300, 100], [100, 300]], [[200, 400], [200, 0]]
+assert np.isclose(gain([400, 400], split_a, error), gain([400, 400], split_b, error))
+for f in (gini, entropy):
+    assert gain([400, 400], split_b, f) > gain([400, 400], split_a, f)
+mu, sd = X_train.mean(0), X_train.std(0)
+std_tree = DecisionTreeClassifier(criterion="entropy", max_depth=2, random_state=1).fit((X_train - mu) / sd, y_train)
+assert np.array_equal(std_tree.predict((X_test - mu) / sd), iris_tree.predict(X_test))
+```
+
+```{python}
+#| label: fig-decision-trees-staircase
+#| echo: false
+#| fig-cap: "Classes separated by the diagonal $x_1 + x_2 = 1$ (dashed). An unrestricted tree approximates it with a staircase of axis-aligned splits (left). Adding the single feature $x_1 + x_2$ lets one split do the job (right)."
+#| fig-alt: "Two square panels of points in two classes divided by a diagonal line. Left: the tree's decision regions form a jagged staircase along the diagonal. Right: with the engineered feature, the decision regions follow the diagonal exactly."
+rng = np.random.default_rng(1)
+X_diag = rng.uniform(0, 1, (200, 2))
+y_diag = (X_diag.sum(axis=1) > 1).astype(int)
+plain = DecisionTreeClassifier(random_state=0).fit(X_diag, y_diag)
+with_sum = DecisionTreeClassifier(random_state=0).fit(np.c_[X_diag, X_diag.sum(axis=1)], y_diag)
+
+g1, g2 = np.meshgrid(np.linspace(0, 1, 300), np.linspace(0, 1, 300))
+grid2 = np.c_[g1.ravel(), g2.ravel()]
+fig, axes = plt.subplots(1, 2, figsize=(6.0, 2.9))
+for ax, model, inputs, title in [
+        (axes[0], plain, grid2, f"original features: {plain.get_n_leaves()} leaves"),
+        (axes[1], with_sum, np.c_[grid2, grid2.sum(axis=1)], f"with $x_1 + x_2$: {with_sum.get_n_leaves()} leaves")]:
+    ax.contourf(g1, g2, model.predict(inputs).reshape(g1.shape), levels=[-0.5, 0.5, 1.5], cmap=LIGHT2)
+    for k, marker in enumerate("o^"):
+        ax.scatter(*X_diag[y_diag == k].T, s=6, marker=marker, color=COLORS[k])
+    ax.plot([0, 1], [1, 0], "--", color="black", lw=1)
+    ax.set(title=title, xlabel="$x_1$", ylabel="$x_2$", aspect="equal")
+plt.show()
+```
+
+```{python}
+#| include: false
+assert with_sum.get_n_leaves() == 2 and plain.get_n_leaves() > 6
+```
+
+### Where trees sit among ML methods
+
+- **Supervised**, for both **classification and regression**.
+- **Optimized by greedy search**, one split at a time, not by gradient descent.
+- **Eager**: all the work happens at training time and prediction is cheap, unlike a lazy learner such as $k$-nearest neighbors.
+- **Batch**: standard CART needs all the data at once, so new data means retraining. Streaming variants such as Hoeffding trees grow incrementally [@domingos2000hoeffding].
+- **Nonparametric**: a tree does have parameters (its tests, thresholds and leaf values), but their number is not fixed in advance; it grows with the data.
+- **Deterministic** given the data, except for tie-breaking. Set `random_state` in scikit-learn if you need the same tree twice.
+
+## How it compares {#sec-decision-trees-compare}
+
+| | Decision tree | Logistic regression | $k$-nearest neighbors | Random forest / boosting |
+|---|---|---|---|---|
+| Decision boundary | axis-aligned boxes | one hyperplane (unless you add features) | any shape, locally | many boxes, averaged or summed |
+| Feature scaling | not needed | needed with regularization | essential | not needed |
+| Interpretability | high, if shallow | high (coefficients) | low | low; use feature attributions |
+| Variance | high | low | high for small $k$ | low (forest), moderate (boosting) |
+| Extrapolation | flat beyond the data | linear | flat | flat |
+| Training cost | $O(d\, n \log n)$ | $O(n\, d)$ per pass | none (lazy) | many trees' worth |
+| Prediction cost | $O(\text{depth})$ | $O(d)$ | $O(n\, d)$ without an index | many trees' worth |
+| Prefer when | you need a readable model, or a building block | the signal is roughly linear, or you need calibrated probabilities | the data is low-dimensional with a sensible distance | accuracy on tabular data matters most |
+
+## Interview questions {#sec-decision-trees-questions}
+
+::: {.callout-tip title="Q1 (easy). How does a decision tree decide where to split?" collapse="true"}
+**Answer.** At each node it considers every feature and every candidate threshold. For a numeric feature the candidates are the midpoints between adjacent sorted values. Each candidate is scored by the impurity reduction it achieves: the parent's impurity minus the size-weighted impurity of the two children, using entropy (information gain) or Gini impurity. The tree takes the best split, then repeats the search inside each child. It never revisits a split, so the procedure is greedy.
+
+**Likely follow-up.** *Why greedy?* Even building the tree that classifies the training data with the fewest expected tests is NP-complete, so every practical algorithm builds the tree one locally best split at a time.
+:::
+
+::: {.callout-tip title="Q2 (easy). Gini impurity or entropy: which would you use?" collapse="true"}
+**Answer.** It rarely matters. Scaled to the same peak, the two curves are nearly identical, and they almost always choose the same splits. Gini impurity avoids the logarithm, so it is slightly faster, and it is scikit-learn's default. Entropy has a nice interpretation: its gain is the mutual information between the split and the label, in bits. If you care, treat the criterion as a hyperparameter and let cross-validation choose.
+
+**Likely follow-up.** *What are their maximum values?* Entropy peaks at $\log_2 K$ bits and Gini impurity at $1 - 1/K$, both when all $K$ classes are equally common.
+
+**Red flag.** Claiming one is much more accurate than the other.
+:::
+
+::: {.callout-tip title="Q3 (easy). Do you need to scale features before training a tree?" collapse="true"}
+**Answer.** No. A split depends only on the order of a feature's values, so any strictly increasing transformation produces the same partition of the training data. Standardization gives identical predictions; a nonlinear transformation such as a log can move a threshold slightly within its gap, which affects only new points that fall between two training values. That is one reason trees, forests and boosted trees are convenient on raw tabular data.
+
+**Likely follow-up.** *What about outliers in the features?* They hardly matter either, for the same reason. Outliers in the *target* of a regression tree do matter, because the leaves predict means; use absolute error to get medians instead.
+:::
+
+::: {.callout-tip title="Q4 (medium). Why not grow trees by minimizing misclassification error?" collapse="true"}
+**Answer.** Misclassification error is only piecewise linear in the class proportions, so it cannot rank many useful splits. Take a parent $[40, 80]$ split into $[28, 42]$ and $[12, 38]$. Both children keep class 1 as the majority, so the weighted child error equals the parent error, $\tfrac{1}{3}$, and the gain is zero. So is the gain of every other split that keeps class 1 the majority on both sides, however much it cleans up the class mix. Entropy and Gini impurity are strictly concave, so any split that changes the class mix has positive gain (0.021 bits here), and the most informative split wins. Error is still a sensible criterion for *pruning*, where what you care about is accuracy.
+
+**Likely follow-up.** *Give a case where error ties but Gini does not.* From a $[400, 400]$ parent, $[300, 100] + [100, 300]$ and $[200, 400] + [200, 0]$ both misclassify 200 examples, but Gini impurity and entropy prefer the second, which has a pure node.
+:::
+
+::: {.callout-tip title="Q5 (medium). What does it cost to train a decision tree, and to make a prediction?" collapse="true"}
+**Answer.** For $n$ examples and $d$ features with a roughly balanced tree, training costs $O(d\, n \log n)$. Once each feature's values are sorted, a node with $n_t$ examples can evaluate every threshold of every feature in $O(d\, n_t)$ by sweeping and updating class counts. The nodes on one level hold $n$ examples in total, so a level costs $O(d\, n)$, and there are about $\log n$ levels. Re-sorting at every node adds another $\log n$ factor, and a badly unbalanced tree can cost up to $O(d\, n^2)$. Prediction walks one root-to-leaf path: $O(\text{depth})$, which is $O(\log n)$ for a balanced tree.
+
+**Likely follow-up.** *How do gradient-boosting libraries make this faster?* They bucket each feature into a fixed number of bins, typically 255. Building a node's histograms is one linear pass with no sorting, scanning the candidate splits then costs only $O(\text{bins})$ per feature, and a child's histogram can be computed by subtracting its sibling's from the parent's (@sec-ensembles).
+:::
+
+::: {.callout-tip title="Q6 (medium). How do you stop a decision tree from overfitting?" collapse="true"}
+**Answer.** Either stop it early or prune it afterwards. Pre-pruning limits growth with `max_depth`, `min_samples_leaf`, `min_samples_split`, `min_impurity_decrease` or `max_leaf_nodes`, tuned by cross-validation. Post-pruning grows the full tree and then removes the subtrees that help least. Cost-complexity pruning minimizes $R(T) + \alpha\,|\operatorname{leaves}(T)|$, choosing $\alpha$ (`ccp_alpha` in scikit-learn) by cross-validation, and reduced-error pruning collapses subtrees that don't improve validation accuracy. Post-pruning avoids the greedy trap of stopping before a weak split that would lead to strong ones. The most effective fix of all is usually to average many trees in a random forest, or to boost shallow ones.
+
+**Likely follow-up.** *How do you pick `ccp_alpha`?* Compute the pruning path on the training data, cross-validate over its values of $\alpha$, and take the best one, or the largest $\alpha$ whose score is within one standard error of the best (the one-standard-error rule).
+
+**Red flag.** Tuning the depth on the test set.
+:::
+
+::: {.callout-tip title="Q7 (medium). Why is information gain biased toward features with many values, and how do you fix it?" collapse="true"}
+**Answer.** The more branches a split has, the smaller and purer its children tend to be, so the weighted child entropy drops. That happens even by chance: a row ID gives every example its own pure leaf and the maximum possible gain, yet it says nothing about new data. Quinlan's fix, standard in C4.5, divides the gain by the split information, the entropy of the branch sizes, to get the gain ratio: a split into $m$ equal branches is penalized by $\log_2 m$. Binary splits, as in CART, reduce the bias but don't remove it, because a feature with more distinct values still offers more candidate thresholds. The same bias makes impurity-based feature importances overrate high-cardinality features, which is why permutation importance is preferred.
+
+**Likely follow-up.** *How would you check a feature-importance ranking for this bias?* Add a random feature with many distinct values. If it gets noticeable impurity-based importance, the ranking is biased; permutation importance on held-out data should give it about zero.
+:::
+
+::: {.callout-tip title="Q8 (medium). How does a regression tree make predictions, and why can't it extrapolate?" collapse="true"}
+**Answer.** It splits to minimize the size-weighted MSE of the children, which is the same as maximizing variance reduction, and each leaf predicts the mean target of its training examples. The fitted function is therefore piecewise constant. Every prediction is an average of training targets, so it can never be larger than the largest training target or smaller than the smallest. For an input beyond the training range, the tree returns the value of the nearest edge box. If you need trends to continue, fit a linear model, or use features that already encode the trend.
+
+**Likely follow-up.** *How do you get trend extrapolation from a tree model?* Fit a linear model first and fit trees to its residuals, or use trees with linear models in their leaves, such as LightGBM's `linear_tree` option.
+:::
+
+::: {.callout-tip title="Q9 (hard). Your tree needs depth 20 on a two-feature problem whose classes are separated by a diagonal line. What is going on, and what would you do?" collapse="true"}
+**Answer.** Suppose the boundary is $x_1 + x_2 = 1$. Tree splits are parallel to the axes, so a diagonal boundary has to be approximated by a staircase. The finer the staircase, the deeper the tree, and the steps land wherever the training points happen to be, which is overfitting. The fix is to give the tree the right coordinate. Add the feature $x_1 + x_2$, and one split solves the problem. More generally, rotate the data (for example with PCA) or use a model with oblique boundaries, such as logistic regression. An ensemble of trees also smooths the staircase, but it does not remove it.
+
+**Likely follow-up.** *Would a random forest fix it?* Averaging many staircases gives a finer staircase, which helps, but no model made of axis-aligned splits represents the diagonal exactly. The engineered feature does.
+:::
+
+::: {.callout-tip title="Q10 (hard). Why is a single tree a high-variance model, and how do ensembles fix it?" collapse="true"}
+**Answer.** The greedy, top-down construction amplifies small changes. A slightly different sample can change the root split, and then every split below it changes as well. Deep trees also fit noise in their small leaves. Bagging trains many trees on bootstrap samples and averages them. Averaging reduces variance while keeping the low bias of deep trees, and random forests reduce the correlation between the trees further by considering only a random subset of features at each split. Boosting takes the other route: it adds many shallow, high-bias trees, each one fitted to the current errors.
+
+**Likely follow-up.** *Why does decorrelating the trees matter?* The variance of an average of $M$ equally correlated predictors, each with variance $\sigma^2$ and pairwise correlation $\rho$, is $\rho\sigma^2 + \frac{1 - \rho}{M}\sigma^2$. More trees only shrink the second term, so the gains have to come from a lower $\rho$ (@sec-ensembles).
+:::
+
+## Common mistakes {#sec-decision-trees-mistakes}
+
+These are mistakes the author made while preparing; each one is common.
+
+::: {.callout-warning title="Mistake: thinking a split node predicts a class"}
+A test such as *petal width* $\leq 0.75$ only routes examples to the left or right child. Classes are assigned in the leaves, by majority vote of the training examples that end up there.
+:::
+
+::: {.callout-warning title="Mistake: treating purity as a whole-tree condition"}
+Purity is checked node by node. A branch stops as soon as its own node is pure, while other branches keep growing.
+:::
+
+::: {.callout-warning title="Mistake: misclassification error is not concave"}
+It is concave, but not *strictly* concave. Being linear on each side of $p = 0.5$ is exactly what makes it report zero gain for useful splits (@sec-decision-trees-gain). The kink at 0.5 is not the problem.
+:::
+
+::: {.callout-warning title="Mistake: a split that keeps the parent's class mix still has positive gain"}
+If both children have the same class proportions as the parent, every impurity measure gives a gain of exactly zero: a parent $[20, 40]$ split into $[10, 20] + [10, 20]$ gains nothing. Concavity guarantees that the gain is never negative. *Strict* concavity makes it positive whenever the children's mixes differ.
+:::
+
+::: {.callout-warning title="Mistake: calling variance reduction the MSE of a node"}
+The MSE of a node around its own mean is the node's *impurity*. Variance reduction is the gain: the parent's MSE minus the weighted average of the children's MSEs.
+:::
+
+::: {.callout-warning title="Mistake: filing cost-complexity pruning under pre-pruning"}
+Cost-complexity pruning grows the full tree first and then cuts it back, choosing $\alpha$ by cross-validation. It is post-pruning, in CART and in scikit-learn.
+:::
+
+::: {.callout-warning title="Mistake: nonparametric means no parameters"}
+A tree has many parameters: tests, thresholds and leaf values. *Nonparametric* means their number is not fixed in advance and grows with the data.
+:::
+
+## Cheat sheet {#sec-decision-trees-cheatsheet}
+
+| Concept | Formula or fact |
+|---|---|
+| Entropy | $H = -\sum_k p_k \log_2 p_k$; at most $\log_2 K$ bits (1 bit for two classes) |
+| Gini impurity | $G = 1 - \sum_k p_k^2$; at most $1 - 1/K$ (scikit-learn's default) |
+| Misclassification error | $E = 1 - \max_k p_k$; use for pruning, not for growing |
+| Gain of a split | $I(t) - \sum_c \frac{n_c}{n_t}\, I(c)$; information gain when $I$ is entropy |
+| Gain ratio (C4.5) | $\mathrm{IG} / \operatorname{SplitInfo}$; reduces the bias toward many-valued features |
+| Regression trees | impurity = within-node MSE; a leaf predicts its mean; no extrapolation |
+| Cost-complexity pruning | minimize $R(T) + \alpha \lvert \operatorname{leaves}(T) \rvert$; choose $\alpha$ by cross-validation |
+| Training cost | $O(d\, n \log n)$ for a balanced tree with values sorted once; $O(d\, n \log^2 n)$ if re-sorted per node |
+| Prediction cost | $O(\text{depth})$, about $O(\log n)$ |
+| Five things to remember | greedy and top-down; axis-aligned splits; no scaling needed; high variance, so prune or ensemble; tie-breaks depend on `random_state` |
+
+## Further reading {#sec-decision-trees-reading}
+
+- @breiman1984cart is the source of CART, cost-complexity pruning and the categorical-split shortcut. @quinlan1986id3 and @quinlan1993c45 describe ID3 and C4.5.
+- @fayyad1992handling prove that the best numeric threshold lies on a class boundary.
+- @hastie2009esl, Section 9.2, and @murphy2022pml1, Section 18.1, give compact textbook treatments.
+- Sebastian Raschka's lecture notes [@raschka-stat451-2020], lecture 6, cover the same ground with many worked figures.
