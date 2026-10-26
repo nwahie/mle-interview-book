@@ -1,20 +1,36 @@
 # House style
 
-## Readers and voice
+## Readers
 
-- **Who:** new graduates through senior engineers. Many are software engineers moving into AI/ML engineering. Assume they program fluently and have seen undergraduate calculus, linear algebra and probability, but may be rusty.
-- **Easy to follow, nothing skipped.** Explain every term the first time it appears. Show every step of a derivation; put long ones in a collapsed *Derivation* callout rather than cutting steps. Never write "it can be shown that" without showing it or citing where it is shown.
-- **Concrete first.** Lead with an example or a picture, then state the general rule, then give the math.
-- **Direct.** Second person ("you"), active voice, present tense. Short paragraphs, one idea each.
-- **Plain words.** When an industry term is the right word, define it and then use it consistently.
-- **No filler or hype:** no "simply", "obviously", "clearly", "it's important to note", "delve", "powerful", "seamless". Vale flags these.
-- **Interview framing.** Answers sound like a strong candidate talking: state the claim, justify it, name the trade-off.
+New graduates through senior engineers. Many are software engineers moving into AI/ML engineering. They program every day and are smart, but the math may be rusty, and they are often reading after a day of work. **The reader should never feel the book is too hard, and should want to keep reading.**
+
+## Voice: easy to follow, and clearly written by a person
+
+Write the way a good senior colleague explains something at a whiteboard: patient, concrete, a little informal, never showing off. *Easy does not mean shallow.* Every technical detail stays in; it just gets more explanation.
+
+- **Start with a question or a concrete case, then name the idea.** "Suppose you have 120 emails, 40 of them spam. Which question splits them best?" comes before the term "information gain".
+- **Explain why before how.** Say what problem an idea solves before you define it.
+- **One idea per sentence.** Most sentences stay under about 20 words. If a sentence needs a semicolon or two sets of parentheses, split it.
+- **Walk through every formula slowly.** First say in words what it computes. Then show it, explain each symbol, and plug in small numbers. Never drop a formula and move on.
+- **Use "we" when working through something together** ("Let's score this split") and "you" for advice ("You'll want to tune this with cross-validation").
+- **Sound like a person.** Use contractions (it's, don't, you'll). Ask the reader a question now and then. Use signposts: "Here's the problem.", "Who's right?", "Two things are worth remembering."
+- **Plain words first, jargon second.** Introduce a term when you need it, in plain words: "a node is *pure* when all its examples share one label".
+- **Say important things twice.** Repeating a key idea in different words, at the start and end of a section, helps.
+- **Never make the reader feel slow.** Avoid "obviously", "clearly", "simply", "trivially", "it is easy to see". Vale flags them.
+- **Keep the main path clear.** Put edge cases, history and implementation trivia in a collapsed *Going deeper* callout instead of stacking caveats in the main text.
+- **Interview answers sound like a strong candidate talking:** state the answer, explain why, mention the trade-off.
+
+**Before and after:**
+
+> *Before:* "The quality of a split is the drop in impurity from the parent to its children, with each child weighted by its share of the parent's examples."
+>
+> *After:* "Now we can score a split. Compare how mixed the data is before the split with how mixed it is afterwards. If the groups that come out are much purer than the group that went in, it's a good split. One subtlety: a big group should count for more than a small one, so we weight each group by its size."
 
 ## Chapter structure
 
 - Start from `templates/chapter-template.qmd` and keep its section order.
 - Chapter heading: `# Title {#sec-<chapter-id>}`. Section IDs: `{#sec-<chapter-id>-<slug>}`. Chapter IDs never change; refer to chapters as `@sec-<chapter-id>`.
-- Target length: 12–20 printed pages.
+- Length follows from full depth (PLAN.md, decision 10): keep every technical detail, and never cut an explanation to save pages. The pilot runs about 40 printed pages. A compact edition may come later.
 
 ## Math
 
@@ -30,6 +46,7 @@
 | Interview tip | `::: {.callout-tip title="Interview tip"}` |
 | Common mistake | `::: {.callout-warning title="Mistake: <short name>"}` |
 | Full derivation | `::: {.callout-note title="Derivation" collapse="true"}` |
+| Edge cases, history, implementation detail | `::: {.callout-note title="Going deeper: <topic>" collapse="true"}` (collapsed on the web, printed as a box) |
 | How it is done in practice | `::: {.callout-important title="In production"}` |
 | Interview question | `::: {.callout-tip title="Q3 (medium). <question>" collapse="true"}` whose body starts with **Answer.**, then **Likely follow-up.** and optionally **Red flag.** |
 
@@ -44,7 +61,13 @@
 
 - Python 3.12 with NumPy, SciPy, pandas, scikit-learn, statsmodels, matplotlib and PyTorch. Add a dependency to `requirements.txt` only when a chapter needs it.
 - Keep each listing to about 30 lines. It must run on a laptop CPU in seconds, with no downloads: use synthetic data or datasets bundled with scikit-learn. Set random seeds.
+- Keep visible code lines to 72 characters, comments included, so they fit the printed page without wrapping. When an inline comment would make a line too long, put it on its own line above. `python3 tools/check_code_width.py chapters/<id>.qmd` checks this.
 - Show a from-scratch version first (the interview version), then the library call.
+- **Comment the code for a reader who is new to ML and NumPy.**
+  - Every function gets a one-line docstring: what goes in, what comes out.
+  - Each block gets a comment saying what it does and why.
+  - Any line that isn't obvious gets an inline comment ("equal values can't be separated").
+  - Don't narrate the obvious ("increment i").
 - All code runs during the build. Check claims numerically, e.g. with `np.testing.assert_allclose` in a cell marked `#| include: false` when the check isn't worth showing.
 
 ## Citations and quotations

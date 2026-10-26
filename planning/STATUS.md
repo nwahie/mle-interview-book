@@ -20,7 +20,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 11 | Linear models: least squares, logistic & softmax regression, GLMs (`linear-models`) | 15 | 0 |  | 2026-10-24 |  |
 | 12 | Generative classifiers: GDA & Naive Bayes (`generative-classifiers`) | 15 | 0 |  | 2026-10-24 |  |
 | 13 | Kernel methods & SVMs (`kernels-svm`) | 9 | 0 |  | 2026-10-24 |  |
-| 14 | Decision trees (`decision-trees`) | 10 | 8 | Claude | 2026-10-26 | **pilot**: drafted, verified, fresh-eyes reviewed; awaiting your review |
+| 14 | Decision trees (`decision-trees`) | 10 | 8 | Claude | 2026-10-26 | **pilot**: rewritten in the new voice with commented code; verified, test-read and technically reviewed; awaiting your review |
 | 15 | Ensembles: bagging, random forests, boosting & stacking (`ensembles`) | 16 | 0 |  | 2026-10-24 |  |
 | 16 | Clustering & mixture models: k-means, GMMs & EM (`clustering-em`) | 14 | 0 |  | 2026-10-24 |  |
 | 17 | Dimensionality reduction: PCA, SVD & factor analysis (`dim-reduction`) | 14 | 0 |  | 2026-10-24 |  |

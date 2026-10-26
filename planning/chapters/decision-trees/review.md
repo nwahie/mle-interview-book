@@ -33,6 +33,54 @@ The reviewer re-derived every number in the chapter and found all of them correc
 
 Not adopted: nothing. A claim about Gini vs entropy split preferences (Breiman 1996) was considered for Q2 but left out because it could not be verified.
 
+## Rewrite in the new voice, 26 Oct 2026
+
+The author found the first draft hard to follow and asked for full depth, an easier and more human voice, and commented code (PLAN.md, decisions 10 and 11). The whole chapter was rewritten to the new "Readers" and "Voice" rules in STYLE.md.
+
+- **Voice:** concrete cases come before terms: 20 Questions, 120 emails (40 spam) for the 40/80 split, and house prices of 110, 120 and 310 thousand for the leaf mean. Sentences average 15 words. Every formula is walked through with numbers, and side topics sit in collapsed *Going deeper* boxes.
+- **Code:** every function has a docstring, every block a comment, and visible lines fit in 72 characters (the new `tools/check_code_width.py`). The listings gained a printer for our own tree and the running-count sweep.
+- **Length:** 39 printed pages (book pages 39–77), up from 28. Full depth was the author's call.
+
+Two fresh subagents then read the rewrite without the notes.
+
+### Test reader (playing a software engineer new to ML)
+
+Scores: 7/10 for ease of following and 6/10 for interest. Its findings, and what was done:
+
+| Finding | Resolution |
+|---|---|
+| Skipped steps: the 0.918 entropy arithmetic, the $2^{q-1} - 1$ count, the chord argument, and the ESL example had no numbers. | Each is now walked through. The ESL gains (Gini 0.125 vs 0.167, entropy 0.189 vs 0.311) are asserted. |
+| The cross-entropy tip was the hardest stretch: a skipped step, KL undefined, and two meanings of $H$. | The tip now works a 3-email leaf, showing that its log loss equals its entropy. KL moved to a collapsed box that defines it. |
+| Terms used before they were introduced: ID3/C4.5/CART, surrogate splits. Also, $n$ meant both examples and leaves. | Introduced at first use. Surrogate splits are explained. Leaves are now $L$. |
+| "Handed down to the children" was unexplained, and the user guide says scikit-learn doesn't re-sort. | The stable-partition walk is explained. A footnote points to the code (`_partitioner.pyx`), which does re-sort. |
+| Overclaim: "the leaves it removed were fitting noise" rested on 2 of 171 test tumors. | Reworded: about the same accuracy, with less than half the leaves. The counts are inline, and an assert bounds them. |
+| Code snags: `best[2]`, `~left`, `kind="stable"`, `1e-12`, `best_estimator_`; only our root was printed; no fast sweep. | Named the gain, added comments, dropped `kind`, added `show()` and `best_cut()`. The sweep is asserted equal to `best_split`. |
+| Missing interview questions: a by-hand calculation; missing values and categoricals. | Added Q2 and Q10; there are now 12 questions. Q4 leads with the rule, and Q12 says boosting mainly reduces bias. |
+| Tics: "Here's" ×10, "worth" ×10, "exactly" ×18, "There's one…", stock lines. Common Mistakes repeated the body; "the author" sounded odd. | Cut to 1, 6 and 10, plus the stock lines. Each mistake now says why it's tempting. The intro is in the first person (check with the author). |
+| Order: the gain-ratio argument came 80 lines before its example. | Added a pointer to the five-day example. The template fixes the section order. |
+
+### Technical reviewer
+
+It recomputed every number and confirmed the scikit-learn behaviors, the iris tree, the root tie (petal length 49, petal width 51 over 100 seeds) and Breiman's sorting shortcut. Its findings, and what was done:
+
+| # | Finding | Resolution |
+|---|---|---|
+| 1 (high) | "Gini and entropy rarely produce different trees" is wrong. They differed on 50 of 50 synthetic datasets, and the root differed 11 times. | Fixed in the text and Q3: similar accuracy, often different trees. Asserted: at most 3 of 10 trees identical, and a mean accuracy gap under 0.05 (rerun: 0 of 10 identical, gap 0.026). |
+| 2 | C4.5 dropped the χ² test, and the 1986 paper is the standard reference, not the first. | Fixed. |
+| 3 | NP-hardness is worst-case, and exact solvers exist. | Fixed in the growing section and Q1, citing Bertsimas and Dunn (2017). |
+| 4 | `min_impurity_decrease` compares against the weighted gain. | Explained. Asserted: 129 splits have an unweighted gain ≥ 0.01, but the capped tree stops at 3 leaves. |
+| 5 | Weakest link: the smallest gain per extra leaf, $g(t)$. | Added $g(t)$ and fixed "improves the fit by more than the price of its extra leaves". |
+| 6 | The pruned-beats-full assert fails for 20 of 30 seeds. | The claim is now about size. The asserts are on size and a bounded accuracy difference. |
+| 7 | Calibration can't add resolution to 0/1 probabilities. | Fixed: keep leaves bigger, then calibrate, or use an ensemble. |
+| 8, 9 | An unbalanced tree costs O(d n² log n) when re-sorting. The naive code with running counts is O(d n_t log n_t). | Fixed in the cost section, Q6 and the fast-sweep text. |
+| 10 | PCA won't find the diagonal when the covariance is isotropic. | Replaced with oblique splits (CART linear combinations, OC1 [@murthy1994oblique]), here and in Q11. |
+| 11 | C4.5's own pruning is error-based, and rule post-pruning is C4.5rules. | Error-based pruning added as the fourth method. |
+| 12 | Concavity gives ΔI ≥ 0, not > 0. | Fixed: "never worse, usually better". |
+| 13 | A missing value at prediction time goes to the child with more samples when training had none. | Added. Asserted with the user guide's example. |
+| 14 | Grinsztajn et al. benchmarked medium-sized data. | "Medium-sized tabular data". Not adopted here: TabPFN-style tabular foundation models belong in the ensembles chapter. |
+
+Also checked here: the boundary-point property holds for Gini as well as entropy. There were 0 failures in 5,000 random trials, and it is now asserted on 300.
+
 ## Author review (step 9)
 
 _Pending._

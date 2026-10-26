@@ -1,0 +1,13 @@
+extends: existence
+message: "'%s' can make readers feel slow. Show it instead."
+level: warning
+ignorecase: true
+tokens:
+  - obviously
+  - clearly
+  - simply
+  - trivially
+  - it is easy to see
+  - it's easy to see
+  - needless to say
+  - of course

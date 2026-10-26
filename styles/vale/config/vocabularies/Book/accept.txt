@@ -80,3 +80,7 @@ twoing
 Hoeffding
 [Bb]itwise
 Quinlan('s)?
+CART's
+Fayyad
+Irani
+[Bb]ackpropagation

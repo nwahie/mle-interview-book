@@ -1,14 +1,10 @@
 extends: existence
-message: "Cut the filler word '%s'."
-level: warning
+message: "Filler? '%s' is fine in a conversational sentence, but cut it if it adds nothing."
+level: suggestion
 ignorecase: true
 tokens:
-  - simply
-  - obviously
-  - clearly
   - basically
   - essentially
-  - of course
   - very
   - really
   - just

@@ -8,6 +8,8 @@ This repository is a Quarto book built from the author's handwritten interview-p
 - **Claude writes the chapters; the author reviews them and asks for edits.** At publishing time, Amazon KDP requires disclosing AI-generated text, so keep that in mind.
 - Notation is defined in `appendices/notation.qmd`: $n$ examples, $d$ features, bold vectors.
 - Code: Python 3.12 with NumPy, SciPy, pandas, scikit-learn, statsmodels, matplotlib and PyTorch.
+- **Full depth first (26 Oct 2026):** chapters keep every technical detail, however long that makes them. A compact edition may come later.
+- **Voice (26 Oct 2026):** the author found the first pilot draft hard to follow. Write so the reader never feels the book is too hard and stays interested: concrete case first, short sentences, every formula walked through, side topics in collapsed *Going deeper* boxes, a human tone, and commented code. Follow the "Readers" and "Voice" sections of `STYLE.md`.
 - Still open: publishing route, web edition, the author's weekly time budget.
 
 ## Where things are
@@ -35,6 +37,7 @@ python3 tools/gather_chapter.py <id>          # step 1: build planning/chapters/
 python3 tools/sync_book.py                    # after editing planning/chapters.tsv
 python3 tools/build_index.py && python3 tools/chapter_map.py   # after editing transcripts or page-map
 vale chapters/<id>.qmd                        # prose lint
+python3 tools/check_code_width.py chapters/<id>.qmd   # visible code fits the printed page (72 chars)
 ```
 
 ## Converting a chapter
@@ -48,7 +51,7 @@ Run these in order, one chapter per session.
 5. **Verify.** Re-derive every equation. Check numerically in code cells what can be checked. Cross-check against two references from `PLAN.md` §5. Resolve every E-id in `coverage.md` as fixed or not applicable. For tools and systems, check that versions and APIs are current.
 6. **Interview layer.** Write 6–12 graded questions with answers and follow-ups, and a *Common mistakes* section drawn from the errata.
 7. **Coverage audit.** Mark every atom as ✅ included (§), 🔀 moved (→ chapter), ✂️ cut (reason) or 🛠 corrected (E-id). 100% before handing over.
-8. **Self-review, then hand over.** Render the chapter (HTML and PDF) and run `vale`. Ask a fresh subagent to review the chapter *without* the notes and fix what it finds. Then give the author a short summary: what is covered, what was corrected, what was added, open questions.
+8. **Self-review, then hand over.** Render the chapter (HTML and PDF), run `vale` and `tools/check_code_width.py`, and look at the PDF pages. Ask two fresh subagents to read the chapter *without* the notes: a technical reviewer who checks every claim, and a test reader who plays a software engineer new to ML and reports where they got lost or bored. Fix what they find. Then give the author a short summary: what is covered, what was corrected, what was added, open questions.
 9. **After the author approves**, update `planning/STATUS.md`.
 
 ## Rules

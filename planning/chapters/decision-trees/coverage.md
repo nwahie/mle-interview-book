@@ -112,7 +112,7 @@ Status after drafting (step 7): ✅ included (section) · 🔀 moved (→ chapte
 | A51 | r009 | Post-pruned validation accuracy stays near its peak as depth grows | practical | ✅ practical › post-pruning |
 | A52 | r009 | Pruning can keep the depth but remove nodes at each level | practical | ✅ practical › post-pruning · 🛠 E556 |
 | A53 | r010 | Regression trees use variance reduction; node MSE = within-node variance | how › regression | ✅ how › regression · 🛠 E558 |
-| A54 | r010 | Leaf predicts the mean target of its examples; [1.1, 1.2, 3.1] → 1.8 | how › regression | ✅ how › regression (checked in code) |
+| A54 | r010 | Leaf predicts the mean target of its examples; [1.1, 1.2, 3.1] → 1.8 | how › regression | ✅ how › regression (recast as house prices of 110, 120 and 310 thousand dollars → 180; checked in code) |
 | A55 | r010 | Pros: easy to interpret and communicate; can represent any (complete) hypothesis space | compare, practical | ✅ intuition (interpretable), practical › overfitting (complete hypothesis space) |
 | A56 | r010 | Cons: easy to overfit; elaborate pruning needed; expensive to fit a diagonal; regression outputs bounded by the training range | practical, how › regression | ✅ practical › overfitting/weaknesses, how › regression (bounded outputs, figure) |
 | A57 | r011 | ML categories: supervised; classification and regression; optimization = greedy max IG; eager; batch (retrain from scratch); nonparametric; deterministic | practical | ✅ practical › taxonomy · 🛠 E559, E561, E562 |

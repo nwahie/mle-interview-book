@@ -1,6 +1,9 @@
 # <Chapter title> {#sec-<id>}
 
 <!-- Every chapter follows this skeleton so readers always know where to look.
+     Write in the voice from STYLE.md ("Readers" and "Voice"): a concrete case before the
+     term, short sentences, every formula walked through with numbers, and a human tone.
+     The reader should never feel the book is too hard, and should want to keep reading.
      Delete the guidance comments when drafting. No emoji or Unicode math symbols: use LaTeX. -->
 
 ::: {.callout-note appearance="minimal"}
@@ -12,18 +15,25 @@
 
 ## The 60-second answer {#sec-<id>-short}
 
-<!-- What you would say if an interviewer asked "explain X" — 4–6 sentences, no math.
-     Readers short on time read only this section and the cheat sheet. -->
+<!-- What you would say if an interviewer asked "explain X": two or three short paragraphs,
+     plain words, no math. Readers short on time read only this section and the cheat sheet. -->
 
 ## Intuition {#sec-<id>-intuition}
 
-<!-- Plain language plus one figure. Reuse the examples from the notes
-     (e.g. the librarian-vs-farmer story for Bayes). -->
+<!-- Open with a question, an everyday analogy or a tiny concrete case, then one figure.
+     Reuse the examples from the notes (e.g. the librarian-vs-farmer story for Bayes). -->
 
 ## How it works {#sec-<id>-how}
 
-<!-- Definitions, algorithm, key equations. Use the book notation (appendices/notation.qmd):
-     n examples, d features, x^{(i)} ∈ ℝ^d, θ parameters. -->
+<!-- For each idea: the problem it solves, the idea in words, the formula, every symbol
+     explained, then small numbers plugged in. Use the book notation
+     (appendices/notation.qmd): n examples, d features, $\mathbf{x}^{(i)} \in \mathbb{R}^d$,
+     $\boldsymbol{\theta}$ for parameters. Keep the main path clear: edge cases, history and
+     implementation details go in collapsed "Going deeper" boxes. -->
+
+::: {.callout-note title="Going deeper: <topic>" collapse="true"}
+<!-- A side topic a curious reader will enjoy but can skip. Collapsed on the web, printed as a box. -->
+:::
 
 ::: {.callout-note title="Derivation" collapse="true"}
 <!-- Full step-by-step derivation from the notes, corrected. Collapsed on the web, expanded in print. -->
@@ -35,13 +45,16 @@
 
 ```{python}
 #| label: <id>-example
-# verify the hand calculation
+# Check the hand calculation (comment code for a reader who is new to NumPy;
+# keep visible lines to 72 characters)
 ```
 
 ## In code {#sec-<id>-code}
 
 <!-- (1) from-scratch NumPy/PyTorch implementation (~30 lines, interview-style);
-     (2) the library call people use in practice (scikit-learn / PyTorch). -->
+     (2) the library call people use in practice (scikit-learn / PyTorch).
+     Every function gets a one-line docstring, each block a comment, and each
+     non-obvious line an inline comment. Run tools/check_code_width.py. -->
 
 ## Practical notes {#sec-<id>-practical}
 
@@ -58,8 +71,9 @@
 
 ## Interview questions {#sec-<id>-questions}
 
-<!-- 6–12 questions, graded. Each one has a model answer, the follow-up an interviewer
-     usually asks next, and (optionally) the answer that is a red flag. -->
+<!-- 6–12 questions, graded. Each answer sounds like a strong candidate talking: the answer,
+     why, and the trade-off. Then the follow-up an interviewer usually asks next, with a
+     short answer, and optionally the answer that is a red flag. -->
 
 ::: {.callout-tip title="Q1 (easy). <question>" collapse="true"}
 **Answer.** …
@@ -70,11 +84,15 @@
 ::: {.callout-tip title="Q2 (medium). <question>" collapse="true"}
 **Answer.** …
 
+**Likely follow-up.** …
+
 **Red flag.** …
 :::
 
 ::: {.callout-tip title="Q3 (hard). <question>" collapse="true"}
 **Answer.** …
+
+**Likely follow-up.** …
 :::
 
 ## Common mistakes {#sec-<id>-mistakes}
