@@ -1,9 +1,2060 @@
 # Model evaluation & selection: holdout, bootstrap, cross-validation, tuning, comparing models {#sec-model-evaluation}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** holdout, CIs, bootstrap, .632, CV, grid/random search, 1-SE, McNemar, nested CV.
+```{python}
+#| include: false
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
+from scipy import stats
 
-**Source notes:** r031–r049 (Raschka notebook).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44"]   # colorblind-safe (Paul Tol "bright")
+TRAIN, VALID, TEST = "#DDDDDD", COLORS[0], COLORS[2]    # block colors in the data-split diagrams
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+def draw_block(ax, x, y, w, label, color, h=0.62, fontsize=7):
+    """Draw one labeled block of a data-split diagram."""
+    ax.add_patch(Rectangle((x, y), w, h, facecolor=color, edgecolor="white", lw=1.5))
+    ax.text(x + w / 2, y + h / 2, label, ha="center", va="center", fontsize=fontsize,
+            color="black" if color == TRAIN else "white")
+```
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** a model is only as good as the evidence that it works. "How did you validate it?" and "How do you know the new model is better?" show quickly whether you'd catch overfitting, leakage and plain noise before they reach production.\
+**You should be able to:** explain why a training score is optimistic and a test score slightly pessimistic; put a confidence interval on a test accuracy; run $k$-fold cross-validation and choose $k$; tune hyperparameters with grid or random search without leaking information, and break ties with the one-standard-error rule; test whether one classifier beats another with McNemar's test; say what nested cross-validation estimates and when you need it.\
+**Prerequisites:** overfitting and the bias–variance trade-off (@sec-generalization). Confidence intervals (@sec-clt-ci) and hypothesis tests (@sec-hypothesis-tests) help, but each idea is explained here as it comes up.\
+**How often it comes up:** in nearly every ML breadth round, and in most project deep-dives · **Reading time:** about 2 hours
 :::
+
+## The 60-second answer {#sec-model-evaluation-short}
+
+A model's score on its own training data is too good to be true, because it has already seen the answers. To find out how it will do on new data, you score it on data it has never seen. The simplest way is the holdout method: set aside a test set, train on the rest, and score the model on the test set once, at the very end.
+
+Choosing hyperparameters is a separate job, and it needs separate data. If you pick settings by looking at test scores, the test set stops being new data. So you either carve out a third piece, a validation set, or use $k$-fold cross-validation: split the training data into $k$ parts, train on $k - 1$ of them, score on the one left out, rotate, and average. Cross-validation lets every example serve for both training and scoring, which matters when data is scarce.
+
+Every score is a noisy estimate, so report its uncertainty, with a confidence interval or the spread across folds or bootstrap samples. Before you claim that one model beats another, check that the gap is bigger than the noise, for example with McNemar's test on a shared test set. And when you need an honest score for a whole "tune, then train" procedure, use nested cross-validation, which wraps the tuning inside an outer loop of cross-validation.
+
+## Intuition {#sec-model-evaluation-intuition}
+
+Imagine a friend preparing for a driving theory test. They practice on a book of 500 past questions, over and over, until they get every one right. Are they ready?
+
+You can't tell from the practice book. Maybe they learned the rules of the road. Maybe they memorized which answer goes with which question. The only way to find out is to quiz them on questions they've never seen.
+
+Machine learning has the same problem. A model's score on its training data tells you how well it memorized, not how well it learned. Almost everything in this chapter follows from one rule:
+
+> **Score a model only on data that played no part in building it.**
+
+That rule turns into three practical jobs, and it helps to keep them apart:
+
+1. **Estimating performance.** How well will this model do on new data? You want a number, with error bars. (The holdout method, confidence intervals, the bootstrap and cross-validation.)
+2. **Selecting a model.** Which hyperparameters, or which of several candidate models, should you use? Here the scores only need to rank the candidates correctly. (Validation sets, cross-validation, grid and random search, and the one-standard-error rule.)
+3. **Comparing models or algorithms.** Is one model really better than another, or is the gap noise? (McNemar's test, tests built on repeated cross-validation, and nested cross-validation.)
+
+Each job needs data the model hasn't seen. What differs is what you're allowed to do with the scores. @fig-model-evaluation-splits shows the three ways of holding data back that we'll use most.
+
+```{python}
+#| label: fig-model-evaluation-splits
+#| echo: false
+#| fig-cap: "Three ways to hold data back. A two-way holdout (top) keeps a test set for one final score. A three-way holdout (middle) adds a validation set for choosing hyperparameters. Five-fold cross-validation (bottom) rotates the validation fold through the training data, so every training example is validated exactly once, while the test set stays locked away."
+#| fig-alt: "Diagram of horizontal bars. Two-way holdout: 70 percent training, 30 percent test. Three-way holdout: 60 percent training, 20 percent validation, 20 percent test. Five-fold cross-validation: five rows in which the training part is cut into five blocks; in round 1 the first block is the validation fold, in round 2 the second, and so on; every row ends with the same test block."
+fig, ax = plt.subplots(figsize=(6.8, 3.3))
+draw_block(ax, 0, 7.4, 7, "training (70%)", TRAIN); draw_block(ax, 7, 7.4, 3, "test (30%)", TEST)
+draw_block(ax, 0, 6.5, 6, "training (60%)", TRAIN)
+draw_block(ax, 6, 6.5, 2, "validation (20%)", VALID, fontsize=6.3)
+draw_block(ax, 8, 6.5, 2, "test (20%)", TEST)
+for label, y in [("two-way holdout", 7.4), ("three-way holdout", 6.5)]:
+    ax.text(-0.25, y + 0.31, label, ha="right", va="center", fontsize=7)
+ax.text(-0.25, 5.75, "five-fold cross-validation:", ha="right", va="center", fontsize=7, fontweight="bold")
+for r in range(5):
+    y = 4.7 - r * 0.9
+    for f in range(5):
+        is_valid = f == r                       # the fold held out in round r + 1
+        draw_block(ax, f * 1.6, y, 1.6, "validation" if is_valid else "train", VALID if is_valid else TRAIN)
+    draw_block(ax, 8, y, 2, "test", TEST)
+    ax.text(-0.25, y + 0.31, f"round {r + 1}", ha="right", va="center", fontsize=7)
+ax.set_xlim(-3.3, 10.1); ax.set_ylim(0.9, 8.15); ax.axis("off")
+plt.show()
+```
+
+One part needs extra care. Once you've used a validation set to choose between models, the winner's score on that validation set is no longer an honest estimate: you picked the winner *because* it scored well. So the test set stays locked away until the very end, and you look at it once. This idea comes back in almost every section.
+
+## How it works {#sec-model-evaluation-how}
+
+### Why the training score is optimistic and the test score pessimistic {#sec-model-evaluation-bias}
+
+Let's make this concrete with the iris flowers from @sec-decision-trees. We set aside 23 of the 150 flowers, grow a decision tree with no depth limit on the other 127, and score it twice:
+
+- on the 127 flowers it trained on, it's right 100% of the time;
+- on the 23 flowers it never saw, it's right on 22, which is 95.7%.
+
+Which number belongs in a report? The second one. Three facts explain why.
+
+**1. The training score is optimistic.** The model was fit to those very examples, quirks and noise included. Statisticians call such an estimate *optimistically biased*: on average, it says the model is better than it really is. How optimistic depends on how flexible the model is. A deep tree like ours can memorize its training data and score 100%, as long as no two training examples share the same features but carry different labels. (Why flexible models fit noise is the subject of @sec-generalization.) The training score is also called the *resubstitution* score, because you substitute the training data back into the model.
+
+**2. The test score is unbiased, for the model you tested.** Suppose the test examples come from the same population as future data, and nothing about the model was chosen by looking at them. Then the test score is an *unbiased* estimate of that model's performance. Unbiased means right on average: over many possible test sets, the scores would center on the model's true accuracy. Any single test score is still noisy, and @sec-model-evaluation-ci shows how to measure that.
+
+**3. In practice, the test score is slightly pessimistic.** Once you've measured it, you usually retrain on all the data, test set included, and ship that final model. It has seen more data than the model you scored, so it's probably a little better. Compared with the model you ship, the test score is *pessimistically biased*.
+
+If you've shipped models, you may have seen the opposite surprise: an offline score that *overstates* how the model does in production. That's a different problem. The test set was a sample of the past, and production data drifts away from it. The *In production* boxes in this chapter come back to it.
+
+How big is that pessimism? It depends on how much the model still gains from extra data. A *learning curve* shows this. Train the model on bigger and bigger subsets of the training data, and score every one of them on the same held-out data. (We use the test set here only to illustrate the bias. When a learning curve guides real decisions, compute it on validation data, as @sec-model-evaluation-practical explains.) @fig-model-evaluation-learning-curve does this for 1,797 tiny images of handwritten digits, 8 by 8 pixels each, with a simple linear classifier, linear discriminant analysis (@sec-generative-classifiers).
+
+```{python}
+#| label: fig-model-evaluation-learning-curve
+#| echo: false
+#| fig-cap: "Learning curves for a linear classifier on 1,797 handwritten digits. A fixed test set of 540 digits scores models trained on random subsets of the other 1,257 (10 subsets per size, averaged). Training accuracy falls and test accuracy rises as the training set grows. The shaded sizes can't be reached, because those digits are in the test set, yet that's where the final model, trained on all the data, lives."
+#| fig-alt: "Line plot of accuracy against the number of training examples from 50 to 1257. Training accuracy starts at 1.0 and declines slowly to about 0.96. Test accuracy starts near 0.6 and rises steeply, then levels off near 0.96. A shaded band from 1257 to 1797 examples is labeled as being in the test set."
+from sklearn.datasets import load_digits
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+from sklearn.model_selection import train_test_split
+
+X_dig, y_dig = load_digits(return_X_y=True)
+X_dig_tr, X_dig_te, y_dig_tr, y_dig_te = train_test_split(
+    X_dig, y_dig, test_size=540, random_state=0, stratify=y_dig)
+lc_sizes = [50, 80, 120, 200, 300, 450, 650, 900, 1257]
+rng_lc = np.random.default_rng(0)
+lc_train, lc_test = [], []
+for size in lc_sizes:
+    tr_scores, te_scores = [], []
+    for _ in range(10):                      # 10 random subsets of this size
+        idx = rng_lc.choice(len(y_dig_tr), size, replace=False)
+        lda = LinearDiscriminantAnalysis().fit(X_dig_tr[idx], y_dig_tr[idx])
+        tr_scores.append(lda.score(X_dig_tr[idx], y_dig_tr[idx]))
+        te_scores.append(lda.score(X_dig_te, y_dig_te))
+    lc_train.append(np.mean(tr_scores)); lc_test.append(np.mean(te_scores))
+
+fig, ax = plt.subplots(figsize=(4.8, 2.8))
+ax.axvspan(len(y_dig_tr), len(y_dig), color="0.93", lw=0)
+ax.text((len(y_dig_tr) + len(y_dig)) / 2, 0.72, "these digits\nare the\ntest set", ha="center", fontsize=7, color="0.35")
+ax.plot(lc_sizes, lc_train, "o-", ms=3, color=COLORS[0], label="training accuracy")
+ax.plot(lc_sizes, lc_test, "s-", ms=3, color=COLORS[1], label="test accuracy")
+ax.set(xlabel="number of training examples", ylabel="accuracy", xlim=(0, len(y_dig) + 20), ylim=(0.55, 1.02))
+ax.legend(frameon=False, loc="lower right")
+plt.show()
+```
+
+Two things happen as the training set grows. Test accuracy climbs, from about 61% with 50 training images to 96% with all 1,257, because more examples teach the model more. And training accuracy *falls*. With 50 images, the model can fit every one of them. With 1,257, it can't, so its training score comes down toward its test score. That's healthy: the model has stopped memorizing.
+
+Now look at the right-hand edge. Our test score is measured on a model trained with 1,257 images, because the other 540 are in the test set. The model we ship will train on all 1,797. If the curve is still rising at the edge, the shipped model is better than the number we report. A bigger test set makes this worse, because it leaves less data for training. Here the curve has nearly flattened, so the pessimism is small. Earlier in the curve, it would be large.
+
+Does this pessimism matter when all you want is to *rank* models? Often it doesn't. If every candidate loses about the same amount from the smaller training set, their order survives. But that isn't guaranteed. A flexible model whose learning curve is still climbing loses more than a simple model that has already leveled off, so a smaller training set can flip their order. And when you need the *absolute* number, say for a launch decision, the pessimism never cancels.
+
+```{python}
+#| include: false
+from sklearn.datasets import load_iris
+from sklearn.tree import DecisionTreeClassifier
+
+iris = load_iris()
+X_iris, y_iris = iris.data, iris.target
+# 15% of iris for testing, stratified (127 / 23 flowers)
+X_tr, X_te, y_tr, y_te = train_test_split(X_iris, y_iris, test_size=0.15, random_state=123,
+                                          stratify=y_iris)
+deep_tree = DecisionTreeClassifier(random_state=123).fit(X_tr, y_tr)
+assert (len(y_tr), len(y_te)) == (127, 23)
+assert deep_tree.score(X_tr, y_tr) == 1.0
+assert np.sum(deep_tree.predict(X_te) == y_te) == 22 and round(22 / 23, 3) == 0.957
+assert len(y_dig) == 1797 and len(y_dig_tr) == 1257 and len(y_dig_te) == 540
+assert abs(lc_test[0] - 0.61) < 0.01 and abs(lc_test[-1] - 0.96) < 0.005
+assert lc_train[0] == 1.0 and all(np.diff(lc_train) <= 1e-9)      # training accuracy falls
+assert all(np.diff(lc_test) > 0) and lc_test[-1] - lc_test[-2] < 0.005   # rises, then nearly flat
+```
+
+### The holdout method {#sec-model-evaluation-holdout}
+
+The simplest way to follow the rule is the *holdout method*: hold some data out, and use it once, at the end. It has four steps:
+
+1. **Split** the data at random into a training set and a test set. Common splits are 70/30 and 80/20. With lots of data, 90/10 or even 99/1 is fine.
+2. **Train** the model on the training set, with its hyperparameters fixed in advance. This recipe does no tuning; tuning comes in @sec-model-evaluation-selection.
+3. **Score** the model on the test set. That number is your estimate. If you're writing a paper or a report, it's the number you publish.
+4. **Retrain** on all the data, with the same settings, to get the model you ship. As we just saw, the shipped model is probably a little better than the step-3 score says. This step is optional, and sometimes you should skip it: when the shipped model must be exactly the one you evaluated, say for an audit or an A/B test, or when retraining is too expensive.
+
+Because the data is cut in two, this is also called the *two-way holdout*.
+
+#### Keep the class mix: stratified splits
+
+A random split has a subtle problem. Iris has 50 flowers of each species. Split it at random into 100 training flowers and 50 test flowers, and the species won't stay balanced. The number of Setosa that land in the test set varies by about 2.7 flowers either way (that's its standard deviation; the count follows a *hypergeometric* distribution, the one for drawing without replacement). In about one split in seven, the test set gets 12 Setosa or fewer, or 21 or more, instead of the 16 or 17 you'd expect.
+
+Why does this happen? The two sets share a fixed pool of flowers, so if one species is overrepresented in the training set, it must be underrepresented in the test set. Even though we split at random, the two sets aren't independent samples of the population: what lands in one can't land in the other. The model is then trained on one class mix and scored on another.
+
+The fix is a *stratified* split: split each class separately, in the same proportions, so that both sets keep the original class mix. In scikit-learn, pass `stratify=y` to `train_test_split`. Stratification matters most when the data is small or the classes are imbalanced. With 1% positives and 300 test examples, you'd expect 3 positives in the test set, but an unstratified split leaves you with one or none about one time in five.
+
+#### How big should the test set be?
+
+The size of the test set trades off two kinds of error:
+
+- A **bigger test set** gives a less noisy estimate, but leaves less data for training, so the estimate is more pessimistic, as the learning curve showed.
+- A **smaller test set** keeps more data for training, but its score is noisy. With 15 test examples, a single mistake moves accuracy by 6.7 points.
+
+What sets the noise is the *number* of test examples, not the fraction. A test set of 10,000 examples pins an accuracy near 90% down to about $\pm 0.6$ points, whether it's 30% of your data or 1%. (The next section shows how to compute that.) So with a million examples, holding out 1% costs almost nothing. With 150 examples, every choice hurts, and the bootstrap (@sec-model-evaluation-bootstrap) and cross-validation (@sec-model-evaluation-cv) were made for that case.
+
+::: {.callout-important title="In production"}
+Teams that ship models usually make the test set the most *recent* data, say the last two weeks, rather than a random sample. The model will be used on the future, so that's the fairest rehearsal. @sec-model-evaluation-practical comes back to time-ordered data.
+:::
+
+```{python}
+#| include: false
+setosa_in_test = stats.hypergeom(150, 50, 50)          # 50 of 150 flowers drawn for the test set
+np.testing.assert_allclose(setosa_in_test.std(), 2.7, atol=0.05)
+p_lopsided = setosa_in_test.cdf(12) + setosa_in_test.sf(20)   # 12 or fewer, or 21 or more
+assert abs(p_lopsided - 1 / 7) < 0.01
+positives = stats.hypergeom(30000, 300, 300)            # 1% positives, 300 test examples
+assert positives.mean() == 3 and abs(positives.cdf(1) - 0.2) < 0.01
+np.testing.assert_allclose(100 / 15, 6.7, atol=0.05)
+np.testing.assert_allclose(1.96 * np.sqrt(0.9 * 0.1 / 10_000) * 100, 0.6, atol=0.02)
+```
+
+### How sure are you? Confidence intervals for a test score {#sec-model-evaluation-ci}
+
+Our tree got 22 of 23 test flowers right: 95.7%. A different set of 23 flowers would have given a different number. How different? A *confidence interval* answers that.
+
+Start with one test example. The model either gets it right or it doesn't, like a coin that lands heads with probability $p$, the model's true accuracy. Score each example 1 if the prediction is right and 0 if it's wrong. (The *0-1 loss* is the mirror image, 1 for a mistake and 0 otherwise. Accuracy averages the first score and the error rate averages the second, so everything below works the same for either one.)
+
+Over a test set of $n$ examples, the observed accuracy is the average of $n$ of these coin flips:
+
+$$
+\hat p = \frac{1}{n} \sum_{i=1}^{n} \mathbb{1}\{\hat y^{(i)} = y^{(i)}\} .
+$$
+
+Here $\hat y^{(i)}$ is the model's prediction for test example $i$, $y^{(i)}$ is its true label, and $\mathbb{1}\{\cdot\}$ is 1 when the condition holds and 0 otherwise. The hat on $\hat p$ marks it as an estimate of the true accuracy $p$.
+
+How much does $\hat p$ wobble? One flip is a *Bernoulli* variable: it's 1 with probability $p$ and 0 otherwise. Its mean is $p$, and so is the mean of its square, because $1^2 = 1$ and $0^2 = 0$. So its variance is $p - p^2 = p(1 - p)$. The number of correct predictions, $C$, is the sum of $n$ independent flips, so it follows a *binomial* distribution:
+
+$$
+P(C = c) = \binom{n}{c}\, p^{c} (1 - p)^{n - c}, \qquad c = 0, 1, \dots, n .
+$$
+
+Here $\binom{n}{c} = \frac{n!}{c!\,(n - c)!}$ counts the ways to choose which $c$ of the $n$ examples are the correct ones. A binomial count has mean $np$ and variance $np(1 - p)$. Dividing the count by $n$ divides its mean by $n$ and its variance by $n^2$. So the accuracy $\hat p$ has mean $p$ and variance $p(1 - p)/n$. Its standard deviation is called the *standard error*:
+
+$$
+\operatorname{SE} = \sqrt{\frac{p(1 - p)}{n}} \approx \sqrt{\frac{\hat p\,(1 - \hat p)}{n}} .
+$$ {#eq-model-evaluation-se}
+
+We don't know $p$, so we plug in $\hat p$. The $n$ under the square root is the important part. It's why bigger test sets give steadier scores: four times as many examples halve the standard error.
+
+For large $n$, the binomial count is close to a normal distribution (the central limit theorem, @sec-clt-ci). A normal variable lands within 1.96 standard deviations of its mean 95% of the time. So 95% of the time, $\hat p$ lands within $1.96 \times \operatorname{SE}$ of $p$. Turn that around and you get the *normal-approximation interval*, also called the *Wald interval*:
+
+$$
+\hat p \pm z \sqrt{\frac{\hat p\,(1 - \hat p)}{n}} .
+$$ {#eq-model-evaluation-wald}
+
+The constant $z$ sets the confidence level: $z = 1.645$ for 90%, $1.960$ for 95% and $2.576$ for 99%. (You'll often see them rounded to 1.64, 1.96 and 2.58.)
+
+Let's try it. A model gets 450 of 500 test examples right, so $\hat p = 0.9$. Then $\operatorname{SE} = \sqrt{0.9 \times 0.1 / 500} = 0.0134$, and the 95% interval is $0.9 \pm 1.96 \times 0.0134 = 0.9 \pm 0.026$, or 87.4% to 92.6%. A test score of 90% on 500 examples is consistent with a true accuracy anywhere from about 87% to 93%.
+
+What does "95%" mean here? It's a promise about the procedure, not about this one interval. If you drew many test sets and built an interval from each, about 95% of those intervals would contain the true accuracy. That's subtly different from "there's a 95% chance that the true accuracy is in 87.4% to 92.6%", and interviewers sometimes probe the difference. The fraction of intervals that do contain the truth is called the interval's *coverage*.
+
+You can also turn the formula around to size a test set. To pin an accuracy near 90% down to $\pm 1$ point at 95% confidence, you need $n = 1.96^2 \times 0.9 \times 0.1 / 0.01^2 \approx 3{,}500$ test examples.
+
+::: {.callout-tip title="Interview tip: quote the error bars"}
+When you mention a test score in an interview, give its uncertainty with it: "92% on 1,000 held-out examples, so plus or minus about 1.7 points." It tells the interviewer you know the number is an estimate, and it heads off the follow-up question.
+:::
+
+#### When the formula breaks
+
+Now try our iris tree, with 22 right out of 23. Then $\hat p = 22/23 = 0.957$, $\operatorname{SE} = \sqrt{\tfrac{22}{23} \times \tfrac{1}{23} / 23} = 0.0425$, and the interval is $0.957 \pm 0.083$: from 87.3% to **104.0%**. An accuracy above 100% is impossible, so something has gone wrong.
+
+The culprit is the normal approximation. When almost every prediction is right, the binomial count is lopsided. It can't go above $n$, so its distribution has a long tail on one side only. The normal curve is symmetric, so it spills over the edge. A common rule of thumb says the approximation is fine when $n\hat p$ and $n(1 - \hat p)$ are both at least 10. Here $n(1 - \hat p) = 1$: the whole interval rests on a single mistake.
+
+Even away from the edges, the Wald interval's coverage is often below the promised 95%, and it jumps around erratically as $n$ and $p$ change [@brown2001interval]. Two better intervals are worth knowing:
+
+- The **Wilson score interval** [@wilson1927probable] keeps the true $p$ inside the standard error instead of plugging in $\hat p$. It collects every $p$ for which the observed score wouldn't be surprising. It never leaves $[0, 1]$, and it's the usual recommendation for small test sets [@brown2001interval]. For 22 out of 23, it runs from 79.0% to 99.2%.
+- The **Clopper–Pearson interval** [@clopper1934use] is built from the binomial distribution itself, with no approximation. It's guaranteed to cover the truth at least 95% of the time, which makes it a little wider than it needs to be: 78.1% to 99.9% here.
+
+Both take one line in SciPy: `stats.binomtest(22, 23).proportion_ci(method="wilson")`, or `method="exact"` for Clopper–Pearson.
+
+Look at what that interval says. The test score was 95.7%, but the model's true accuracy could plausibly be anywhere from about 79% to 99%. Twenty-three test examples can't tell a 90% model from a 98% one.
+
+::: {.callout-note title="Going deeper: where the Wilson interval comes from" collapse="true"}
+The Wald interval starts from "$\hat p$ is within $z \operatorname{SE}$ of $p$" and plugs $\hat p$ into the SE. The Wilson interval keeps the unknown $p$ in the SE and solves for $p$ instead:
+
+$$
+\lvert \hat p - p \rvert = z\sqrt{\frac{p\,(1 - p)}{n}} .
+$$
+
+Squaring gives a quadratic equation in $p$, and its two roots are the ends of the interval:
+
+$$
+\frac{\hat p + \dfrac{z^2}{2n}}{1 + \dfrac{z^2}{n}} \;\pm\; \frac{z}{1 + \dfrac{z^2}{n}} \sqrt{\frac{\hat p\,(1 - \hat p)}{n} + \frac{z^2}{4n^2}} .
+$$
+
+For 22 out of 23 with $z = 1.96$, we get $z^2/n = 0.1670$. The center is $(0.9565 + 0.0835)/1.1670 = 0.891$, and the half-width is $(1.96 / 1.1670) \sqrt{0.00181 + 0.00182} = 1.680 \times 0.0602 = 0.101$. That gives 0.790 to 0.992.
+
+The center has moved from 0.957 toward 0.5, which is typical. Why does the interval never leave $[0, 1]$? Write the squared equation as "left side minus right side". At $p = 0$ and $p = 1$ the right side is zero, so the difference can't be negative. At $p = \hat p$ the left side is zero, so it can't be positive. A quadratic that changes sign like that has one root between 0 and $\hat p$ and another between $\hat p$ and 1.
+:::
+
+#### What the interval does and doesn't cover
+
+A confidence interval from one test set accounts for one source of randomness: which examples happened to land in the test set. It assumes the test examples are independent of each other. Duplicates, or many examples from the same user, make the real uncertainty larger than the formula says.
+
+The interval also ignores a second source of randomness, the training set. Train on a different sample and you get a different model, with a different true accuracy. The interval is about *this* trained model. To see how much the model itself moves with the data, you have to resample the training data too, and that's what the next three sections do.
+
+```{python}
+#| include: false
+def wald(k, n, z=1.96):
+    """Normal-approximation interval for k successes out of n."""
+    p = k / n
+    half = z * np.sqrt(p * (1 - p) / n)
+    return p - half, p + half
+
+np.testing.assert_allclose(stats.norm.ppf([0.95, 0.975, 0.995]), [1.645, 1.960, 2.576], atol=5e-4)
+np.testing.assert_allclose(np.sqrt(0.9 * 0.1 / 500), 0.0134, atol=5e-5)
+np.testing.assert_allclose(1.96 * np.sqrt(0.9 * 0.1 / 500), 0.026, atol=5e-4)
+np.testing.assert_allclose(wald(450, 500), [0.874, 0.926], atol=5e-4)
+np.testing.assert_allclose(np.sqrt(22 / 23 * (1 / 23) / 23), 0.0425, atol=5e-5)
+np.testing.assert_allclose(wald(22, 23), [0.873, 1.040], atol=5e-4)
+wilson_ci = stats.binomtest(22, 23).proportion_ci(method="wilson")
+exact_ci = stats.binomtest(22, 23).proportion_ci(method="exact")
+np.testing.assert_allclose([wilson_ci.low, wilson_ci.high], [0.790, 0.992], atol=5e-4)
+np.testing.assert_allclose([exact_ci.low, exact_ci.high], [0.781, 0.999], atol=5e-4)
+z2n = 1.96 ** 2 / 23                                       # the Wilson walk-through
+np.testing.assert_allclose([z2n, 22 / 23, z2n / 2], [0.1670, 0.9565, 0.0835], atol=5e-5)
+np.testing.assert_allclose([(22 / 23 + z2n / 2) / (1 + z2n), (0.9565 + 0.0835) / 1.1670], [0.891, 0.891], atol=5e-4)
+np.testing.assert_allclose([1.96 / 1.1670, np.sqrt(0.00181 + 0.00182), 1.680 * 0.0602], [1.680, 0.0602, 0.101],
+                           atol=5e-4)
+np.testing.assert_allclose([22 / 23 * (1 / 23) / 23, 1.96 ** 2 / (4 * 23 ** 2)], [0.00181, 0.00182], atol=5e-6)
+np.testing.assert_allclose(1.96 / (1 + z2n) * np.sqrt(22 / 23 * (1 / 23) / 23 + 1.96 ** 2 / (4 * 23 ** 2)),
+                           0.101, atol=5e-4)
+np.testing.assert_allclose(1.96 * np.sqrt(0.92 * 0.08 / 1000) * 100, 1.7, atol=0.05)   # the interview tip
+assert round(1.96 ** 2 * 0.9 * 0.1 / 0.01 ** 2, -2) == 3500                           # sizing a test set
+```
+
+### Repeated holdout: how stable is the score? {#sec-model-evaluation-repeated}
+
+There's an easy way to see both kinds of randomness at once. Repeat the holdout many times, with a fresh random split each time, and look at the spread of the scores. This is the *repeated holdout* method, also called *Monte Carlo cross-validation*.
+
+@fig-model-evaluation-repeated-holdout runs it 50 times on iris, with a 3-nearest-neighbor classifier and two split ratios. Every split is stratified.
+
+```{python}
+#| label: fig-model-evaluation-repeated-holdout
+#| echo: false
+#| fig-cap: "Repeated holdout on iris with a 3-nearest-neighbor classifier: 50 random stratified splits for each split ratio. With 75 test flowers (left) the scores stay in a narrow band. With 15 test flowers (right) they swing widely, in steps of 1/15. The dashed line is the average of the 50 scores."
+#| fig-alt: "Two dot plots of test accuracy for 50 repetitions each, on a vertical axis from 0.75 to 1. Left, 50/50 splits: dots between about 0.85 and 0.99, mostly near 0.96. Right, 90/10 splits: dots jump between 0.80, 0.87, 0.93 and 1.0. Both have a dashed average line near 0.96."
+from sklearn.neighbors import KNeighborsClassifier
+
+repeated = {}
+for test_size in (0.5, 0.1):
+    scores = []
+    for seed in range(50):
+        a_tr, a_te, b_tr, b_te = train_test_split(X_iris, y_iris, test_size=test_size,
+                                                  random_state=seed, stratify=y_iris)
+        scores.append(KNeighborsClassifier(n_neighbors=3).fit(a_tr, b_tr).score(a_te, b_te))
+    repeated[test_size] = np.array(scores)
+
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.5), sharey=True)
+for ax, test_size, title in [(axes[0], 0.5, "50/50 splits: 75 test flowers"),
+                             (axes[1], 0.1, "90/10 splits: 15 test flowers")]:
+    ax.plot(np.arange(1, 51), repeated[test_size], "o", ms=3.5, color=COLORS[0])
+    ax.axhline(repeated[test_size].mean(), color=COLORS[1], ls="--", lw=1)
+    ax.set(title=title, xlabel="repetition", ylim=(0.75, 1.01))
+axes[0].set_ylabel("test accuracy")
+plt.show()
+```
+
+Compare the two panels:
+
+- With a **50/50 split**, 75 test flowers, the 50 scores average 96.0%, with a standard deviation of 2.2 points. Most sit between 93% and 99%, with a few low ones down to 85.3%.
+- With a **90/10 split**, 15 test flowers, the standard deviation more than doubles, to 4.9 points, and the scores swing from 80.0% to 100%. With only 15 flowers, accuracy moves in steps of 6.7 points, so each mistake is a big jump.
+
+The average barely moves: 96.1% for the 90/10 splits, the same as 96.0% within the noise. But any *single* 90/10 split could have told you anything from 80% to 100%. What varies from split to split is the *estimate*: each split trains a slightly different model and scores it on a different sample of flowers. With only 15 flowers in each test set, most of the spread comes from the test set, a tiny and noisy sample of the population.
+
+So the average of many repetitions is a steadier estimate than any one split, and the spread tells you how far to trust a single split. Two cautions, though:
+
+- **The scores aren't independent.** The 50 test sets overlap, and so do the training sets, so the scores are correlated. Their spread shows how stable the procedure is, but you can't feed it into a textbook confidence-interval formula, which assumes independent measurements. @sec-model-evaluation-algorithms shows why that matters.
+- **Some examples are never tested, and others many times.** Cross-validation fixes this by giving every example exactly one turn in the held-out part.
+
+Each repetition samples *without* replacement: every flower lands in exactly one of the two sets. The bootstrap, next, samples *with* replacement.
+
+```{python}
+#| include: false
+r50, r90 = repeated[0.5], repeated[0.1]
+np.testing.assert_allclose([r50.min(), r50.max(), r50.mean()], [0.853, 0.987, 0.960], atol=5e-4)
+np.testing.assert_allclose([r90.min(), r90.max(), r90.mean()], [0.800, 1.000, 0.961], atol=5e-4)
+np.testing.assert_allclose([r50.std(ddof=1), r90.std(ddof=1)], [0.022, 0.049], atol=5e-4)
+assert np.mean((r50 >= 0.93) & (r50 <= 0.99)) > 0.9 and np.sum(r50 < 0.93) <= 3   # "most ... a few low ones"
+```
+
+### The bootstrap {#sec-model-evaluation-bootstrap}
+
+Suppose you could collect a brand-new dataset whenever you liked. Measuring uncertainty would be easy: compute your statistic on many fresh datasets and see how much it varies. You can't. But in 1979, Bradley Efron noticed that you can do the next best thing [@efron1979bootstrap].
+
+The *bootstrap* treats your dataset as a stand-in for the population, and draws new datasets from it. Each new dataset, a *bootstrap sample*, has the same size $n$ as the original, and it's drawn *with replacement*: pick an example at random, write it down, put it back, and repeat $n$ times. Some examples get picked twice or more, and others not at all. Here are three bootstrap samples of ten examples, numbered 0 to 9:
+
+```{python}
+#| label: model-evaluation-bootstrap-demo
+import numpy as np
+
+rng = np.random.default_rng(0)
+n = 10
+for b in range(3):
+    # n draws with replacement from the example ids 0..9
+    sample = rng.integers(0, n, size=n)
+    # Examples that were never drawn are "out of bag"
+    out_of_bag = np.setdiff1d(np.arange(n), sample)
+    print(f"sample {b + 1}: {np.sort(sample)}   "
+          f"out of bag: {out_of_bag}")
+```
+
+Sample 2 drew example 5 three times and never drew examples 0 to 4. Keep those *out-of-bag* examples in mind; they'll be useful shortly.
+
+#### Standard errors and confidence intervals
+
+The bootstrap recipe for the uncertainty of a statistic, such as a test accuracy, has five steps:
+
+1. Draw a bootstrap sample of the $n$ test examples, keeping each prediction with its label.
+2. Compute the statistic on it. Call the result $\hat\theta^*_j$ for round $j$.
+3. Repeat $b$ times, for $j = 1, \dots, b$.
+4. The **standard error** is the standard deviation of the $b$ replicates:
+$$
+\operatorname{SE}_{\text{boot}} = \sqrt{\frac{1}{b - 1}\sum_{j=1}^{b}\left(\hat\theta^*_j - \bar\theta^*\right)^2}, \qquad \bar\theta^* = \frac{1}{b}\sum_{j=1}^{b}\hat\theta^*_j .
+$$ {#eq-model-evaluation-boot-se}
+5. A 95% **percentile interval** runs from the 2.5th to the 97.5th percentile of the replicates.
+
+Why does the spread of the replicates estimate the standard error? The standard error is, by definition, how much the statistic would vary from one fresh dataset to the next. Each bootstrap sample plays the part of a fresh dataset, so the spread of the replicates estimates that variation. In particular, $\operatorname{SE}_{\text{boot}}$ is *already* a standard error, so don't divide it by $\sqrt{n}$. ($\operatorname{SD}/\sqrt{n}$ is the standard error of a mean when SD is the spread of the individual observations, which is a different quantity.)
+
+How many rounds? About 200 are enough for a standard error. A percentile interval depends on the tails of the distribution, so it needs 1,000 or more [@efron1993bootstrap]. Instead of percentiles, you can also use $\hat\theta \pm 1.96 \times \operatorname{SE}_{\text{boot}}$, centered on the statistic computed from the original data. (Some texts use a value from the $t$ distribution with $b - 1$ degrees of freedom instead of 1.96. That has no real justification, because the number of rounds isn't a sample size, but with 200 rounds the value is 1.972, so it makes no practical difference.)
+
+@fig-model-evaluation-bootstrap bootstraps two test accuracies, with 2,000 rounds each. For 450 of 500 correct, the bootstrap standard error is 0.0135 and the percentile interval runs from 87.2% to 92.4%, almost the same as the Wald interval. For a plain accuracy on a decent test set, the formula and the bootstrap agree. The bootstrap earns its keep with statistics that have no simple formula, such as the F1 score, the area under the ROC curve (both in @sec-metrics-imbalance), or the difference between two models' scores.
+
+```{python}
+#| label: fig-model-evaluation-bootstrap
+#| echo: false
+#| fig-cap: "Bootstrap distributions of a test accuracy, from 2,000 resamples of the test set. Left: 450 of 500 correct; the bootstrap percentile interval (dashed) nearly matches the normal-approximation interval (dotted). Right: 22 of 23 correct; the replicates can only take a few values, and the percentile interval is much narrower than the Wilson interval (dash-dot). Their upper ends nearly coincide."
+#| fig-alt: "Two histograms. Left: a bell-shaped histogram of replicate accuracies centered at 0.90, with two nearly coinciding pairs of vertical lines near 0.873 and 0.925. Right: bars at only six values between 0.78 and 1.0, tallest at 0.96 and 1.0; dashed lines at 0.87 and 1.0 and dash-dot lines at 0.79 and 0.99."
+def bootstrap_accuracy(correct, b=2000, seed=0):
+    """Bootstrap replicates of the accuracy of a 0/1 correctness vector."""
+    rng_b = np.random.default_rng(seed)
+    n_c = len(correct)
+    return np.array([correct[rng_b.integers(0, n_c, n_c)].mean() for _ in range(b)])
+
+boot_big = bootstrap_accuracy(np.r_[np.ones(450), np.zeros(50)])
+boot_small = bootstrap_accuracy(np.r_[np.ones(22), np.zeros(1)])
+pct_big, pct_small = np.percentile(boot_big, [2.5, 97.5]), np.percentile(boot_small, [2.5, 97.5])
+
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.6))
+axes[0].hist(boot_big, bins=np.arange(0.851, 0.951, 0.004), color=COLORS[0], alpha=0.8)
+for i, v in enumerate(pct_big):
+    axes[0].axvline(v, color=COLORS[1], ls="--", lw=1.2, label="bootstrap percentile" if i == 0 else None)
+for i, v in enumerate(wald(450, 500)):
+    axes[0].axvline(v, color="black", ls=":", lw=1.2, label="normal approximation" if i == 0 else None)
+axes[0].set(title="450 of 500 correct", xlabel="bootstrap replicate of the accuracy", ylabel="number of replicates")
+axes[0].set_ylim(0, axes[0].get_ylim()[1] * 1.35)          # headroom so the legend clears the bars
+axes[0].legend(frameon=False, loc="upper left", fontsize=6.5)
+values, counts = np.unique(boot_small, return_counts=True)
+axes[1].bar(values, counts, width=0.025, color=COLORS[0], alpha=0.8)
+for i, v in enumerate(pct_small):
+    axes[1].axvline(v, color=COLORS[1], ls="--", lw=1.2, label="bootstrap percentile" if i == 0 else None)
+for i, v in enumerate([wilson_ci.low, wilson_ci.high]):
+    axes[1].axvline(v, color=COLORS[2], ls="-.", lw=1.2, label="Wilson" if i == 0 else None)
+axes[1].set(title="22 of 23 correct", xlabel="bootstrap replicate of the accuracy", xlim=(0.72, 1.03))
+axes[1].set_ylim(0, counts.max() * 1.45)
+axes[1].legend(frameon=False, loc="upper left", fontsize=6.5)
+plt.show()
+```
+
+The right-hand panel is a warning. With 22 of 23 correct, the bootstrap percentile interval runs from 87.0% (20 of 23, three mistakes) to 100%, much narrower than Wilson's 79.0% to 99.2%. The bootstrap treats the error rate it observed, one mistake in 23, as the truth. So it produces a test set with three or more mistakes only about 8% of the time, while a model whose true accuracy is 90%, which the Wilson interval can't rule out, would make that many mistakes about 40% of the time. For tiny test sets, prefer the Wilson interval.
+
+```{python}
+#| include: false
+np.testing.assert_allclose(stats.t.ppf(0.975, 199), 1.972, atol=5e-4)
+np.testing.assert_allclose(boot_big.std(ddof=1), 0.0135, atol=5e-5)
+np.testing.assert_allclose(pct_big, [0.872, 0.924], atol=5e-4)
+np.testing.assert_allclose(pct_small, [0.870, 1.000], atol=5e-4)
+# Three or more mistakes in 23: under the bootstrap (error rate 1/23) vs a 90%-accurate model
+np.testing.assert_allclose([stats.binom.sf(2, 23, 1 / 23), stats.binom.sf(2, 23, 0.1)], [0.08, 0.40], atol=0.01)
+assert np.mean(np.round((1 - boot_small) * 23) >= 3) < 0.1 and wilson_ci.low < 0.9
+rng_demo = np.random.default_rng(0)                       # the three samples printed above
+demo = [rng_demo.integers(0, 10, size=10) for _ in range(3)]
+assert np.sum(demo[1] == 5) == 3 and not np.isin([0, 1, 2, 3, 4], demo[1]).any()
+```
+
+#### Bootstrapping a learning algorithm: out-of-bag evaluation
+
+So far we've resampled a model's *test predictions*, with the model itself fixed. The bootstrap has a second use, which is easy to confuse with the first: resample the *training data*, and refit the model each time. This version stands in for the whole holdout procedure, which helps when data is too scarce to set a test set aside:
+
+1. Draw a bootstrap sample of the training data.
+2. Fit a model on it.
+3. Score the model on the examples that were *not* drawn, its **out-of-bag** examples.
+4. Repeat $b$ times and average the scores.
+
+Scoring each model on its own bootstrap sample, its resubstitution accuracy, would be wildly optimistic, for the reason we met in @sec-model-evaluation-bias. Scoring it on the out-of-bag examples avoids that, because every example is scored only by models that never saw it. Efron and Tibshirani call this the *leave-one-out bootstrap* [@efron1997bootstrap632], because each example is left out of the models that score it. (Don't confuse it with leave-one-out cross-validation, which we'll meet in @sec-model-evaluation-cv.)
+
+How many examples are out of bag? In one draw, a given example is missed with probability $1 - 1/n$. The $n$ draws are independent, so it's missed by all of them with probability
+
+$$
+\left(1 - \frac{1}{n}\right)^{n} \;\to\; e^{-1} \approx 0.368 \quad \text{as } n \to \infty .
+$$ {#eq-model-evaluation-oob}
+
+For $n = 10$ it's 0.349, and for $n = 100$ it's already 0.366. So a bootstrap sample contains about 63.2% of the distinct examples, and the other 36.8% are out of bag.
+
+That has a cost. Each model trains on only about 63.2% of the distinct examples, as if you'd held out more than a third of the data. So the out-of-bag accuracy is *pessimistic*, usually more so than a 70/30 holdout. Its bias is roughly what you'd get by training each model on half the data [@hastie2009esl].
+
+#### The .632 and .632+ estimators
+
+We now have two estimates that err in opposite directions. The resubstitution accuracy is too optimistic, and the out-of-bag accuracy is too pessimistic. Efron's *.632 estimator* blends them [@efron1983estimating]:
+
+$$
+\mathrm{ACC}_{.632} = 0.632 \times \mathrm{ACC}_{\text{oob}} + 0.368 \times \mathrm{ACC}_{\text{resub}} .
+$$ {#eq-model-evaluation-632}
+
+Here $\mathrm{ACC}_{\text{oob}}$ is the average out-of-bag accuracy, and $\mathrm{ACC}_{\text{resub}}$ is the resubstitution accuracy of a model trained on all the data and scored on that same data. The weights are the fractions from @eq-model-evaluation-oob. Efron's derivation of why this particular blend works is beyond this chapter. The intuition is that most of the weight goes to the out-of-bag score, which never grades a model on its own training data, and the optimistic score pulls it back up toward what a model trained on all the data would do.
+
+The .632 estimator works well for many models, but it fails for models that memorize. The classic example goes like this [@efron1997bootstrap632; @hastie2009esl]. Take two equal-sized classes with labels assigned completely at random, so that no model can beat 50%. Fit a 1-nearest-neighbor classifier. Its resubstitution accuracy is 100%, because every training example is its own nearest neighbor. Its out-of-bag accuracy is about 50%, the truth. The .632 estimate is $0.632 \times 0.5 + 0.368 \times 1.0 = 0.684$, so a model that's guessing gets credited with 68%.
+
+The *.632+ estimator* [@efron1997bootstrap632] fixes this by shifting weight toward the out-of-bag score when there's evidence of overfitting. It needs two new quantities.
+
+The **no-information accuracy** $\mathrm{ACC}_{\text{none}}$ is what the model would score if its predictions had nothing to do with the true labels. (Efron and Tibshirani call it $\gamma$, but we'll keep that letter for the SVM setting later in the chapter.) Pair every prediction with every label in the data, and count the fraction of pairs that match. That works out to
+
+$$
+\mathrm{ACC}_{\text{none}} = \sum_{k=1}^{K} \pi_k \, \hat\pi_k ,
+$$
+
+where $K$ is the number of classes, $\pi_k$ is the fraction of examples whose label is class $k$, and $\hat\pi_k$ is the fraction of predictions that are class $k$. With balanced labels, $\mathrm{ACC}_{\text{none}}$ is $1/K$ whatever the predictions: $1/2$ for two classes and $1/3$ for three.
+
+The **relative overfitting rate** $R$ measures how far the out-of-bag accuracy has fallen from the resubstitution accuracy, as a fraction of the way down to the no-information level:
+
+$$
+R = \frac{\mathrm{ACC}_{\text{resub}} - \mathrm{ACC}_{\text{oob}}}{\mathrm{ACC}_{\text{resub}} - \mathrm{ACC}_{\text{none}}} .
+$$ {#eq-model-evaluation-R}
+
+$R = 0$ means no overfitting: the model does as well on new data as on its training data. $R = 1$ means the out-of-bag accuracy has fallen all the way to guessing. (Two edge cases: if the out-of-bag accuracy is below $\mathrm{ACC}_{\text{none}}$, use $\mathrm{ACC}_{\text{none}}$ in its place, here and in the next formula; if it's above the resubstitution accuracy, set $R = 0$.) The weight on the out-of-bag score then grows with $R$:
+
+$$
+w = \frac{0.632}{1 - 0.368\,R}, \qquad
+\mathrm{ACC}_{.632+} = w \times \mathrm{ACC}_{\text{oob}} + (1 - w) \times \mathrm{ACC}_{\text{resub}} .
+$$ {#eq-model-evaluation-632plus}
+
+With $R = 0$, $w = 0.632$ and you get the .632 estimator back. With $R = 1$, $w = 1$ and you get the out-of-bag score alone. For the guessing 1-nearest-neighbor classifier, $R = (1 - 0.5)/(1 - 0.5) = 1$, so the .632+ estimate is the out-of-bag 50%, the right answer. We'll code all three estimators in @sec-model-evaluation-code.
+
+When would you use all this? On small datasets, when you want a performance estimate and can afford a few hundred fits.
+
+You'll sometimes see a confidence interval built from the spread of the per-round out-of-bag scores, the way we built one for a test accuracy. Don't trust it. Each round's score comes from one model graded on about a third of the data, so their spread isn't the standard error of the averaged estimate. It shows how stable the model is, nothing more. A proper interval takes more work, such as bootstrapping the whole procedure again.
+
+::: {.callout-note title="Going deeper: the .632+ rule in the original error-rate form" collapse="true"}
+Efron and Tibshirani state the rule with error rates rather than accuracies [@efron1997bootstrap632]. With $\mathrm{Err}_{\text{oob}}$ the out-of-bag error, $\overline{\mathrm{err}}$ the resubstitution error and $\gamma = \sum_k \pi_k(1 - \hat\pi_k)$ the no-information *error* rate,
+
+$$
+R = \frac{\mathrm{Err}_{\text{oob}} - \overline{\mathrm{err}}}{\gamma - \overline{\mathrm{err}}} .
+$$
+
+Replace each error by one minus the matching accuracy, and you get @eq-model-evaluation-R. The two forms are easy to mix up. A common slip writes the denominator as a no-information *accuracy* minus $(1 - \mathrm{ACC}_{\text{oob}})$. That's wrong twice over: it subtracts an error rate from an accuracy, and it uses the out-of-bag score where the resubstitution score belongs. The denominator must measure the gap between the resubstitution score and the no-information level.
+
+A few more details:
+
+- **The pairing is over all $n^2$ pairs** of one prediction and one label: 22,500 pairs for the 150 iris flowers, not $150 \times 3$. It reduces to $\sum_k \pi_k \hat\pi_k$ because a pair matches when both are class $k$, which happens for a fraction $\pi_k \hat\pi_k$ of all pairs.
+- **Worse than guessing counts as guessing.** Before computing $R$, Efron and Tibshirani cap the out-of-bag error at $\gamma$. In accuracy terms, use $\max(\mathrm{ACC}_{\text{oob}}, \mathrm{ACC}_{\text{none}})$.
+- **Per example or per round.** Their leave-one-out bootstrap averages per example: for each example, average the losses of the models that didn't see it, then average over examples. Averaging each round's out-of-bag accuracy, as our code does, gives nearly the same number. Some implementations also blend the two scores inside each round, using each bootstrap model's accuracy on its own bootstrap sample as the resubstitution term.
+:::
+
+```{python}
+#| include: false
+np.testing.assert_allclose([(1 - 1 / 10) ** 10, (1 - 1 / 100) ** 100, np.exp(-1)], [0.349, 0.366, 0.368], atol=5e-4)
+np.testing.assert_allclose(0.632 * 0.5 + 0.368 * 1.0, 0.684)
+assert np.isclose(0.632 / (1 - 0.368 * 1.0), 1.0)
+```
+
+### Cross-validation {#sec-model-evaluation-cv}
+
+The holdout wastes data, and its answer depends on one particular split. The repeated holdout helps, but it tests some examples many times and others never. *$k$-fold cross-validation* (CV) gives every example exactly one turn in the held-out part [@stone1974cross].
+
+For $k = 5$, it works like this, as in the bottom panel of @fig-model-evaluation-splits:
+
+1. Shuffle the training data and cut it into 5 equal parts, called *folds*.
+2. Train a model on folds 2 to 5, and score it on fold 1, the *validation fold*.
+3. Repeat four more times, holding out a different fold each time.
+4. Average the 5 scores.
+
+In symbols, if $S_i$ is the score of the model that was trained without fold $i$ and then scored on it,
+
+$$
+\operatorname{CV} = \frac{1}{k}\sum_{i=1}^{k} S_i .
+$$ {#eq-model-evaluation-cv}
+
+(If the folds have unequal sizes, weight each score by its fold's size. That gives the accuracy over all $n$ predictions, each one made by a model that didn't see that example.)
+
+After cross-validation you have $k$ trained models. They were only scaffolding for computing the score. The usual move is to throw them away and train the final model on all the data with the same settings. Some teams keep the $k$ models instead and average their predictions, a cheap ensemble that's popular in competitions. That's fine, but then the CV score no longer describes exactly the model you ship.
+
+#### Three properties worth knowing
+
+**Every example is validated exactly once.** The validation folds don't overlap, and together they cover the data. Every prediction comes from a model that never saw that example.
+
+**The estimate is slightly pessimistic.** Each model trains on $(k-1)/k$ of the data: 80% for $k = 5$ and 90% for $k = 10$. It's the holdout's pessimism again, and it's worst for small $k$. With $k = 2$, each model sees only half the data. Every example does get used for training, in one of the two models, but no model sees more than half of them. So 2-fold CV is *more* pessimistic than a 70/30 holdout.
+
+**The fold scores are correlated.** Any two training sets share $k - 2$ of their $k - 1$ folds: 8 of 9 for $k = 10$. So the $k$ models are near-twins, and their scores move together. If you treated the $k$ fold scores as independent, you'd estimate the standard error of their average as $\operatorname{SD}/\sqrt{k}$, where SD is their standard deviation. Because the training sets overlap, that naive standard error tends to understate how much the CV estimate would change on a fresh dataset. In fact, no estimator of the variance of $k$-fold CV is unbiased for every kind of data [@bengio2004no]. Report the standard deviation of the fold scores as a rough sign of stability, but don't treat $\operatorname{SD}/\sqrt{k}$ as an exact error bar.
+
+Keep the last two apart: the *average* is slightly pessimistic because each model sees less data, and the naive *error bar* is too small because the training sets overlap. (When we say an estimate is biased or has high variance, we mean the estimate of performance, not the model. @sec-generalization uses the same two words for models.)
+
+#### Choosing $k$
+
+Which $k$ should you use? There's a trade-off:
+
+- a **larger $k$** means each model trains on more data, so the estimate is less pessimistic, but you pay for $k$ fits;
+- a **smaller $k$** is cheaper but more pessimistic.
+
+The variance side is less clear-cut. The classic view is that a larger $k$ lowers the bias but can raise the variance, because the training sets overlap more. In practice it depends on how stable the learner is: for a stable model, such as logistic regression, the variance barely changes with $k$, while for an unstable one, such as a deep tree, it can grow as $k$ approaches $n$.
+
+In practice, $k = 5$ or $k = 10$ is standard. In a large comparison on real datasets, Kohavi found stratified 10-fold CV the best choice for model selection [@kohavi1995study]. Treat that as a good default, not a law. With plenty of data, $k = 5$, or even a single holdout, is enough. With very little, use a larger $k$, or repeat $k$-fold CV with several different shuffles and average the results. This *repeated $k$-fold CV* (`RepeatedStratifiedKFold` in scikit-learn) averages away the luck of any one partition.
+
+Cross-validation shines on small datasets. Hawkins and colleagues, writing about chemistry models that predict a molecule's activity from its structure, made the case bluntly: with a modest sample, holding part of it back purely for testing weakens the model and gives a shakier assessment than cross-validation on all the data, done correctly [@hawkins2003assessing].
+
+#### Leave-one-out cross-validation
+
+Push $k$ all the way up to $n$, and each fold holds a single example. That's *leave-one-out cross-validation* (LOOCV). Each model trains on $n - 1$ examples, so the estimate is almost unbiased. But it costs $n$ fits, each fold's accuracy is either 0 or 1, and the $n$ models are nearly identical, so their errors are highly correlated. Averaging many independent errors cancels their noise; averaging $n$ errors that rise and fall together cancels much less of it. So for unstable models such as deep trees, LOOCV estimates can vary a lot from one dataset to the next.
+
+LOOCV can also be fooled outright. With two balanced classes, leaving one example out tilts the training set's class mix against that example's class. A classifier that always predicts the majority class then gets every left-out example wrong: LOOCV scores it at 0%, while its true accuracy is 50% [@kohavi1995study]. Real models are hurt far less, but the same tilt can make LOOCV slightly pessimistic for classifiers too. It's mostly used for small datasets, and for models where a shortcut makes it cheap.
+
+::: {.callout-note title="Going deeper: leave-one-out CV for least squares in one fit" collapse="true"}
+For linear regression fit by least squares, you don't need $n$ fits. Fit once on all the data, and write $\hat y^{(i)}$ for the prediction at example $i$. Let $h_{ii}$ be the $i$-th diagonal entry of the *hat matrix* $\mathbf{H} = \mathbf{X}(\mathbf{X}^\top\mathbf{X})^{-1}\mathbf{X}^\top$, called the *leverage* of example $i$. The residual you'd get by leaving example $i$ out is $(y^{(i)} - \hat y^{(i)})/(1 - h_{ii})$, so
+
+$$
+\operatorname{CV}_{\text{LOO}} = \frac{1}{n}\sum_{i=1}^{n}\left(\frac{y^{(i)} - \hat y^{(i)}}{1 - h_{ii}}\right)^2
+$$
+
+[@james2023islp]. High-leverage points, the ones far from the rest in feature space, get their residuals inflated the most, because removing them changes the fit the most. The same identity holds for ridge regression, with $\mathbf{H} = \mathbf{X}(\mathbf{X}^\top\mathbf{X} + \lambda \mathbf{I})^{-1}\mathbf{X}^\top$.
+:::
+
+```{python}
+#| include: false
+# The LOOCV shortcut matches n separate fits, for least squares and for ridge.
+rng_loo = np.random.default_rng(2)
+X_loo = rng_loo.normal(size=(30, 3))
+y_loo = X_loo @ [2.0, -1.0, 0.5] + rng_loo.normal(size=30)
+for lam in (0.0, 2.0):
+    H = X_loo @ np.linalg.solve(X_loo.T @ X_loo + lam * np.eye(3), X_loo.T)
+    shortcut = np.mean(((y_loo - H @ y_loo) / (1 - np.diag(H))) ** 2)
+    slow = []
+    for i in range(30):
+        keep = np.arange(30) != i
+        w_i = np.linalg.solve(X_loo[keep].T @ X_loo[keep] + lam * np.eye(3), X_loo[keep].T @ y_loo[keep])
+        slow.append((y_loo[i] - X_loo[i] @ w_i) ** 2)
+    np.testing.assert_allclose(shortcut, np.mean(slow))
+assert (10 - 2, 10 - 1) == (8, 9)
+# LOOCV scores a majority-class predictor at 0% on two balanced classes (true accuracy 50%)
+from sklearn.dummy import DummyClassifier
+from sklearn.model_selection import LeaveOneOut, cross_val_score as _cvs
+y_bal = np.repeat([0, 1], 20)
+assert _cvs(DummyClassifier(strategy="most_frequent"), np.zeros((40, 1)), y_bal, cv=LeaveOneOut()).mean() == 0.0
+```
+
+#### Stratify, and think before you shuffle
+
+Two details decide whether your folds make sense.
+
+**Stratify.** The class-mix problem from the holdout applies to every fold, and more strongly, because folds are small. *Stratified* $k$-fold CV keeps each fold's class proportions close to those of the whole dataset. Shuffling alone doesn't do that. Here are the labels in each validation fold that three scikit-learn splitters produce for ten examples, five of each class, sorted by label:
+
+```{python}
+#| label: model-evaluation-folds
+from sklearn.model_selection import KFold, StratifiedKFold
+
+y_toy = np.array([0, 0, 0, 0, 0, 1, 1, 1, 1, 1])
+X_toy = np.zeros((10, 1))              # features don't matter here
+splitters = {
+    "KFold": KFold(n_splits=5),
+    "KFold, shuffled": KFold(n_splits=5, shuffle=True,
+                             random_state=123),
+    "StratifiedKFold": StratifiedKFold(n_splits=5, shuffle=True,
+                                       random_state=123),
+}
+for name, cv in splitters.items():
+    # split() yields (train ids, validation ids) for each fold
+    folds = [y_toy[v].tolist() for _, v in cv.split(X_toy, y_toy)]
+    print(f"{name:16s} {folds}")
+```
+
+Without shuffling, `KFold` takes consecutive blocks, so on data sorted by label, whole folds contain one class. Shuffling randomizes which examples go together, but it leaves the balance to chance: two of the five shuffled folds still hold a single class. Only `StratifiedKFold` gives every fold one example of each class.
+
+**Shuffle when the order means nothing.** `KFold` and `StratifiedKFold` don't shuffle unless you ask. scikit-learn's `cross_val_score` with an integer such as `cv=10` uses `StratifiedKFold(10)` for a classifier with class labels and `KFold(10)` otherwise, both *without* shuffling. If your rows sit in a meaningful order, say sorted by label or grouped by source, pass a shuffled splitter instead. But if the order is *time*, don't shuffle at all; @sec-model-evaluation-practical explains why.
+
+```{python}
+#| include: false
+from sklearn.model_selection import check_cv
+assert isinstance(check_cv(10, y_toy, classifier=True), StratifiedKFold)
+assert type(check_cv(10, y_toy, classifier=False)) is KFold
+assert not check_cv(10, y_toy, classifier=True).shuffle
+shuffled_folds = [y_toy[v].tolist() for _, v in splitters["KFold, shuffled"].split(X_toy, y_toy)]
+assert sum(len(set(f)) == 1 for f in shuffled_folds) == 2
+assert all(sorted(y_toy[v]) == [0, 1] for _, v in splitters["StratifiedKFold"].split(X_toy, y_toy))
+```
+
+::: {.callout-note title="Going deeper: what does cross-validation actually estimate?" collapse="true"}
+You might think cross-validation estimates the accuracy of *your* model, the one trained on your data. It doesn't, quite. It estimates the average accuracy of models trained by the same recipe on other training sets of size $n(k-1)/k$ drawn from the same population. Bates, Hastie and Tibshirani showed this for linear models, and found the same holds for the holdout and the bootstrap [@bates2024cross].
+
+It's a reasonable target, since your model is one draw from that recipe. But it explains why naive confidence intervals built from fold scores come out too narrow. The authors propose a nested scheme that fixes their coverage. (Their "nested CV" estimates the variance of the CV estimate; it's a different procedure from the nested CV for tuning in @sec-model-evaluation-nested.)
+:::
+
+#### Estimation is not selection
+
+If you use cross-validation only to *estimate* the performance of one fixed configuration, the CV score is your estimate, and you don't need a separate test set. The moment you use CV scores to *choose* something, that's no longer true, as the next section explains.
+
+::: {.callout-tip title="A good place to pause"}
+If you're reading this chapter in two sittings, stop here. You now have everything you need to estimate one model's performance: the holdout, confidence intervals, the bootstrap and cross-validation. The rest of the chapter is about using those scores to choose and compare models.
+:::
+
+### Choosing hyperparameters: model selection {#sec-model-evaluation-selection}
+
+Most models have dials that training doesn't set: the number of neighbors in $k$-nearest neighbors, the depth of a tree, the strength $\lambda$ of a regularizer. These are *hyperparameters*. Choosing them, or choosing among several candidate models, is called *model selection*. Here the scores only need to *rank* the candidates; their exact values matter less.
+
+#### The three-way holdout
+
+With plenty of data, the recipe is a three-way split, as in the middle row of @fig-model-evaluation-splits:
+
+1. **Split** the data into training, validation and test sets, say 60/20/20.
+2. **Train** one model per candidate setting on the training set, for example 3, 5 and 7 neighbors for a $k$-nearest-neighbor classifier.
+3. **Score** each one on the validation set, and pick the setting with the best score. This step is the model selection.
+4. **Retrain** the chosen setting on the training and validation sets together. This is optional, but usually worth it.
+5. **Test** that model once on the test set. This is your performance estimate.
+6. **Retrain** on all the data before you ship.
+
+#### Why you need the third set: the winner's curse
+
+Why not report the winner's validation score and skip the test set? Because the winner's score is biased upward. Here's a thought experiment.
+
+Suppose you try 20 settings that are all equally good, each with a true accuracy of 80%. Your validation set has 200 examples, so each score has a standard error of $\sqrt{0.8 \times 0.2 / 200} = 2.8$ points. Each score lands near 80%, a little above or below it by luck. Now pick the best of the 20. You're picking the luckiest one. If the 20 scores were independent, the largest would sit, on average, about 1.9 standard errors above their true value, so the winner would come out at about $80\% + 1.9 \times 2.8 \approx 85\%$. None of the settings is better than 80%, yet your report would say 85%. In practice the candidates make many of the same mistakes on the same validation examples, so their scores are correlated and the boost is smaller, but it still points upward.
+
+This is the *winner's curse*, or *selection bias*, and it grows with the number of candidates you try. The fix is a score that played no part in the choice: the untouched test set. That's why @sec-model-evaluation-intuition said the test set stays locked until the end.
+
+Early stopping is model selection too, and so is keeping the checkpoint with the best validation loss. Both choose a hyperparameter, the number of training epochs, by looking at validation scores, so the best validation score is optimistic in exactly the same way. Deep-learning work usually tunes this way, with one fixed validation set, because cross-validating a big network is too expensive; report the test score, not the best validation score (@sec-dl-regularization).
+
+```{python}
+#| include: false
+np.testing.assert_allclose(np.sqrt(0.8 * 0.2 / 200) * 100, 2.8, atol=0.05)
+rng_wc = np.random.default_rng(0)
+best_of_20 = rng_wc.binomial(200, 0.8, size=(20_000, 20)).max(axis=1) / 200
+np.testing.assert_allclose(best_of_20.mean(), 0.85, atol=0.003)
+max_of_20 = np.random.default_rng(1).standard_normal((50_000, 20)).max(axis=1).mean()
+np.testing.assert_allclose(max_of_20, 1.87, atol=0.01)           # "about 1.9 standard errors"
+np.testing.assert_allclose(0.80 + 1.9 * 0.028, 0.85, atol=0.0035)
+# Correlated scores (same validation examples): a smaller but still upward boost
+rho = 0.7
+z_corr = np.sqrt(rho) * rng_wc.standard_normal((20_000, 1)) + np.sqrt(1 - rho) * rng_wc.standard_normal((20_000, 20))
+assert 0 < z_corr.max(axis=1).mean() < max_of_20
+```
+
+#### Cross-validation instead of a validation set
+
+With less data, a single validation set is too small and too noisy to choose well. So keep the recipe, but replace the validation set with cross-validation on the training set. Split off a stratified test set, then score each candidate setting by $k$-fold CV on the rest. For a tree, you might compare `max_depth` of 3, 5 and unlimited. Pick the setting with the best CV score, retrain it on the whole training set, and score it once on the test set.
+
+scikit-learn's `GridSearchCV` automates the middle part, from scoring the candidates to retraining the winner, as we'll see next. The winner's CV score still suffers the winner's curse, so the final test still matters. If you can't spare a test set at all, nested cross-validation (@sec-model-evaluation-nested) gives an honest estimate without one, as long as the whole procedure is fixed before you look at the scores.
+
+### Searching the hyperparameter space {#sec-model-evaluation-search}
+
+How do you come up with the candidate settings? Two simple strategies cover most needs.
+
+#### Grid search
+
+*Grid search* lists a few values for each hyperparameter and tries every combination. For a $k$-nearest-neighbor classifier you might try 3, 4, and so on up to 9 neighbors, with two distance measures, Manhattan and Euclidean, for $7 \times 2 = 14$ combinations. With 10-fold CV for each one, it's 140 fits, plus one final refit of the winner.
+
+Grid search is thorough within the grid, easy to reason about, and easy to run in parallel. Its weakness is its cost, which multiplies. With $m$ hyperparameters and $v$ values each, a grid has $v^m$ points, and each point costs $k$ fits. Five hyperparameters with five values each, under 5-fold CV, need $5^5 \times 5 = 15{,}625$ fits.
+
+So grids stay coarse, and coarse grids have *poor coverage*: the best value of a continuous hyperparameter, such as a learning rate, often falls between the values you listed. The usual remedy is to search at *multiple resolutions*: start coarse, then refine. If a learning-rate grid of 0.001, 0.01, 0.1 and 1 picks 0.1, run a second, finer grid between 0.03 and 0.3. (Learning rates are spaced by powers of ten for a reason that the section on random search explains.)
+
+You can also give `GridSearchCV` a *list* of grids, which helps when some hyperparameters only make sense together. Take an SVM (@sec-kernels-svm). Its `C` sets how strongly it's penalized for misclassifying training points, and its `gamma` sets how far each training point's influence reaches with the RBF kernel; the linear kernel ignores `gamma`. So you'd search one grid over `C` and `gamma` with the RBF kernel and a second grid over `C` alone with the linear kernel, instead of wasting fits on linear models with different values of `gamma`.
+
+#### Random search
+
+*Random search* draws each candidate at random. Every hyperparameter gets a probability distribution, and each trial samples a fresh value from each one. Instead of a grid, you set a budget: a number of trials (`n_iter` in scikit-learn), or a time limit.
+
+That sounds cruder than a grid, but it usually wins when there are more than a few hyperparameters [@bergstra2012random]. The reason is that only a few of them tend to matter much, and you don't know in advance which ones. @fig-model-evaluation-grid-random shows why that favors random search.
+
+```{python}
+#| label: fig-model-evaluation-grid-random
+#| echo: false
+#| fig-cap: "Nine trials of grid search (left) and random search (right) when only one of two hyperparameters matters (after @bergstra2012random). The curve on top is the score as a function of the important hyperparameter, and the nearly flat curve on the left belongs to the unimportant one. The grid tests only three distinct values of the important hyperparameter and misses its peak. Random search tests nine and lands close to it."
+#| fig-alt: "Two square panels with nine points each. Left: the points form a three-by-three grid, so their vertical lines meet the bell-shaped score curve above at only three places, all away from its narrow peak. Right: nine scattered points with nine distinct horizontal positions; one of them lands near the peak of the curve."
+def score_curve(x):
+    """Score as a function of the important hyperparameter: one narrow peak."""
+    return np.exp(-((x - 0.63) / 0.07) ** 2)
+
+grid_pts = np.array([(x, y) for x in (1 / 6, 1 / 2, 5 / 6) for y in (1 / 6, 1 / 2, 5 / 6)])
+random_pts = np.random.default_rng(12).uniform(0.04, 0.96, size=(9, 2))
+xs = np.linspace(0, 1, 300)
+fig, axes = plt.subplots(1, 2, figsize=(6.6, 3.3))
+for ax, pts, name in [(axes[0], grid_pts, "grid search"), (axes[1], random_pts, "random search")]:
+    ax.add_patch(Rectangle((0, 0), 1, 1, fill=False, edgecolor="0.6", lw=0.8))
+    ax.plot(xs, 1.08 + 0.3 * score_curve(xs), color=COLORS[2])                 # important: peaked
+    ax.plot(-0.07 - 0.12 * (0.5 + 0.05 * np.sin(6 * xs)), xs, color=COLORS[3])  # unimportant: flat
+    for x, y in pts:
+        ax.plot([x, x], [y, 1.08 + 0.3 * score_curve(x)], color="0.8", lw=0.6, zorder=1)
+    ax.scatter(pts[:, 0], pts[:, 1], s=18, color=COLORS[0], zorder=3)
+    ax.scatter(pts[:, 0], 1.08 + 0.3 * score_curve(pts[:, 0]), s=10, color=COLORS[1], zorder=3)
+    n_distinct = len(np.unique(pts[:, 0].round(6)))
+    ax.set_title(f"{name}: {n_distinct} distinct values", fontsize=8)
+    ax.text(0.5, -0.08, "important hyperparameter", ha="center", fontsize=7)
+    ax.text(-0.22, 0.5, "unimportant", rotation=90, va="center", fontsize=7)
+    ax.set(xlim=(-0.24, 1.03), ylim=(-0.12, 1.42)); ax.axis("off")
+plt.show()
+```
+
+Both layouts spend nine trials on two hyperparameters, one important and one not. The grid tries only three distinct values of the important one, each three times over, because it repeats every value of one hyperparameter for every value of the other. Random search tries nine distinct values of the important one, so it has three times as many chances to land near the peak. Bergstra and Bengio found this is the rule, not the exception, in real tuning problems: the *effective dimensionality* is low, and which hyperparameters matter changes from one dataset to the next.
+
+There's a neat way to see how many random trials you need. Say any setting in the best 5% of the search space is good enough. Each random trial lands there with probability 0.05, so the chance that at least one of $N$ trials does is $1 - 0.95^{N}$. Set that to 0.95 and solve: $N = \log 0.05 / \log 0.95 = 58.4$, so 59 trials do it, however many hyperparameters there are. The catch is that "the best 5% of the space" can still be well short of the best setting when the good region is tiny.
+
+```{python}
+#| include: false
+assert 7 * 2 == 14 and 14 * 10 == 140 and 5 ** 5 * 5 == 15_625
+assert len(np.unique(grid_pts[:, 0].round(6))) == 3 and len(np.unique(random_pts[:, 0].round(6))) == 9
+assert score_curve(random_pts[:, 0]).max() > 0.8 > 0.1 > score_curve(grid_pts[:, 0]).max()
+np.testing.assert_allclose(np.log(0.05) / np.log(0.95), 58.4, atol=0.05)
+assert 1 - 0.95 ** 59 >= 0.95 > 1 - 0.95 ** 58
+```
+
+#### Choosing the distributions
+
+The distributions you sample from matter. Three rules of thumb cover most cases:
+
+- **Scale-type hyperparameters get a log-uniform distribution.** Learning rates, regularization strengths ($\lambda$, `C`, `alpha`) and kernel widths (`gamma`) matter on a multiplicative scale: going from 0.001 to 0.01 matters as much as going from 0.1 to 1. A *log-uniform* distribution between $10^{-4}$ and 1 gives each of those four powers of ten an equal share of the trials. In SciPy, that's `stats.loguniform(1e-4, 1)`.
+- **Integers get a discrete uniform distribution.** `stats.randint(3, 10)` draws 3 to 9. As with Python's `range`, the upper end is excluded.
+- **Bounded continuous values get a uniform distribution.** `stats.uniform(loc=0, scale=1)` draws from 0 to 1. The range runs from `loc` to `loc + scale`, not from `loc` to `scale`.
+
+Even a distribution that favors small values isn't enough for a learning rate. `stats.expon(scale=0.4)` has a median of 0.28, and it tries values below 0.01 only 2.5% of the time, against a third of the time for a log-uniform distribution between 0.001 and 1.
+
+You can also mix lists and distributions. If every hyperparameter is a list, scikit-learn samples combinations without replacement, like a randomly ordered grid; once any of them is a distribution, it samples with replacement, so a combination can come up twice.
+
+```{python}
+#| include: false
+from sklearn.model_selection import ParameterSampler
+expo = stats.expon(scale=0.4)
+np.testing.assert_allclose([expo.median(), expo.sf(1), expo.cdf(0.01)], [0.28, 0.08, 0.025], atol=0.003)
+np.testing.assert_allclose(stats.loguniform(1e-3, 1).cdf(0.01), 1 / 3)
+np.testing.assert_allclose(stats.loguniform(1e-4, 1).cdf([1e-3, 1e-2, 1e-1]), [0.25, 0.5, 0.75])
+assert set(stats.randint(3, 10).rvs(2000, random_state=0)) == set(range(3, 10))
+np.testing.assert_allclose(stats.uniform(loc=0, scale=1).support(), [0, 1])
+lists_only = list(ParameterSampler({"a": [1, 2, 3], "b": ["x", "y"]}, n_iter=6, random_state=0))
+assert len({tuple(sorted(d.items())) for d in lists_only}) == 6       # no repeats
+with_dist = list(ParameterSampler({"a": stats.randint(1, 4), "b": ["x", "y"]}, n_iter=10, random_state=123))
+assert len({tuple(sorted(d.items())) for d in with_dist}) < 10        # repeats happen
+```
+
+::: {.callout-note title="Going deeper: smarter search" collapse="true"}
+Grid and random search treat every trial as independent. Two families of methods learn as they go.
+
+- **Successive halving** [@jamieson2016nonstochastic] starts many candidates on a small budget, such as a few hundred examples or a few boosting rounds. It keeps the best half (or third) and gives the survivors more budget, round after round. *Hyperband* [@li2018hyperband] runs successive halving several times with different starting budgets, which hedges against killing slow starters too early. scikit-learn provides `HalvingGridSearchCV` and `HalvingRandomSearchCV`. In version 1.9 they're still experimental, so you must first run `from sklearn.experimental import enable_halving_search_cv`.
+- **Bayesian optimization** [@snoek2012practical] fits a cheap model of "score as a function of the hyperparameters" to the trials so far, and uses it to choose the most promising next trial. It pays off when each trial is expensive, such as training a deep network for hours. Optuna is a popular library for it.
+
+All of them still need a validation set or cross-validation to score the trials, and all of them suffer the winner's curse.
+:::
+
+### Keep preprocessing inside the loop: pipelines {#sec-model-evaluation-pipelines}
+
+Here's a question interviewers love. You standardize your features before training a $k$-nearest-neighbor model. When you cross-validate, where should the means and standard deviations come from?
+
+The answer follows from the rule. The validation fold must play no part in building the model, and the scaler is part of the model. So in each split, fit the scaler on the training folds only, then apply it to the validation fold. If you standardize the whole dataset first and cross-validate afterwards, every validation fold has already shaped the means and standard deviations. That's *data leakage*, and it makes the CV score optimistic.
+
+For a scaler, the leak is usually small. For a step that looks at the labels, it can be enormous, as a classic demonstration shows [@hastie2009esl, Section 7.10.2]. We make 50 examples with 5,000 features of pure noise and random labels, so no model can beat 50% except by luck. Then we cross-validate a nearest-neighbor classifier two ways:
+
+- **The wrong way:** pick the 100 features most associated with the labels using all 50 examples, then run 5-fold CV on those 100 features.
+- **The right way:** make the feature selection part of the model, so that each split redoes it using only its training folds.
+
+```{python}
+#| label: model-evaluation-leakage
+from sklearn.feature_selection import SelectKBest, f_classif
+from sklearn.model_selection import cross_val_score
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import make_pipeline
+
+# 50 examples, 5,000 features of pure noise, labels at random
+rng = np.random.default_rng(1)
+X_noise = rng.normal(size=(50, 5000))
+y_noise = np.repeat([0, 1], 25)
+cv5 = StratifiedKFold(n_splits=5, shuffle=True, random_state=0)
+
+# Wrong: choose the 100 best features with all 50 labels, then CV
+# f_classif scores each feature's link to the labels (an ANOVA F)
+selector = SelectKBest(f_classif, k=100)
+X_picked = selector.fit_transform(X_noise, y_noise)
+wrong = cross_val_score(KNeighborsClassifier(n_neighbors=1),
+                        X_picked, y_noise, cv=cv5)
+
+# Right: selection is a pipeline step, so CV redoes it in each split
+pipe = make_pipeline(SelectKBest(f_classif, k=100),
+                     KNeighborsClassifier(n_neighbors=1))
+right = cross_val_score(pipe, X_noise, y_noise, cv=cv5)
+print(f"wrong way: {wrong.mean():.0%}   right way: {right.mean():.0%}")
+```
+
+```{python}
+#| include: false
+assert wrong.mean() == 1.0 and abs(right.mean() - 0.56) < 1e-9
+```
+
+The wrong way reports a perfect 100% on data with no signal at all. With 5,000 noise features, some are bound to line up with the labels by chance, and choosing them with all the data lets every validation fold vote on which features to keep. The right way gives 56%, about the coin flip it should be.
+
+A *pipeline* is the clean way to keep every step inside the loop. It chains the preprocessing steps and the model into one object, and cross-validation fits the whole chain on each split's training folds, so every step learns only from them. `make_pipeline` names each step after its class, in lowercase. To set a step's hyperparameter, write the step name, two underscores and the parameter name: `kneighborsclassifier__n_neighbors`. If you build the pipeline with `Pipeline([("scale", StandardScaler()), ("knn", KNeighborsClassifier())])`, you choose the names yourself, and the same parameter becomes `knn__n_neighbors`.
+
+Not every model needs scaling. Trees and forests split on the order of each feature's values, so scaling changes nothing (@sec-decision-trees). And leakage has many other forms, such as features computed from information that wouldn't exist at prediction time; @sec-features covers them.
+
+### Breaking ties: the one-standard-error rule {#sec-model-evaluation-one-se}
+
+You'll meet this situation all the time. You tune a model, and several settings score within a hair of each other. Which one should you pick?
+
+The *law of parsimony*, also known as Occam's razor, says that among explanations that fit the evidence equally well, you should prefer the one with the fewest assumptions. For models, *simpler* usually means lower variance: a smoother decision boundary, fewer leaves, a stronger penalty. Simpler models tend to be more robust to noise, and cheaper to run and explain.
+
+The *one-standard-error rule* turns this into a recipe [@breiman1984cart; @hastie2009esl]:
+
+1. Cross-validate every candidate. For each one, record its mean score and its standard error, $\operatorname{SE} = \operatorname{SD}/\sqrt{k}$, where SD is the standard deviation of its $k$ fold scores.
+2. Find the candidate with the best mean score.
+3. Among all the candidates whose mean score is within one standard error of the best, pick the *simplest*.
+
+Two details are easy to get wrong. It's the standard *error*, not the standard deviation of the fold scores, which is $\sqrt{k}$ times larger. And you don't aim for a model exactly one standard error away: you take the simplest model anywhere inside that band. Because the fold scores are correlated (@sec-model-evaluation-cv), this standard error is only approximate, so treat the rule as a principled tie-breaker, not a statistical test.
+
+```{python}
+#| label: fig-model-evaluation-one-se
+#| echo: false
+#| fig-cap: 'The one-standard-error rule for an RBF-kernel SVM on two noisy concentric circles (300 points), with 10-fold cross-validation. Error bars show one standard error. The best mean accuracy (triangle) comes at a large $\gamma$, but a whole plateau of smaller, smoother settings scores within one standard error of it (above the dashed line). The rule picks the smallest $\gamma$ on that plateau (square).'
+#| fig-alt: "Line plot of cross-validated accuracy against gamma on a log scale from 0.01 to 1000. Accuracy rises from about 0.6 at small gamma to a plateau near 0.93 from about 0.18 to 30, then falls to about 0.72 at gamma 1000. A dashed horizontal line sits one standard error below the best point. The best point, a triangle, is at gamma about 18; the chosen point, a square, is at gamma about 0.18."
+from sklearn.datasets import make_circles
+from sklearn.svm import SVC
+
+X_circ, y_circ = make_circles(n_samples=300, noise=0.15, factor=0.5, random_state=0)
+gammas = np.logspace(-2, 3, 21)
+cv10 = StratifiedKFold(n_splits=10, shuffle=True, random_state=0)
+gamma_mean, gamma_se = [], []
+for g in gammas:
+    fold_scores = cross_val_score(SVC(gamma=g), X_circ, y_circ, cv=cv10)
+    gamma_mean.append(fold_scores.mean())
+    gamma_se.append(fold_scores.std(ddof=1) / np.sqrt(len(fold_scores)))
+gamma_mean, gamma_se = np.array(gamma_mean), np.array(gamma_se)
+i_best = gamma_mean.argmax()
+threshold = gamma_mean[i_best] - gamma_se[i_best]
+within = gamma_mean >= threshold
+i_chosen = np.flatnonzero(within)[0]                  # the smallest gamma inside the band
+
+fig, ax = plt.subplots(figsize=(4.8, 2.8))
+ax.errorbar(gammas, gamma_mean, yerr=gamma_se, fmt="o-", ms=3, color=COLORS[0], ecolor="0.7", capsize=2, lw=1)
+ax.axhline(threshold, color=COLORS[1], ls="--", lw=1)
+ax.scatter([gammas[i_best]], [gamma_mean[i_best]], marker="^", s=60, color=COLORS[1], zorder=4, label="best mean score")
+ax.scatter([gammas[i_chosen]], [gamma_mean[i_chosen]], marker="s", s=50, facecolors="none", edgecolors=COLORS[2],
+           linewidths=1.5, zorder=4, label="one-standard-error choice")
+ax.set_xscale("log")
+ax.set(xlabel=r"$\gamma$  (simpler $\leftarrow$   $\rightarrow$ more complex)", ylabel="10-fold CV accuracy")
+ax.legend(frameon=False, loc="lower center")
+plt.show()
+```
+
+@fig-model-evaluation-one-se shows the rule at work on an SVM with an RBF kernel (@sec-kernels-svm). Its hyperparameter $\gamma$ sets how wiggly the decision boundary can be. A small $\gamma$ means a wide kernel and a smooth, nearly straight boundary, which is a *simple* model. A large $\gamma$ means a narrow kernel that can bend around individual points, which is a *complex* one. The best CV accuracy, 93.3%, comes at $\gamma \approx 17.8$. But most settings from about 0.18 to 30 score within one standard error of it, and the rule picks the smallest, $\gamma \approx 0.18$, at 92.7%. That's a $\gamma$ a hundred times smaller, which makes the kernel ten times wider, for 0.7 points of accuracy. Notice that the chosen setting sits at the very edge of the plateau, where the curve falls off a cliff. If that makes you nervous, step one setting inward at almost no cost. The rule is a principled default, not a law.
+
+The same logic works for other dials, as long as you know which way "simpler" points. For $k$-nearest neighbors, *more* neighbors means averaging over a bigger neighborhood and a smoother boundary, so if 2 and 4 neighbors score the same, take 4. For trees, take the shallower one. For a regularized model, take the stronger penalty. In scikit-learn you can hand the rule to `GridSearchCV` as its `refit` argument, as @sec-model-evaluation-code shows.
+
+```{python}
+#| include: false
+np.testing.assert_allclose([gamma_mean[i_best], gamma_mean[i_chosen]], [0.933, 0.927], atol=5e-4)
+np.testing.assert_allclose([gammas[i_best], gammas[i_chosen]], [17.8, 0.178], rtol=3e-3)
+plateau = (gammas > 0.17) & (gammas < 32)                    # "most settings from about 0.18 to 30"
+assert within[plateau].sum() >= plateau.sum() - 1 and not within[~plateau].any()
+assert 95 < gammas[i_best] / gammas[i_chosen] < 105          # "a gamma a hundred times smaller"
+# The RBF kernel is exp(-gamma * d^2), so its width scales as 1/sqrt(gamma): ten times wider
+np.testing.assert_allclose(np.sqrt(gammas[i_best] / gammas[i_chosen]), 10, rtol=0.01)
+assert gamma_mean[i_chosen - 1] < threshold - 0.03                # "falls off a cliff" just below it
+assert gamma_mean[i_chosen + 1] >= gamma_mean[i_chosen]           # one setting inward costs nothing
+np.testing.assert_allclose((gamma_mean[i_best] - gamma_mean[i_chosen]) * 100, 0.7, atol=0.05)
+```
+
+### Is one model really better than another? {#sec-model-evaluation-mcnemar}
+
+You've trained two classifiers and scored them on the same test set. Model 1 gets 99.7% and model 2 gets 99.6%. Is model 1 better, or did it get lucky?
+
+Before you reach for a test, decide which question you're asking. There are two, and they need different tools [@dietterich1998tests]:
+
+- **Model comparison.** You have two specific, already-trained models, and you want to know which one is better on this population. Only the test set is random. Example: "The new fraud model scored 98.5% and the old one 98%. Is that a real improvement?"
+- **Algorithm comparison.** You want to know which *learning algorithm* produces better models when trained on data like yours. Now the training set is random too: retrain both on a different sample, and the comparison might flip. Examples: "Does gradient boosting beat logistic regression on our churn data?", or "Is LayoutLMv3 a better architecture than LayoutLMv2 for our documents?"
+
+This section handles model comparison, and @sec-model-evaluation-algorithms handles algorithm comparison. A third variant comes up in research: a paper reports 98.0% for its model, and yours gets 98.5%. You can run a paired test only if you have the paper's predictions on your exact test examples. With nothing but the reported number, you can't use the pairing, so you're left comparing the two accuracies as if they came from independent samples. On a shared benchmark, that unpaired test is conservative: it ignores how strongly the two models' mistakes overlap, so it rarely detects a real gap. If the two numbers come from different test sets, the unpaired test is valid only if both sets were drawn from the same population; scores on different benchmarks can't be compared this way at all.
+
+#### Look only where the models disagree
+
+The standard test for model comparison is *McNemar's test* [@mcnemar1947note]. Its key idea is that only the examples where the two models disagree carry information about which one is better.
+
+Score both models on the same $n$ test examples, and sort every example into one of four cells:
+
+| | Model 2 correct | Model 2 wrong |
+|---|---|---|
+| **Model 1 correct** | $A$ | $B$ |
+| **Model 1 wrong** | $C$ | $D$ |
+
+Model 1's accuracy is $(A + B)/n$, model 2's is $(A + C)/n$, and their difference is
+
+$$
+\mathrm{ACC}_1 - \mathrm{ACC}_2 = \frac{B - C}{n} .
+$$
+
+The examples that both models get right, $A$, cancel out, and so do the ones both get wrong, $D$. All the evidence sits in $B$, the examples only model 1 gets right, and $C$, the ones only model 2 gets right. These are the *discordant* pairs.
+
+This table looks like a confusion matrix, but it isn't the usual one. It compares the two models' correctness with each other, instead of comparing one model's predictions with the labels. McNemar's test is also called the *within-subjects $\chi^2$ test*, because each test example is measured twice, once by each model. It makes no assumption about how the features or the scores are distributed. All it needs is a yes-or-no outcome, right or wrong, measured twice on the same subjects.
+
+Now the test. If the two models are equally good, each discordant example is equally likely to favor either one, like a fair coin. That's the null hypothesis:
+
+$$
+H_0: \; P(\text{only model 1 is right}) = P(\text{only model 2 is right}) .
+$$
+
+Equivalently, the two models have the same accuracy on the population. $H_0$ is a claim about the population. "There's no significant difference" is what you *conclude* when you fail to reject it, not the hypothesis itself.
+
+A quick reminder of how a test decides (@sec-hypothesis-tests has the full story). The *p-value* is the probability of seeing data at least as lopsided as ours if $H_0$ were true. If it's below a threshold $\alpha$ chosen in advance, usually 0.05, the data would be too surprising under $H_0$, so we reject it.
+
+Under $H_0$, the count $B$ out of the $B + C$ discordant examples behaves like the number of heads in $B + C$ fair coin flips. You can get an exact p-value from that binomial distribution. Or, when $B + C$ is large, approximate the binomial by a normal distribution, which gives McNemar's statistic:
+
+$$
+\chi^2 = \frac{(B - C)^2}{B + C}
+\qquad \text{or, with a continuity correction,} \qquad
+\chi^2 = \frac{\left(\lvert B - C \rvert - 1\right)^2}{B + C} .
+$$ {#eq-model-evaluation-mcnemar}
+
+Under $H_0$, it approximately follows a $\chi^2$ distribution with one degree of freedom, which is the distribution of the square of a standard normal variable. A standard normal falls outside $\pm 1.96$ 5% of the time, so the 5% cutoff for $\chi^2$ is $1.96^2 = 3.84$: a statistic above 3.84 means $p < 0.05$. The *continuity correction* [@edwards1948note] subtracts 1 from $\lvert B - C \rvert$ *before* squaring, to make up for approximating a whole-number count with a smooth curve. A common rule of thumb says to use the exact binomial test instead when $B + C$ is below about 25.
+
+::: {.callout-note title="Derivation" collapse="true"}
+Condition on the number of discordant examples, $B + C$. Under $H_0$, each of them favors model 1 with probability $1/2$, so $B$ is binomial with $B + C$ trials and probability $1/2$. Its mean is $(B + C)/2$, and its variance is $(B + C) \times \tfrac{1}{2} \times \tfrac{1}{2} = (B + C)/4$. Standardize it:
+
+$$
+z = \frac{B - (B + C)/2}{\sqrt{(B + C)/4}} = \frac{(B - C)/2}{\sqrt{B + C}\,/\,2} = \frac{B - C}{\sqrt{B + C}} .
+$$
+
+For large $B + C$, $z$ is approximately standard normal, so $z^2 = (B - C)^2/(B + C)$ is approximately $\chi^2$ with one degree of freedom. The exact test skips the approximation: its two-sided p-value is $2 \times P(X \leq \min(B, C))$, capped at 1, where $X$ is binomial with $B + C$ trials and probability $1/2$.
+:::
+
+#### Two worked examples
+
+First, the textbook setting McNemar designed the test for: the same people measured twice. 150 students answer a question before and after a course:
+
+| | Before: correct | Before: wrong |
+|---|---|---|
+| **After: correct** | 50 | 30 |
+| **After: wrong** | 10 | 60 |
+
+The 50 students who were right both times and the 60 who were wrong both times tell us nothing about the course. The evidence is the 30 students who went from wrong to right, against the 10 who went from right to wrong. The corrected statistic is $(\lvert 30 - 10 \rvert - 1)^2/(30 + 10) = 19^2/40 = 9.025$, with a p-value of 0.0027. So we reject $H_0$: the share of correct answers changed, from 60 of 150 before to 80 of 150 after. (Whether the course *caused* the change is another matter; with no comparison group, the test can't say.) (Without the correction, $\chi^2 = 10.0$ and $p = 0.0016$. The exact binomial test gives $p = 0.0022$.)
+
+Now two classifiers. In both tables below, adapted from @raschka2018model, model 1 is right on 99.7% of 10,000 test examples and model 2 on 99.6%:
+
+| Table 1 | Model 2 correct | Model 2 wrong |
+|---|---|---|
+| **Model 1 correct** | 9,959 | 11 |
+| **Model 1 wrong** | 1 | 29 |
+
+| Table 2 | Model 2 correct | Model 2 wrong |
+|---|---|---|
+| **Model 1 correct** | 9,945 | 25 |
+| **Model 1 wrong** | 15 | 15 |
+
+Same accuracies, same 0.1-point gap. Do they lead to the same conclusion?
+
+- **Table 1:** the models disagree on only 12 examples, and model 1 wins 11 of them, which is lopsided. With $B + C = 12$, we use the exact test, which gives $p = 0.0063$. Model 1 is better.
+- **Table 2:** they disagree on 40 examples, split 25 to 15. The corrected statistic is $(\lvert 25 - 15 \rvert - 1)^2/40 = 81/40 = 2.025$, below the 3.84 cutoff, with $p = 0.155$ (the exact test gives 0.154). A 25-to-15 split happens easily by chance between two equally good models, so we can't reject $H_0$.
+
+The accuracies alone can't tell you whether a gap is real. What matters is how many examples the models disagree on, and how lopsided those disagreements are.
+
+A small p-value says a gap is real, not that it matters. Table 1's gap is real but only 0.1 points, which may not be worth a migration. So decide before testing what gap you'd act on, and report the size of the difference with a confidence interval, not just a p-value. For paired results, the standard error of the difference $(B - C)/n$ is
+
+$$
+\operatorname{SE} = \frac{1}{\sqrt{n}}\sqrt{\frac{B + C}{n} - \left(\frac{B - C}{n}\right)^2} ,
+$$
+
+and the worked example below uses it.
+
+```{python}
+#| include: false
+def mcnemar_numbers(b, c):
+    """Corrected and uncorrected chi-square p-values, and the exact p-value."""
+    corrected = (abs(b - c) - 1) ** 2 / (b + c)
+    plain = (b - c) ** 2 / (b + c)
+    exact = min(1.0, 2 * stats.binom.cdf(min(b, c), b + c, 0.5))
+    return corrected, stats.chi2.sf(corrected, 1), plain, stats.chi2.sf(plain, 1), exact
+
+course = mcnemar_numbers(30, 10)
+np.testing.assert_allclose([course[0], course[2]], [9.025, 10.0])
+np.testing.assert_allclose([course[1], course[3], course[4]], [0.0027, 0.0016, 0.0022], atol=5e-5)
+assert (50 + 30, 50 + 10, 50 + 30 + 10 + 60) == (80, 60, 150)
+table_1, table_2 = mcnemar_numbers(11, 1), mcnemar_numbers(25, 15)
+np.testing.assert_allclose(table_1[4], 0.0063, atol=5e-5)
+np.testing.assert_allclose(table_2[0], 2.025)
+np.testing.assert_allclose([table_2[1], table_2[4]], [0.155, 0.154], atol=5e-4)
+for a, b, c, d in [(9959, 11, 1, 29), (9945, 25, 15, 15)]:
+    assert a + b + c + d == 10_000 and (a + b, a + c) == (9970, 9960)   # 99.7% and 99.6%
+```
+
+#### McNemar's test is not a $\chi^2$ test of independence
+
+Don't confuse McNemar's test with the familiar $\chi^2$ test of independence. That test compares two *independent* groups, such as whether men and women differ in how much they like a product. McNemar's test compares two *paired* measurements of the same subjects: the same patients before and after a treatment, or the same test examples under two models. Running a test of independence on the tables above would answer a different question, namely whether the two models tend to make mistakes on the same examples. (They almost always do.)
+
+For yes-or-no outcomes such as "right" or "wrong", the usual choices are:
+
+| Question | Test |
+|---|---|
+| Is one model's accuracy different from a fixed reference value? | binomial test |
+| Do two models differ on the *same* test examples? | McNemar's test |
+| Do two models differ on *different* test examples? | $\chi^2$ test or Fisher's exact test |
+
+McNemar's test needs only one training run per model, and Dietterich found that it rarely reports a difference that isn't there: its type I error stays low [@dietterich1998tests]. Its limitation is built in. It accounts only for the randomness of the test set, so it tells you about these two trained models, not about the algorithms that produced them.
+
+### Comparing many models {#sec-model-evaluation-multiple}
+
+Now say you have 10 models and compare every pair with McNemar's test. That's $10 \times 9 / 2 = 45$ tests. In general, $m$ models give $m(m - 1)/2$ pairs, which grows fast: 4,950 pairs for 100 models.
+
+Here's the problem. Each test, run at significance level $\alpha = 0.05$, has a 5% chance of a false positive when there's no real difference. Run 45 of them, and the chance of *at least one* false positive, called the *family-wise error rate*, is much higher. If the tests were independent, it would be
+
+$$
+1 - (1 - \alpha)^{r} = 1 - 0.95^{45} = 0.90 ,
+$$
+
+where $r$ is the number of tests. So even if all 10 models were equally good, independent tests would "discover" a difference 90% of the time. Real pairwise tests share models and test examples, so they aren't independent, and the true rate is lower, but it's still far above 5%.
+
+You'll also see this estimated as $r\alpha$. It's an upper bound, and it's close when $r\alpha$ is small. For 45 tests, though, it gives 2.25, which isn't even a probability.
+
+There are two standard defenses. You can use either one, or both.
+
+**First, run an omnibus test.** Before any pairwise test, ask one question: are all the models equally accurate? *Cochran's Q test* [@cochran1950comparison] extends McNemar's test to three or more models scored on the same test examples. Its null hypothesis is that all $m$ models have the same accuracy, and the alternative is that at least one of them differs. Like McNemar's test, it ignores the examples on which all the models agree, and asks whether the models' totals of right answers differ more than chance allows. Only if Cochran's Q rejects $H_0$ do you go on to pairwise tests.
+
+::: {.callout-note title="Going deeper: the Cochran's Q statistic" collapse="true"}
+Write $G_j$ for the number of test examples that model $j$ gets right, $L_i$ for the number of models that get example $i$ right, and $T = \sum_j G_j$ for the total number of right answers. Then
+
+$$
+Q = (m - 1)\, \frac{m \sum_{j=1}^{m} G_j^2 - T^2}{m\,T - \sum_{i=1}^{n} L_i^2} .
+$$
+
+The numerator grows when the models' totals $G_j$ differ from each other. The denominator measures how much the examples disagree internally: an example that every model gets right, or every model gets wrong, adds the same amount to $mT$ and to $\sum_i L_i^2$, so it cancels out. Under $H_0$, $Q$ approximately follows a $\chi^2$ distribution with $m - 1$ degrees of freedom. With two models, $Q$ is exactly McNemar's uncorrected statistic, $(B - C)^2/(B + C)$.
+:::
+
+**Second, adjust the pairwise tests.** The *Bonferroni correction* runs each of the $r$ tests at level $\alpha / r$: for 45 tests, $0.05 / 45 = 0.0011$. That keeps the family-wise error rate at or below $\alpha$ however the tests depend on each other, but it's conservative, so it misses real differences. *Holm's procedure* [@holm1979simple] does better at no extra cost. Sort the p-values from smallest to largest, $p_{(1)} \leq p_{(2)} \leq \dots \leq p_{(r)}$. Compare the smallest with $\alpha/r$, the next with $\alpha/(r - 1)$, and so on, up to $\alpha$ for the largest. Reject hypotheses until the first p-value that misses its threshold, then stop.
+
+For example, take three p-values, 0.001, 0.012 and 0.03, at $\alpha = 0.05$. Bonferroni compares all three with $0.05/3 = 0.0167$ and rejects the first two. Holm compares them with 0.0167, 0.025 and 0.05 in turn, and rejects all three. Holm controls the family-wise error rate just as Bonferroni does, and it always rejects at least as many hypotheses. In Python, `mcnemar` and `cochrans_q` live in `statsmodels.stats.contingency_tables`, and `statsmodels.stats.multitest.multipletests` applies either correction.
+
+```{python}
+#| include: false
+from statsmodels.stats.contingency_tables import cochrans_q, mcnemar
+from statsmodels.stats.multitest import multipletests
+assert 10 * 9 // 2 == 45 and 100 * 99 // 2 == 4950
+np.testing.assert_allclose(1 - 0.95 ** 45, 0.90, atol=5e-3)
+np.testing.assert_allclose([45 * 0.05, 0.05 / 45], [2.25, 0.0011], atol=5e-5)
+p_vals = [0.001, 0.012, 0.03]
+assert multipletests(p_vals, alpha=0.05, method="bonferroni")[0].tolist() == [True, True, False]
+assert multipletests(p_vals, alpha=0.05, method="holm")[0].tolist() == [True, True, True]
+np.testing.assert_allclose([0.05 / 3, 0.05 / 2], [0.0167, 0.025], atol=5e-5)
+# Cochran's Q with two models equals McNemar's uncorrected statistic (table 2 above)
+right_answers = np.repeat([[1, 1], [1, 0], [0, 1], [0, 0]], [9945, 25, 15, 15], axis=0)
+np.testing.assert_allclose(cochrans_q(right_answers).statistic, (25 - 15) ** 2 / 40)
+G, L = right_answers.sum(axis=0), right_answers.sum(axis=1)
+q_formula = (2 - 1) * (2 * np.sum(G ** 2) - G.sum() ** 2) / (2 * G.sum() - np.sum(L ** 2))
+np.testing.assert_allclose(q_formula, 2.5)
+# An example that every model gets right (L = m) or wrong (L = 0) adds the same to m*T and sum(L^2)
+m_mod = 3
+for L_i in (0, m_mod):
+    assert m_mod * L_i == L_i ** 2
+# The formula matches statsmodels for three models as well
+rng_q = np.random.default_rng(0)
+three = (rng_q.random((200, 3)) < [0.80, 0.85, 0.90]).astype(int)
+G3, L3 = three.sum(axis=0), three.sum(axis=1)
+q3 = (3 - 1) * (3 * np.sum(G3 ** 2) - G3.sum() ** 2) / (3 * G3.sum() - np.sum(L3 ** 2))
+np.testing.assert_allclose(q3, cochrans_q(three).statistic)
+```
+
+### Comparing learning algorithms {#sec-model-evaluation-algorithms}
+
+Algorithm comparison asks a bigger question: if I trained both algorithms on a fresh sample of data, which would give the better model, on average? Answering it means training both algorithms on several training sets, pairing them on each one, and measuring how much the difference varies from one training set to the next.
+
+That sounds like a job for cross-validation: run 10-fold CV, get 10 paired differences, and do a paired $t$-test. Dietterich tested that, together with four other tests, in a large simulation study [@dietterich1998tests]. For each test, he measured the *type I error*, how often the test finds a difference when the two algorithms are equally good. A test run at level 0.05 should do so about 5% of the time.
+
+| Test | What it uses | Type I error |
+|---|---|---|
+| McNemar's test | one training run, one test set | low |
+| difference of two proportions | the two accuracies, treated as independent | high |
+| resampled paired $t$-test | about 30 random train/test splits | high |
+| 10-fold CV paired $t$-test | the 10 fold differences | somewhat elevated |
+| 5x2cv paired $t$-test | 5 repetitions of 2-fold CV | low |
+
+Why do the resampled and CV $t$-tests go wrong? A $t$-test assumes its differences are independent. But the training sets overlap heavily, and so do the resampled test sets, so the differences are correlated. The $t$-test then underestimates their variance, and it finds "significant" differences too often.
+
+Dietterich's advice follows from cost. If you can afford to train each algorithm only once, use McNemar's test. If you can afford about ten training runs, use the **5x2cv paired $t$-test**. It has a low type I error and slightly more power than McNemar's test (it detects real differences a little more often), and it directly measures how much the result depends on the training set.
+
+The 5x2cv test repeats the following five times, with a fresh random 50/50 split each time:
+
+1. Train both algorithms on half 1, score both on half 2, and record the difference in their error rates, $d^{(1)}$.
+2. Swap the halves, and record the difference $d^{(2)}$.
+
+For repetition $i$, the mean difference is $\bar d_i = (d_i^{(1)} + d_i^{(2)})/2$, and the variance estimate is $s_i^2 = (d_i^{(1)} - \bar d_i)^2 + (d_i^{(2)} - \bar d_i)^2$. The test statistic is
+
+$$
+t = \frac{d_1^{(1)}}{\sqrt{\dfrac{1}{5}\displaystyle\sum_{i=1}^{5} s_i^2}} ,
+$$ {#eq-model-evaluation-5x2t}
+
+which under $H_0$ approximately follows a $t$ distribution with 5 degrees of freedom. Yes, the numerator uses only the very first difference. That's a quirk of Dietterich's derivation, which treats one difference as a draw from a normal distribution whose variance the $s_i^2$ estimate, and assumes the two are roughly independent.
+
+That quirk makes the result depend on which split happens to come first. Alpaydin's *combined 5x2cv F test* [@alpaydin1999combined] uses all ten differences:
+
+$$
+f = \frac{\displaystyle\sum_{i=1}^{5}\sum_{j=1}^{2} \left(d_i^{(j)}\right)^2}{2\displaystyle\sum_{i=1}^{5} s_i^2} ,
+$$ {#eq-model-evaluation-5x2f}
+
+which under $H_0$ approximately follows an $F$ distribution with 10 and 5 degrees of freedom. It has a lower type I error and more power than the $t$ version, so it's preferable to it. We'll code both in @sec-model-evaluation-code.
+
+Both tests have limits, though. They train each model on half the data, so they compare the algorithms at half your dataset's size, where, as @sec-model-evaluation-bias warned, learning curves can still cross. And with only ten differences, neither has much power. If you can afford more fits, the corrected resampled $t$-test in the box below, applied to repeated 10-fold CV, is a popular alternative.
+
+::: {.callout-note title="Going deeper: the corrected resampled $t$-test" collapse="true"}
+Nadeau and Bengio proposed a fix that keeps the convenience of many resamples [@nadeau2003inference]. With $J$ random train/test splits, differences $d_1, \dots, d_J$ with mean $\bar d$ and sample variance $s_d^2$, and $n_{\text{train}}$ and $n_{\text{test}}$ examples in each training and test set, the *corrected resampled $t$-test* uses
+
+$$
+t = \frac{\bar d}{\sqrt{\left(\dfrac{1}{J} + \dfrac{n_{\text{test}}}{n_{\text{train}}}\right) s_d^2}}
+$$
+
+with $J - 1$ degrees of freedom. The extra term $n_{\text{test}}/n_{\text{train}}$ inflates the variance to allow for the overlap between training sets. It's a heuristic correction rather than an exact one, but it's widely used, for example to compare two models across the folds of repeated $k$-fold CV.
+
+All of these tests compare two algorithms on one dataset. Ranking many algorithms across many datasets, as benchmark papers do, calls for rank-based methods that are beyond this chapter.
+:::
+
+### Nested cross-validation: choosing an algorithm honestly {#sec-model-evaluation-nested}
+
+Here's the last problem, and the hardest. You want to choose between several algorithms, say $k$-nearest neighbors, a decision tree and gradient boosting, and each needs its own hyperparameters tuned. You also want an honest estimate of how well the winner will do.
+
+The tempting approach is to tune each algorithm with a grid search and compare their best CV scores. But each best score suffers the winner's curse, and an algorithm with a bigger grid gets a bigger boost, because it had more chances to get lucky. The comparison isn't fair, and none of those scores is an honest estimate.
+
+*Nested cross-validation* fixes both problems by putting the whole tuning procedure inside an outer cross-validation loop, as @fig-model-evaluation-nested shows:
+
+- The **outer loop** splits the data into, say, 5 folds. Each one takes a turn as the *test fold*, playing the part of the test set.
+- The **inner loop** runs on the other 4 folds only. It's an ordinary grid search with its own cross-validation, here with 2 folds. It picks the best setting, then refits it on all 4 folds.
+- That refit model is scored once on the outer test fold, which played no part in tuning it.
+
+Repeat this for all 5 outer folds, and average the 5 test-fold scores.
+
+```{python}
+#| label: fig-model-evaluation-nested
+#| echo: false
+#| fig-cap: "Nested cross-validation with 5 outer and 2 inner folds. Each outer round holds out one test fold. On the four remaining folds, an inner cross-validation tunes the hyperparameters (shown for outer round 1). The best setting is refit on all four folds and scored on the outer test fold, and the five outer scores are averaged."
+#| fig-alt: "Left: five rows of five blocks; in each row one block, moving from right to left down the rows, is a green test fold and the rest are grey training folds. A bracket over the four training folds of row 1 has an arrow that arcs over its test fold to the right side, where two rows show those four folds split in half: train and validation, then validation and train. A note says to pick the best setting, refit it on all four folds and score it on the outer test fold."
+fig, ax = plt.subplots(figsize=(6.8, 3.4))
+for r in range(5):
+    y = 4.4 - r * 0.75
+    for f in range(5):
+        is_test = f == 4 - r                       # the outer test fold moves left each round
+        draw_block(ax, f * 1.0, y, 1.0, "test" if is_test else "train", TEST if is_test else TRAIN,
+                   h=0.55, fontsize=6.5)
+    ax.text(-0.15, y + 0.27, f"outer {r + 1}", ha="right", va="center", fontsize=7)
+ax.text(2.5, 5.55, "outer loop: estimate performance", ha="center", fontsize=7.5, fontweight="bold")
+for r in range(2):
+    y = 3.9 - r * 0.75
+    draw_block(ax, 6.6, y, 2.0, "train" if r == 0 else "validation", TRAIN if r == 0 else VALID, h=0.55, fontsize=6.5)
+    draw_block(ax, 8.6, y, 2.0, "validation" if r == 0 else "train", VALID if r == 0 else TRAIN, h=0.55, fontsize=6.5)
+    ax.text(6.45, y + 0.27, f"inner {r + 1}", ha="right", va="center", fontsize=7)
+ax.text(8.6, 5.55, "inner loop: tune hyperparameters", ha="center", fontsize=7.5, fontweight="bold")
+ax.text(8.6, 5.1, "(on outer round 1's four training folds)", ha="center", fontsize=6.5)
+# Bracket over outer round 1's four training folds, with an arrow from it to the inner loop
+ax.plot([0.05, 0.05, 3.95, 3.95], [5.0, 5.08, 5.08, 5.0], color="0.4", lw=1)
+ax.annotate("", xy=(6.75, 4.5), xytext=(2.0, 5.08),
+            arrowprops=dict(arrowstyle="->", color="0.4", lw=1, connectionstyle="arc3,rad=-0.3"))
+ax.text(8.6, 2.5, "pick the best setting, refit it on all four\nfolds, and score it once on the outer\ntest fold; repeat for every outer round",
+        ha="center", va="top", fontsize=6.5)
+ax.set_xlim(-1.3, 10.8); ax.set_ylim(0.9, 5.85); ax.axis("off")
+plt.show()
+```
+
+What does that average estimate? Not the accuracy of any one model. The 5 outer rounds may each pick different hyperparameters, and that's fine. It estimates how well the whole *procedure* works: "tune this algorithm with this grid search, then train it on the data". It's what you need to know to choose between algorithms. And because every outer test fold was kept out of the tuning, the estimate doesn't suffer the winner's curse. Varma and Simon showed how large the bias of the non-nested approach can be, and that nested CV removes almost all of it [@varma2006bias; see also @cawley2010over]. The spread of the 5 outer scores, and of the hyperparameters chosen in each round, also tells you how stable the procedure is.
+
+Then repeat the whole thing for each algorithm, and pick the one with the best nested score. One catch: that pick is itself a selection, so the winner's nested score is again slightly optimistic, the winner's curse one level up. With a handful of algorithms the effect is small. For a fully honest number, either put the choice of algorithm inside the outer loop too, or score the final model once on a test set that nothing else touched.
+
+Nested CV doesn't hand you a final model. To get one, run the chosen algorithm's tuning procedure, the inner loop, on all your training data, refit the winning setting, and ship it. If you held out a separate test set at the very start, score that final model on it once.
+
+Nested CV is expensive. With $k_{\text{out}}$ outer folds, $k_{\text{in}}$ inner folds and $g$ candidate settings, each algorithm needs $k_{\text{out}} \times (k_{\text{in}} \times g + 1)$ fits: the inner grid search plus one refit per outer round. For 5 outer folds, 2 inner folds and 10 settings, that's $5 \times (2 \times 10 + 1) = 105$ fits per algorithm, before the final tuning run. That's why people use few inner folds, and why a three-way holdout is often good enough when data is plentiful.
+
+In scikit-learn, nested CV takes two lines: pass a `GridSearchCV` object to `cross_val_score`. The grid search's own `cv` argument is the inner loop, and `cross_val_score`'s is the outer loop. With `refit=True`, the default, each inner search retrains its winner on *all* the data it was given, the outer training folds, before that model is scored on the outer test fold.
+
+One naming trap: a "5 by 2" nested CV, with 5 outer and 2 inner folds, has nothing to do with the 5x2cv tests of the previous section, which repeat 2-fold CV five times.
+
+```{python}
+#| include: false
+assert 5 * (2 * 10 + 1) == 105
+```
+
+## Worked example {#sec-model-evaluation-example}
+
+Let's work through one comparison by hand, then check it with code.
+
+Two spam filters, 1 and 2, are scored on the same 400 test emails:
+
+| | Filter 2 correct | Filter 2 wrong |
+|---|---|---|
+| **Filter 1 correct** | 338 | 30 |
+| **Filter 1 wrong** | 12 | 20 |
+
+Filter 1 gets $338 + 30 = 368$ right, which is 92.0%. Filter 2 gets $338 + 12 = 350$ right, or 87.5%. Is filter 1 really better?
+
+Start with a 95% confidence interval for each one, using @eq-model-evaluation-wald:
+
+- Filter 1: $\operatorname{SE} = \sqrt{0.92 \times 0.08 / 400} = 0.0136$, so $0.920 \pm 1.96 \times 0.0136 = 0.920 \pm 0.027$, from 89.3% to 94.7%.
+- Filter 2: $\operatorname{SE} = \sqrt{0.875 \times 0.125 / 400} = 0.0165$, so $0.875 \pm 0.032$, from 84.3% to 90.7%.
+
+The two intervals overlap, from 89.3% to 90.7%. It's tempting to conclude that the filters might be equally good. But each interval looks at one filter on its own, and ignores that both filters were scored on the *same* emails. The 358 emails where they agree push both scores up or down together, so they say nothing about the difference.
+
+McNemar's test uses the pairing. The discordant counts are $B = 30$, the emails only filter 1 gets right, and $C = 12$, the ones only filter 2 gets right. With $B + C = 42$, we can use the corrected statistic from @eq-model-evaluation-mcnemar:
+
+$$
+\chi^2 = \frac{(\lvert 30 - 12 \rvert - 1)^2}{30 + 12} = \frac{17^2}{42} = 6.88 .
+$$
+
+That's well above 3.84, the 5% cutoff for a $\chi^2$ with one degree of freedom, and the p-value is 0.0087. So we reject $H_0$: filter 1 is better. (The exact binomial test agrees, with $p = 0.0079$.)
+
+How much better? The gap is $(B - C)/n = 18/400 = 4.5$ points. Its paired standard error, from the formula in @sec-model-evaluation-mcnemar, is $\sqrt{42/400 - 0.045^2}\,/\sqrt{400} = 1.6$ points, so a 95% confidence interval for the gap runs from $4.5 - 1.96 \times 1.6 = 1.4$ to $7.6$ points.
+
+Overlapping intervals don't mean "no difference". When two models share a test set, test the difference directly. Here's the check in code, using statsmodels for McNemar's test:
+
+```{python}
+#| label: model-evaluation-example
+import numpy as np
+from statsmodels.stats.contingency_tables import mcnemar
+
+# Wald intervals for each filter (368 and 350 right out of 400)
+for name, right in [("1", 368), ("2", 350)]:
+    p = right / 400
+    half = 1.96 * np.sqrt(p * (1 - p) / 400)
+    print(f"filter {name}: {p:.3f}, 95% interval "
+          f"{p - half:.3f} to {p + half:.3f}")
+
+# McNemar's test on the 2x2 table, with the continuity correction
+table = [[338, 30],
+         [12, 20]]
+result = mcnemar(table, exact=False, correction=True)
+print(f"McNemar: chi2 = {result.statistic:.2f}, "
+      f"p = {result.pvalue:.4f}")
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose([np.sqrt(0.92 * 0.08 / 400), np.sqrt(0.875 * 0.125 / 400)], [0.0136, 0.0165], atol=5e-5)
+np.testing.assert_allclose([*wald(368, 400), *wald(350, 400)], [0.893, 0.947, 0.843, 0.907], atol=5e-4)
+np.testing.assert_allclose([1.96 * np.sqrt(0.92 * 0.08 / 400), 1.96 * np.sqrt(0.875 * 0.125 / 400)],
+                           [0.027, 0.032], atol=5e-4)
+assert 338 + 20 == 358 and 30 + 12 == 42
+np.testing.assert_allclose([result.statistic, result.pvalue], [6.88, 0.0087], atol=5e-3)
+np.testing.assert_allclose(result.pvalue, 0.0087, atol=5e-5)
+np.testing.assert_allclose(min(1, 2 * stats.binom.cdf(12, 42, 0.5)), 0.0079, atol=5e-5)   # the exact test
+np.testing.assert_allclose(stats.chi2.ppf(0.95, 1), 1.96 ** 2, atol=5e-3)                    # the 3.84 cutoff
+np.testing.assert_allclose(stats.chi2.ppf(0.95, 1), 3.84, atol=5e-3)
+# The paired standard error of the gap, and its 95% interval
+gap = (30 - 12) / 400
+se_gap = np.sqrt((30 + 12) / 400 - gap ** 2) / np.sqrt(400)
+np.testing.assert_allclose([gap, se_gap], [0.045, 0.016], atol=5e-4)
+np.testing.assert_allclose([gap - 1.96 * se_gap, gap + 1.96 * se_gap], [0.014, 0.076], atol=5e-4)
+np.testing.assert_allclose(4.5 - 1.96 * 1.6, 1.4, atol=0.05)
+# The paired variance formula matches the variance of the per-example differences
+diff = np.repeat([0, 1, -1, 0], [338, 30, 12, 20])
+np.testing.assert_allclose(diff.var() / 400, se_gap ** 2)
+```
+
+## In code {#sec-model-evaluation-code}
+
+### From scratch: stratified $k$-fold cross-validation
+
+This is the version you might be asked to write in an interview. `stratified_folds` deals each class's shuffled examples into the folds like playing cards, so every fold gets its share of every class. `kfold_accuracy` then trains on all folds but one, scores on the one left out, and rotates:
+
+```{python}
+#| label: model-evaluation-cv-scratch
+def stratified_folds(y, k, rng):
+    """Split example ids into k folds that keep the class mix of y."""
+    folds = [[] for _ in range(k)]
+    start = 0
+    for label in np.unique(y):
+        # Shuffle this class's examples, then deal them out like cards
+        ids = rng.permutation(np.flatnonzero(y == label))
+        for i, idx in enumerate(ids):
+            folds[(start + i) % k].append(idx)
+        # The next class starts dealing where this one stopped,
+        # so fold sizes differ by at most one
+        start += len(ids)
+    return [np.array(fold) for fold in folds]
+
+def kfold_accuracy(make_model, X, y, k=10, seed=0):
+    """Stratified k-fold CV; returns the k fold accuracies."""
+    rng = np.random.default_rng(seed)
+    folds = stratified_folds(y, k, rng)
+    scores = []
+    for i, valid in enumerate(folds):
+        # Train on every fold except fold i, then score on fold i
+        rest = [fold for j, fold in enumerate(folds) if j != i]
+        train = np.concatenate(rest)
+        model = make_model().fit(X[train], y[train])
+        scores.append(np.mean(model.predict(X[valid]) == y[valid]))
+    return np.array(scores)
+```
+
+`make_model` is a function that returns a fresh, untrained model, so every fold gets its own. scikit-learn's `fit` starts from scratch anyway, unless you set `warm_start=True`, and `sklearn.base.clone` makes an untrained copy of a model. But a factory function is the safer habit, and it also works in frameworks such as PyTorch, where calling the training loop again continues from the current weights. Let's run it on all 150 iris flowers with a depth-3 tree, and compare it with scikit-learn's stratified splitter:
+
+```{python}
+#| label: model-evaluation-cv-run
+from sklearn.datasets import load_iris
+from sklearn.tree import DecisionTreeClassifier
+
+X, y = load_iris(return_X_y=True)
+
+def make_tree():
+    """A fresh, untrained depth-3 decision tree."""
+    return DecisionTreeClassifier(max_depth=3, random_state=0)
+
+ours = kfold_accuracy(make_tree, X, y, k=10)
+skl_cv = StratifiedKFold(n_splits=10, shuffle=True, random_state=0)
+theirs = cross_val_score(make_tree(), X, y, cv=skl_cv)
+for name, scores in [("ours", ours), ("scikit-learn", theirs)]:
+    print(f"{name:13s} {scores.mean():.3f} "
+          f"(SD of the fold scores {scores.std(ddof=1):.3f})")
+```
+
+The two differ by two flowers out of 150, 1.3 points, only because their folds are shuffled differently. A CV score carries some luck: rerun either one with other seeds and its score moves between about 93% and 95%.
+
+```{python}
+#| include: false
+toy_folds = stratified_folds(np.repeat([0, 1, 2], [7, 5, 3]), 4, np.random.default_rng(0))
+assert sorted(np.concatenate(toy_folds).tolist()) == list(range(15))      # a partition
+assert max(map(len, toy_folds)) - min(map(len, toy_folds)) <= 1
+assert len(ours) == 10 and np.isclose(abs(ours.mean() - theirs.mean()), 2 / 150)
+for s in range(6):                         # "between about 93% and 95%" across seeds
+    for scores_s in (kfold_accuracy(make_tree, X, y, k=10, seed=s),
+                     cross_val_score(make_tree(), X, y, cv=StratifiedKFold(10, shuffle=True, random_state=s))):
+        assert 0.93 <= scores_s.mean() <= 0.955
+```
+
+### From scratch: the .632 and .632+ bootstrap
+
+Next, the three bootstrap estimates of @sec-model-evaluation-bootstrap in one function:
+
+```{python}
+#| label: model-evaluation-632-scratch
+def bootstrap_632(make_model, X, y, b=200, seed=0):
+    """Out-of-bag, .632 and .632+ bootstrap estimates of accuracy."""
+    rng = np.random.default_rng(seed)
+    n = len(y)
+    # Resubstitution: train on all the data, score on the same data
+    pred = make_model().fit(X, y).predict(X)
+    acc_resub = np.mean(pred == y)
+    # No-information accuracy: predictions paired with random labels
+    classes = np.unique(y)
+    acc_none = sum(np.mean(y == c) * np.mean(pred == c)
+                   for c in classes)
+
+    oob_scores = []
+    for _ in range(b):
+        # n draws with replacement; the examples never drawn are OOB
+        boot = rng.integers(0, n, size=n)
+        oob = np.setdiff1d(np.arange(n), boot)
+        model = make_model().fit(X[boot], y[boot])
+        oob_scores.append(np.mean(model.predict(X[oob]) == y[oob]))
+    acc_oob = np.mean(oob_scores)
+    acc_632 = 0.632 * acc_oob + 0.368 * acc_resub
+
+    # .632+: treat worse-than-guessing as guessing, then get R and w
+    capped = max(acc_oob, acc_none)
+    if acc_resub > capped:
+        R = (acc_resub - capped) / (acc_resub - acc_none)
+    else:
+        R = 0.0                          # no sign of overfitting
+    w = 0.632 / (1 - 0.368 * R)
+    acc_632_plus = w * capped + (1 - w) * acc_resub
+    return acc_oob, acc_632, acc_632_plus
+```
+
+We'll try it on two cases: a deep tree on iris, and the guessing 1-nearest-neighbor classifier from @sec-model-evaluation-bootstrap, on 200 examples whose labels are pure noise:
+
+```{python}
+#| label: model-evaluation-632-run
+def make_deep_tree():
+    """A fresh decision tree with no depth limit."""
+    return DecisionTreeClassifier(random_state=0)
+
+def make_1nn():
+    """A fresh 1-nearest-neighbor classifier."""
+    return KNeighborsClassifier(n_neighbors=1)
+
+# Random features and random labels: no model can beat 50%
+rng = np.random.default_rng(1)
+X_rand = rng.normal(size=(200, 5))
+y_rand = rng.permutation(np.repeat([0, 1], 100))
+
+cases = {"deep tree, iris": (make_deep_tree, X, y),
+         "1-NN, random labels": (make_1nn, X_rand, y_rand)}
+for name, (make, X_case, y_case) in cases.items():
+    oob, acc_632, acc_632_plus = bootstrap_632(make, X_case, y_case)
+    print(f"{name:20s} out-of-bag {oob:.3f}   .632 {acc_632:.3f}"
+          f"   .632+ {acc_632_plus:.3f}")
+```
+
+For the tree, all three estimates fall within two points of each other, because there's little overfitting to correct. For the guessing classifier, the .632 estimate claims 69% accuracy. The .632+ estimate pulls it back to 51%, right next to the out-of-bag score and the true 50%.
+
+```{python}
+#| include: false
+tree_632 = bootstrap_632(make_deep_tree, X, y)
+rand_632 = bootstrap_632(make_1nn, X_rand, y_rand)
+np.testing.assert_allclose(tree_632, [0.947, 0.967, 0.966], atol=5e-4)
+assert max(tree_632) - min(tree_632) < 0.02
+np.testing.assert_allclose(rand_632, [0.508, 0.689, 0.513], atol=5e-4)
+assert round(rand_632[1], 2) == 0.69 and round(rand_632[2], 2) == 0.51
+```
+
+### From scratch: McNemar's test
+
+McNemar's test needs only the two discordant counts:
+
+```{python}
+#| label: model-evaluation-mcnemar-scratch
+from scipy import stats
+
+def mcnemar_test(y, pred_1, pred_2):
+    """McNemar's test for two models scored on the same examples."""
+    right_1, right_2 = pred_1 == y, pred_2 == y
+    b = np.sum(right_1 & ~right_2)       # only model 1 is right
+    c = np.sum(~right_1 & right_2)       # only model 2 is right
+    if b + c < 25:
+        # Few disagreements: exact two-sided binomial test
+        p = min(1.0, 2 * stats.binom.cdf(min(b, c), b + c, 0.5))
+    else:
+        # Many: chi-square with the continuity correction
+        chi2 = (abs(b - c) - 1) ** 2 / (b + c)
+        p = stats.chi2.sf(chi2, df=1)
+    return b, c, p
+
+# Rebuild the spam example. Every true label is 0, so a prediction of
+# 0 is right; the four groups are the four cells of the table.
+y_mail = np.zeros(400, dtype=int)
+counts = [338, 30, 12, 20]
+pred_1 = np.repeat([0, 0, 1, 1], counts)  # right, right, wrong, wrong
+pred_2 = np.repeat([0, 1, 0, 1], counts)  # right, wrong, right, wrong
+b, c, p = mcnemar_test(y_mail, pred_1, pred_2)
+print(f"B = {b}, C = {c}, p = {p:.4f}")
+```
+
+```{python}
+#| include: false
+assert (b, c) == (30, 12) and np.isclose(p, result.pvalue)
+pred_c = np.repeat([0, 1, 0, 1], [9959, 11, 1, 29])     # table 1: exact test
+pred_d = np.repeat([0, 0, 1, 1], [9959, 11, 1, 29])
+np.testing.assert_allclose(mcnemar_test(np.zeros(10_000, int), pred_d, pred_c)[2],
+                           mcnemar([[9959, 11], [1, 29]], exact=True).pvalue)
+```
+
+### From scratch: the 5x2cv tests
+
+The 5x2cv tests reuse `stratified_folds` to make each 50/50 split:
+
+```{python}
+#| label: model-evaluation-5x2-scratch
+def five_by_two_cv(make_a, make_b, X, y, seed=0):
+    """Dietterich's 5x2cv t-test and Alpaydin's combined F test."""
+    rng = np.random.default_rng(seed)
+    d = np.zeros((5, 2))       # differences in error rate, A minus B
+    for i in range(5):
+        # A fresh stratified 50/50 split for every repetition
+        half_1, half_2 = stratified_folds(y, 2, rng)
+        for j, (train, test) in enumerate([(half_1, half_2),
+                                           (half_2, half_1)]):
+            errors = []
+            for make in (make_a, make_b):
+                model = make().fit(X[train], y[train])
+                errors.append(1 - model.score(X[test], y[test]))
+            d[i, j] = errors[0] - errors[1]
+    # One mean and one variance estimate per repetition (row);
+    # d_bar[:, None] turns the means into a column, so that each
+    # row subtracts its own mean
+    d_bar = d.mean(axis=1)
+    s2 = ((d - d_bar[:, None]) ** 2).sum(axis=1)
+    t = d[0, 0] / np.sqrt(s2.mean())      # uses the first difference
+    f = (d ** 2).sum() / (2 * s2.sum())   # uses all ten
+    return (t, 2 * stats.t.sf(abs(t), df=5),
+            f, stats.f.sf(f, 10, 5))
+```
+
+Let's compare logistic regression with a deep tree on the breast-cancer dataset that ships with scikit-learn: 569 tumors, 30 features each, labeled benign or malignant. We'll run both tests under three different shuffles:
+
+```{python}
+#| label: model-evaluation-5x2-run
+from sklearn.datasets import load_breast_cancer
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
+
+X_bc, y_bc = load_breast_cancer(return_X_y=True)
+
+def make_logreg():
+    """A fresh pipeline: standardize, then logistic regression."""
+    return make_pipeline(StandardScaler(),
+                         LogisticRegression(max_iter=1000))
+
+for seed in range(3):
+    t, p_t, f, p_f = five_by_two_cv(make_logreg, make_deep_tree,
+                                    X_bc, y_bc, seed)
+    print(f"shuffle {seed}:  t = {t:5.2f} (p = {p_t:.3f})   "
+          f"F = {f:4.1f} (p = {p_f:.3f})")
+```
+
+The $t$ statistics are negative because each difference is logistic regression's error minus the tree's: logistic regression makes fewer mistakes, lower in every one of the 30 splits and by about 5 points on average. The combined F test says the gap is real under all three shuffles. The $t$-test agrees under one shuffle and not under the other two, because its numerator rests on a single difference. That's why the F test is preferable to it.
+
+```{python}
+#| include: false
+runs = [five_by_two_cv(make_logreg, make_deep_tree, X_bc, y_bc, s) for s in range(3)]
+p_t_all, p_f_all = [r[1] for r in runs], [r[3] for r in runs]
+assert all(pf < 0.05 for pf in p_f_all)
+assert sum(pt < 0.05 for pt in p_t_all) == 1
+assert X_bc.shape == (569, 30)
+# "lower in every one of the 30 splits, by about 5 points on average"
+gaps = []                                     # tree error minus logistic-regression error
+for s in range(3):
+    rng_chk = np.random.default_rng(s)        # the same splits as five_by_two_cv(..., seed=s)
+    for _ in range(5):
+        h1, h2 = stratified_folds(y_bc, 2, rng_chk)
+        for tr, te in [(h1, h2), (h2, h1)]:
+            gaps.append(make_logreg().fit(X_bc[tr], y_bc[tr]).score(X_bc[te], y_bc[te])
+                        - make_deep_tree().fit(X_bc[tr], y_bc[tr]).score(X_bc[te], y_bc[te]))
+assert len(gaps) == 30 and min(gaps) > 0 and 0.04 < np.mean(gaps) < 0.06
+```
+
+### With scikit-learn
+
+In practice you'd use scikit-learn's tools. Let's start with the iris tree from @sec-model-evaluation-bias: 15% of the flowers held out for testing, stratified, and a depth-3 tree scored by 10-fold CV.
+
+```{python}
+#| label: model-evaluation-sklearn-cv
+from sklearn.model_selection import train_test_split
+
+# Hold out 15% of iris (23 flowers) for testing, stratified
+X_tr, X_te, y_tr, y_te = train_test_split(
+    X, y, test_size=0.15, random_state=123, stratify=y)
+tree = DecisionTreeClassifier(max_depth=3, random_state=123)
+
+shuffled = StratifiedKFold(n_splits=10, shuffle=True, random_state=123)
+cv_shuffled = cross_val_score(tree, X_tr, y_tr, cv=shuffled)
+cv_default = cross_val_score(tree, X_tr, y_tr, cv=10)  # no shuffling
+test_acc = tree.fit(X_tr, y_tr).score(X_te, y_te)
+
+print(f"10-fold CV, shuffled folds: {cv_shuffled.mean():.2%}")
+print(f"10-fold CV, cv=10:          {cv_default.mean():.2%}")
+print(f"test set (23 flowers):      {test_acc:.2%}")
+```
+
+The two CV runs differ by almost a point only because their folds differ: `cv=10` gives an unshuffled `StratifiedKFold`. The test score lands close to the CV estimate, but don't read much into that. With 23 test flowers, its standard error is about 4 points (@sec-model-evaluation-ci).
+
+```{python}
+#| include: false
+np.testing.assert_allclose([cv_shuffled.mean(), cv_default.mean(), test_acc], [0.9526, 0.9609, 0.9565], atol=5e-5)
+np.testing.assert_allclose(np.sqrt(test_acc * (1 - test_acc) / 23), 0.04, atol=0.003)
+assert 0.005 < cv_default.mean() - cv_shuffled.mean() < 0.01
+```
+
+`GridSearchCV` runs the whole CV-based selection recipe of @sec-model-evaluation-selection. Here it tunes a pipeline, so the scaler is refit inside every split:
+
+```{python}
+#| label: model-evaluation-sklearn-grid
+from sklearn.model_selection import GridSearchCV
+
+pipe = make_pipeline(StandardScaler(), KNeighborsClassifier())
+grid = {"kneighborsclassifier__n_neighbors": list(range(1, 16)),
+        "kneighborsclassifier__p": [1, 2]}  # Manhattan, Euclidean
+# refit=True (the default) retrains the best setting on all of X_tr
+search = GridSearchCV(pipe, grid, cv=shuffled).fit(X_tr, y_tr)
+
+print("best setting:", search.best_params_)
+print(f"best CV accuracy: {search.best_score_:.2%}")
+print(f"test accuracy:    {search.score(X_te, y_te):.2%}")
+```
+
+The best CV accuracy is the maximum over 30 candidates, so the winner's curse makes it optimistic. The test accuracy is the honest number, though with 23 flowers it's noisy too. To see every candidate, look at `search.cv_results_`: `mean_test_score`, `std_test_score` and `rank_test_score` hold one entry per setting, in the order of `params`. A `param_grid` can also be a list of grids: for a tree, one grid of depths with Gini impurity and another with entropy.
+
+```{python}
+#| include: false
+assert search.best_params_ == {"kneighborsclassifier__n_neighbors": 8, "kneighborsclassifier__p": 2}
+np.testing.assert_allclose([search.best_score_, search.score(X_te, y_te)], [0.9609, 21 / 23], atol=5e-5)
+assert len(search.cv_results_["params"]) == 30
+# A list of grids for a tree: best 96.09% with Gini impurity and depth 3
+tree_grids = [{"criterion": ["gini"], "max_depth": [1, 2, 3, None]},
+              {"criterion": ["entropy"], "max_depth": [1, 2, 3, 4, 5, 6, None]}]
+tree_search = GridSearchCV(DecisionTreeClassifier(random_state=123), tree_grids, cv=10).fit(X_tr, y_tr)
+assert tree_search.best_params_ == {"criterion": "gini", "max_depth": 3}
+np.testing.assert_allclose(tree_search.best_score_, 0.9609, atol=5e-5)
+assert len(tree_search.cv_results_["params"]) == 11
+```
+
+`RandomizedSearchCV` has the same interface, with distributions instead of lists. Here it tunes an RBF-kernel SVM on the breast-cancer data, sampling both scale-type hyperparameters on a log scale:
+
+```{python}
+#| label: model-evaluation-sklearn-random
+from sklearn.model_selection import RandomizedSearchCV
+from sklearn.svm import SVC
+
+X_bc_tr, X_bc_te, y_bc_tr, y_bc_te = train_test_split(
+    X_bc, y_bc, test_size=0.25, random_state=0, stratify=y_bc)
+pipe = make_pipeline(StandardScaler(), SVC())
+distributions = {"svc__C": stats.loguniform(1e-2, 1e3),
+                 "svc__gamma": stats.loguniform(1e-4, 1e1)}
+cv5 = StratifiedKFold(n_splits=5, shuffle=True, random_state=0)
+# 40 random settings, each scored by 5-fold CV
+search = RandomizedSearchCV(pipe, distributions, n_iter=40, cv=cv5,
+                            random_state=0).fit(X_bc_tr, y_bc_tr)
+
+best = search.best_params_
+print(f"best setting: C = {best['svc__C']:.3g}, "
+      f"gamma = {best['svc__gamma']:.2g}")
+print(f"best CV accuracy: {search.best_score_:.2%}")
+print(f"test accuracy:    {search.score(X_bc_te, y_bc_te):.2%}")
+```
+
+Once again the best CV score, the maximum over 40 candidates, is higher than the test score, as the winner's curse leads you to expect, though with one test set of 143 tumors the size of that gap is itself noisy. Look, too, at the best `C`: it sits near the top of its range, 1,000. When the winner lands at the edge of a range, widen the range and search again, because the best value may lie beyond it. (Older tutorials that tune `HistGradientBoostingClassifier` this way first import `sklearn.experimental.enable_hist_gradient_boosting`. Since scikit-learn 1.0, that import does nothing but print a warning.)
+
+```{python}
+#| include: false
+assert len(search.cv_results_["params"]) == 40
+assert search.best_score_ > search.score(X_bc_te, y_bc_te) > 0.93     # "higher than the test score"
+assert 500 < search.best_params_["svc__C"] < 1000                      # "near the top of its range"
+import importlib
+import warnings
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    import sklearn.experimental.enable_hist_gradient_boosting as ehgb
+    importlib.reload(ehgb)
+assert any("not needed" in str(w.message) for w in caught)
+# Successive halving is still experimental: it can't be imported until it's enabled
+try:
+    from sklearn.model_selection import HalvingGridSearchCV  # noqa: F401
+    halving_is_experimental = False
+except ImportError:
+    halving_is_experimental = True
+assert halving_is_experimental
+from sklearn.experimental import enable_halving_search_cv  # noqa: F401
+from sklearn.model_selection import HalvingGridSearchCV, HalvingRandomSearchCV  # noqa: F401
+```
+
+To apply the one-standard-error rule, give `GridSearchCV` a function as `refit`. It receives the CV results and returns the index of the candidate to refit. This one reproduces the choice in @fig-model-evaluation-one-se:
+
+```{python}
+#| label: model-evaluation-sklearn-one-se
+from sklearn.datasets import make_circles
+
+def one_standard_error(cv_results):
+    """Index of the smallest gamma within one SE of the best score."""
+    mean = cv_results["mean_test_score"]
+    # One row of fold scores per candidate setting
+    folds = np.array([cv_results[key] for key in cv_results
+                      if key.startswith("split")
+                      and key.endswith("_test_score")]).T
+    se = folds.std(axis=1, ddof=1) / np.sqrt(folds.shape[1])
+    best = np.argmax(mean)
+    within = np.flatnonzero(mean >= mean[best] - se[best])
+    gamma = np.asarray(cv_results["param_gamma"], dtype=float)
+    return within[np.argmin(gamma[within])]   # the simplest one
+
+X_circ, y_circ = make_circles(n_samples=300, noise=0.15, factor=0.5,
+                              random_state=0)
+cv10 = StratifiedKFold(n_splits=10, shuffle=True, random_state=0)
+search = GridSearchCV(SVC(), {"gamma": np.logspace(-2, 3, 21)},
+                      cv=cv10, refit=one_standard_error)
+search.fit(X_circ, y_circ)
+print(f"chosen gamma: {search.best_params_['gamma']:.3f}")
+```
+
+We compute the standard error from the fold scores ourselves because `std_test_score` divides by $k$ rather than $k - 1$.
+
+```{python}
+#| include: false
+assert np.isclose(search.best_params_["gamma"], gammas[i_chosen])
+fold_rows = np.array([search.cv_results_[f"split{i}_test_score"] for i in range(10)]).T
+np.testing.assert_allclose(search.cv_results_["std_test_score"], fold_rows.std(axis=1, ddof=0))
+```
+
+Finally, nested cross-validation. Pass a `GridSearchCV` to `cross_val_score`, and the search becomes the inner loop. Here are three algorithms with their own grids, compared on the breast-cancer data with 5 outer and 2 inner folds, as in @fig-model-evaluation-nested:
+
+```{python}
+#| label: model-evaluation-sklearn-nested
+candidates = {
+    "logistic regression": (make_logreg(),
+        {"logisticregression__C": [0.01, 0.1, 1, 10, 100]}),
+    "k-nearest neighbors": (
+        make_pipeline(StandardScaler(), KNeighborsClassifier()),
+        {"kneighborsclassifier__n_neighbors": [1, 3, 5, 9, 15]}),
+    "decision tree": (DecisionTreeClassifier(random_state=0),
+        {"max_depth": [1, 2, 3, 5, None]}),
+}
+inner = StratifiedKFold(n_splits=2, shuffle=True, random_state=1)
+outer = StratifiedKFold(n_splits=5, shuffle=True, random_state=1)
+for name, (model, grid) in candidates.items():
+    # The inner loop tunes; the outer loop scores the tuned model
+    tuned = GridSearchCV(model, grid, cv=inner)
+    scores = cross_val_score(tuned, X_bc, y_bc, cv=outer)
+    print(f"{name:20s} mean {scores.mean():.3f}, "
+          f"SD of the 5 outer scores {scores.std(ddof=1):.3f}")
+
+# To ship: rerun the winner's tuning on all the data
+model, grid = candidates["logistic regression"]
+final = GridSearchCV(model, grid, cv=inner).fit(X_bc, y_bc)
+print("final setting:", final.best_params_)
+```
+
+Logistic regression has the best nested score, 97.7%, against 96.7% for $k$-nearest neighbors. That number estimates how well "logistic regression, with `C` tuned over these five values by 2-fold CV" does on new data. It isn't the accuracy of any particular model. Is it really better than $k$-nearest neighbors? Not necessarily. With five outer folds whose scores spread by more than a point, a one-point gap is within the noise, and you'd need a test from @sec-model-evaluation-algorithms to settle it. Both beat the decision tree by a much wider margin. Between two algorithms that score about the same, the simpler and cheaper one is a reasonable pick, here logistic regression. The last two lines build the model you'd ship: `final.best_estimator_`, tuned and refit on all the data.
+
+(Older code passes `multi_class="multinomial"` to `LogisticRegression`. That argument was deprecated in scikit-learn 1.5 and has since been removed; the multinomial loss is already the default when there are more than two classes.)
+
+```{python}
+#| include: false
+nested_scores, nested_sd = {}, {}
+for name_n, (model_n, grid_n) in candidates.items():
+    s_n = cross_val_score(GridSearchCV(model_n, grid_n, cv=inner), X_bc, y_bc, cv=outer)
+    nested_scores[name_n], nested_sd[name_n] = s_n.mean(), s_n.std(ddof=1)
+np.testing.assert_allclose(list(nested_scores.values()), [0.977, 0.967, 0.921], atol=5e-4)
+assert max(nested_scores, key=nested_scores.get) == "logistic regression"
+# "spread by more than a point", "a one-point gap", "a much wider margin" over the tree
+assert nested_sd["logistic regression"] > 0.01 and nested_sd["k-nearest neighbors"] > 0.01
+np.testing.assert_allclose(nested_scores["logistic regression"] - nested_scores["k-nearest neighbors"], 0.01, atol=0.002)
+assert nested_scores["k-nearest neighbors"] - nested_scores["decision tree"] > 0.04
+assert "logisticregression__C" in final.best_params_
+import inspect
+assert "multi_class" not in inspect.signature(LogisticRegression).parameters
+```
+
+## Practical notes {#sec-model-evaluation-practical}
+
+### Which method when
+
+The right method depends on what you want to know and how much data you have. This table summarizes the chapter (after @raschka2018model):
+
+| Goal | Plenty of data | Little data |
+|---|---|---|
+| Estimate one model's performance | two-way holdout, plus a confidence interval | repeated $k$-fold CV, LOOCV, or the .632+ bootstrap |
+| Tune hyperparameters, then estimate | three-way holdout | $k$-fold CV on the training set, plus a test set |
+| Choose between algorithms | a three-way holdout per algorithm, or several disjoint training sets with one test set | nested CV |
+| Compare two trained models | McNemar's test on the test set (with more models: Cochran's Q, then corrected pairwise tests) | the same |
+| Compare two learning algorithms | several disjoint training sets, each scored on the same test set | combined 5x2cv F test, or a corrected resampled $t$-test |
+
+Why are the simple methods enough when data is plentiful? Three reasons. The learning curve has flattened, so holding out 20% or 30% barely hurts. The test set is big enough to give a precise estimate. And the $k$ fits of $k$-fold CV stop paying for themselves. With little data, none of that holds, and resampling earns its cost.
+
+Plenty of data also makes algorithm comparison easy. Set aside a large test set, cut the rest into several training sets that don't overlap, and train both algorithms on each one. Because no two training sets share examples, the spread of the differences across them honestly reflects how much the result depends on the training data, and an ordinary paired $t$-test on those differences is reasonable.
+
+### When examples aren't independent: groups and time
+
+Every method in this chapter assumes your examples are independent draws from the population. Real data often isn't, and two cases come up constantly.
+
+**Groups.** Several examples may come from the same patient, user, document or device. If some of a patient's scans land in training and others in validation, the model can learn to recognize the patient instead of the disease, and the score is optimistic. Split by *group*, so that all of a group's examples land on the same side: `GroupKFold`, or `StratifiedGroupKFold` to keep the class mix as well. Random CV on dependent data gives optimistic scores, and splitting by block is the standard fix [@roberts2017cross]. Near-duplicates, such as the same photo at two sizes or the same text with different whitespace, behave like a group too, so remove or group them before you split.
+
+**Time.** If you'll use the model on the future, validate it on the future. Shuffled CV lets the model train on next month to predict last month, which leaks information about trends and seasons. Use a forward-chaining split instead: train on the past, validate on the period right after it, then extend the training window and repeat. scikit-learn's `TimeSeriesSplit` does this, and its `gap` argument leaves a buffer between training and validation, which you need when features summarize recent history. Keep the final test set as the most recent period.
+
+### A leakage checklist
+
+Most evaluation bugs are leaks: information from the validation or test data reaching the model. Before you trust a score, check that:
+
+- every data-dependent step, such as scaling, imputation, feature selection or target encoding, is fit inside the CV loop, in a pipeline (@sec-model-evaluation-pipelines);
+- resampling for class imbalance, such as oversampling the rare class, happens on the training folds only (@sec-metrics-imbalance);
+- no hyperparameter, threshold or feature was chosen by looking at the test set;
+- the split respects groups and time where the data has them;
+- the test set is what you think it is: the right split, the right size, and no overlap with the training data.
+
+And look at the test set once. If you look, change something and look again, it has quietly become a validation set. @sec-features covers leakage through the features themselves.
+
+### Will more data help? Reading a learning curve
+
+Learning curves answer a practical question: is it worth paying for more labels? Plot the training score and the validation score against the size of the training set, as in @fig-model-evaluation-learning-curve. Keep the validation data fixed as the training set grows, and use a validation set or cross-validation, never the test set. In scikit-learn, `learning_curve` computes the scores and `LearningCurveDisplay.from_estimator` plots them. Then read the curves like this:
+
+- **The validation score is still rising, with a gap to the training score.** More data will probably help: the model is limited by variance.
+- **Both curves are flat and close together, at a level you're not happy with.** More data won't help much: the model is limited by bias. Give it more capacity or better features (@sec-generalization).
+- **The training score falls as the data grows.** That's expected, not a problem. A model of fixed capacity can't memorize a bigger dataset, so its training score comes down to meet the validation score. On average this happens for most models, and most visibly for flexible ones.
+
+A rising validation curve is a hint, not a promise. Curves flatten, and extrapolating one assumes it keeps its shape. Also check what's on the vertical axis: some tools plot error rather than accuracy, and then a falling validation curve is good news. Finally, a learning curve tells you about data, not about tuning. Whether different hyperparameters would help is a separate question for model selection.
+
+### Reporting results
+
+A score without its context is hard to trust. When you report one:
+
+- **Say what you did:** the split sizes, $k$, whether the splits were stratified or grouped, and the random seeds.
+- **Give a spread with every score:** a confidence interval for a test score, or the standard deviation across folds or bootstrap rounds, labeled as such.
+- **Use the Wilson interval for small or near-perfect test sets.**
+- **Repeat with several seeds when training itself is random,** as it is for neural networks. The variation from seed to seed can be larger than the gap you're trying to measure.
+
+::: {.callout-important title="In production"}
+Offline evaluation is a filter, not a verdict. A better offline score is a good reason to run an online experiment (@sec-ab-testing), not a substitute for one: offline metrics only approximate what users do, and the data starts drifting the day you launch. Keep scoring the model after launch, on fresh labeled data where you can get it (@sec-monitoring-mlops).
+:::
+
+## How it compares {#sec-model-evaluation-compare}
+
+Interviewers often ask you to compare the estimation methods. Here they are side by side, with $r$ repetitions, $b$ bootstrap rounds and $g$ candidate settings:
+
+| Method | Bias of the estimate | Variance | Model fits | Prefer when |
+|---|---|---|---|---|
+| Holdout | pessimistic: trains on less data | high with a small test set | 1 | data is plentiful |
+| Repeated holdout | pessimistic | lower: averaged over splits | $r$ | you want a quick stability check |
+| $k$-fold CV | slightly pessimistic, less so as $k$ grows | moderate | $k$ | the default for small and medium data |
+| LOOCV | nearly unbiased | can be high | $n$ | data is tiny, or a shortcut makes it cheap |
+| .632+ bootstrap | small: corrected in both directions | low | $b + 1$ | data is small |
+| Nested CV | nearly unbiased, for the whole tune-then-train procedure | moderate | $k_{\text{out}}(k_{\text{in}} g + 1)$ | choosing an algorithm and estimating it honestly |
+
+And here are the tests for comparing models and algorithms:
+
+| Test | Compares | Training-set variation? | Cost | Notes |
+|---|---|---|---|---|
+| McNemar | two trained models on one test set | no | one fit per model | low type I error |
+| Cochran's Q | three or more trained models on one test set | no | one fit per model | an omnibus test; follow with corrected McNemar tests |
+| 10-fold CV paired $t$-test | two algorithms | partly | 10 fits per algorithm | somewhat elevated type I error |
+| 5x2cv paired $t$-test | two algorithms | yes | 10 fits per algorithm | low type I error; depends on the first split |
+| Combined 5x2cv F test | two algorithms | yes | 10 fits per algorithm | uses all ten differences; preferable to the 5x2cv $t$-test |
+| Corrected resampled $t$-test | two algorithms | yes, approximately | $J$ fits per algorithm | raises the variance factor from $1/J$ to $1/J + n_{\text{test}}/n_{\text{train}}$ |
+
+## Interview questions {#sec-model-evaluation-questions}
+
+::: {.callout-tip title="Q1 (easy). Why can't you evaluate a model on its training data, and why is even a test score slightly pessimistic?" collapse="true"}
+**Answer.** The model was fit to its training data, noise included, so its training score is optimistically biased. A flexible model, such as a deep tree or a 1-nearest-neighbor classifier, can score 100% on its training data however well or badly it generalizes. A test set that played no part in building the model gives an unbiased estimate for the model you tested. But you usually retrain on all the data before shipping, and the shipped model has seen more data, so the test score is slightly pessimistic for it. How much depends on whether the learning curve is still rising at your data size.
+
+**Likely follow-up.** *When does that pessimism matter?* When data is small and the learning curve is steep, say a 30% holdout from 500 examples. It also matters when you compare models with different learning curves, because the bias can change their order. With millions of examples and a 1% test set, it's negligible.
+
+**Red flag.** "Training accuracy is fine, as long as you regularize."
+:::
+
+::: {.callout-tip title="Q2 (easy). What are the training, validation and test sets for? Should you retrain at the end?" collapse="true"}
+**Answer.** The training set fits the model's parameters. The validation set chooses between hyperparameters or models, by comparing their scores. The test set gives one final, unbiased estimate for the chosen model, and nothing about the model may be chosen by looking at it; once it influences a choice, it has become a validation set. After testing, it's normal to retrain the chosen configuration on all the data for the model you ship, and the test score is then a slightly pessimistic estimate for it. With little data, replace the validation set by $k$-fold cross-validation on the training set.
+
+**Likely follow-up.** *Why not report the best model's validation score?* Because of the winner's curse. The best of many noisy scores is biased upward. If you try 20 settings that are all 80% accurate, with 200 validation examples, the best one looks about 85% accurate when their scores are independent, and still inflated when they're correlated, as they usually are.
+:::
+
+::: {.callout-tip title="Q3 (easy). Explain k-fold cross-validation. How do you choose k?" collapse="true"}
+**Answer.** Split the data into $k$ folds. Train on $k - 1$ of them, score on the one left out, rotate until every fold has been held out once, and average the $k$ scores. Every example is validated exactly once, by a model that didn't see it. The estimate is slightly pessimistic, because each model trains on $(k - 1)/k$ of the data, so a larger $k$ reduces that bias but costs more fits. Five or ten folds are standard, and Kohavi found stratified 10-fold CV a good choice for model selection. For classification I'd stratify, for time series I'd use forward-chaining splits instead, and after CV I'd retrain on all the data.
+
+**Likely follow-up.** *What about leave-one-out CV?* That's $k = n$. It's usually nearly unbiased, but it costs $n$ fits, and because its $n$ models are almost identical, the estimate can vary a lot from one dataset to the next for unstable learners such as deep trees. It's worth it for tiny datasets, or when a closed-form shortcut exists, as for least squares and ridge regression.
+:::
+
+::: {.callout-tip title="Q4 (easy). Your classifier gets 920 of 1,000 test examples right. What's a 95% confidence interval for its accuracy?" collapse="true"}
+**Answer.** Accuracy is a proportion, so $\hat p = 0.92$ and its standard error is $\sqrt{0.92 \times 0.08 / 1000} = 0.0086$. The 95% interval is $0.92 \pm 1.96 \times 0.0086 = 0.92 \pm 0.017$, about 90.3% to 93.7%. The normal approximation is fine here, because both $n\hat p = 920$ and $n(1 - \hat p) = 80$ are large. The interval only covers the randomness of the test sample. A model trained on a different sample would have a different true accuracy.
+
+**Likely follow-up.** *What if the model had got 22 of 23 right?* Then the normal-approximation interval runs from 87.3% to 104.0%, above 100%. I'd use the Wilson interval, 79.0% to 99.2%, or the Clopper–Pearson interval, and I'd say that 23 test examples can't pin the accuracy down.
+:::
+
+::: {.callout-tip title="Q5 (medium). Why stratify your splits, and when isn't stratification enough?" collapse="true"}
+**Answer.** A random split can distort the class proportions, especially with small data or rare classes, and stratifying keeps the class mix the same in every split: `stratify=y`, or `StratifiedKFold`. But stratification still assumes the examples are independent. If several examples come from the same patient or user, I'd split by group, with `GroupKFold` or `StratifiedGroupKFold`. Otherwise the model can recognize the patient instead of the disease. For data that changes over time, I'd validate on the future with `TimeSeriesSplit`, leaving a gap when features summarize recent history. And I'd remove or group near-duplicates before splitting.
+
+**Likely follow-up.** *A recommendation model looks great offline but disappoints in an A/B test. What would you check in the evaluation?* Whether a random split leaked future information that a time-based split would have blocked, whether the same users appear in training and test, and whether the offline metric actually tracks the online goal (@sec-ab-testing).
+:::
+
+::: {.callout-tip title="Q6 (medium). Grid search or random search?" collapse="true"}
+**Answer.** Usually random search, once there are more than two or three hyperparameters. A grid's cost multiplies, $v^m$ settings times $k$ folds, and it tests only a few distinct values of each hyperparameter. If only one or two hyperparameters matter much, most of the grid is wasted. Random search tries a new value of every hyperparameter in every trial, so with the same budget it explores the important ones much more finely [@bergstra2012random]. I'd sample scale-type hyperparameters, such as learning rates and regularization strengths, from a log-uniform distribution. A grid is still fine for one or two discrete hyperparameters, or for a final fine sweep around a good region.
+
+**Likely follow-up.** *How many random trials do you need?* With 59 trials, there's a 95% chance that at least one lands in the best 5% of the search space, whatever its dimension. Beyond that, successive halving, Hyperband or Bayesian optimization spend the budget more cleverly.
+:::
+
+::: {.callout-tip title="Q7 (medium). You standardize the features, select the 100 most predictive ones, and then run 5-fold CV. What's wrong?" collapse="true"}
+**Answer.** Both steps used the whole dataset, including every validation fold, so information leaked into training, and the CV score is optimistic. For feature selection, the leak can be dramatic. On pure noise, with 50 examples and 5,000 features, selecting features on all the data and then cross-validating gives 100% accuracy, while selecting inside each split gives about the 50% you'd expect. The fix is to put every data-dependent step inside the loop, with a pipeline, so each split fits the scaler and the selector on its own training folds. The same goes for imputation, target encoding and oversampling.
+
+**Likely follow-up.** *Is leaking the scaler's statistics really a problem?* Usually a small one, because means and standard deviations barely change from fold to fold. But it's the same mistake in principle, and a pipeline makes it free to avoid.
+
+**Red flag.** "Feature selection is preprocessing, so it happens before evaluation."
+:::
+
+::: {.callout-tip title="Q8 (medium). What is the one-standard-error rule, and why use it?" collapse="true"}
+**Answer.** Among all the models whose CV score is within one standard error of the best score, choose the simplest. The standard error is the standard deviation of the $k$ fold scores divided by $\sqrt{k}$. The rule accepts that CV scores are noisy: models within one standard error of the best can't be told apart, and the simplest of them is likely to generalize at least as well, and it's cheaper and easier to explain. You need to know which way "simpler" points: a smaller $\gamma$ for an RBF SVM, more neighbors for $k$-nearest neighbors, a shallower tree, a stronger penalty. It goes back to CART, where it chooses how far to prune a tree [@breiman1984cart].
+
+**Likely follow-up.** *Why not just pick the best score?* Because the best score is the maximum of noisy estimates, so it tends to favor a model that got lucky, which is often a slightly more complex one than you need.
+:::
+
+::: {.callout-tip title="Q9 (medium). Model 1 scores 91.2% and model 2 scores 90.5% on the same 2,000 test examples. Is model 1 better?" collapse="true"}
+**Answer.** The accuracies alone can't tell me. Because both models were scored on the same examples, I'd use McNemar's test on the discordant counts: $B$, the examples only model 1 gets right, and $C$, the ones only model 2 gets right. A gap of 0.7 points on 2,000 examples means $B - C = 14$, so the corrected statistic is $(14 - 1)^2/(B + C) = 13^2/(B + C)$. If the models disagree on 26 examples, 20 against 6, that's $169/26 = 6.5$, above the 3.84 cutoff, with $p = 0.011$, so the gap is real. If they disagree on 66 examples, 40 against 26, it's $169/66 = 2.56$ with $p = 0.11$, and it isn't. Either way, the test is about these two trained models, not the algorithms behind them.
+
+**Likely follow-up.** *What if each model was scored on a different test set?* Then there's no pairing, and you're left with a two-proportion or $\chi^2$ test. That's valid only if both test sets come from the same population, and it's far less sensitive. I'd rather score both models on a shared test set.
+
+**Red flag.** "Their confidence intervals overlap, so there's no difference."
+:::
+
+::: {.callout-tip title="Q10 (medium). What is the .632 bootstrap, and why 0.632?" collapse="true"}
+**Answer.** You fit models on bootstrap samples and score each one on its out-of-bag examples. That out-of-bag accuracy is pessimistic, because each model sees only about 63.2% of the distinct examples, while the resubstitution accuracy is optimistic. The .632 estimator blends them: $0.632 \times$ out-of-bag $+ \; 0.368 \times$ resubstitution. The number comes from the chance that an example appears in a bootstrap sample, $1 - (1 - 1/n)^n$, which tends to $1 - 1/e \approx 0.632$. The blend fails for models that memorize: for a 1-nearest-neighbor classifier on random labels it gives about 68% instead of 50%. The .632+ estimator fixes that by shifting the weight toward the out-of-bag score when the relative overfitting rate is high.
+
+**Likely follow-up.** *What is that relative overfitting rate?* $R = (\mathrm{ACC}_{\text{resub}} - \mathrm{ACC}_{\text{oob}})/(\mathrm{ACC}_{\text{resub}} - \mathrm{ACC}_{\text{none}})$, where $\mathrm{ACC}_{\text{none}}$ is the accuracy you'd get by pairing predictions with labels at random. It runs from 0, no overfitting, to 1, where the out-of-bag accuracy has fallen to guessing.
+:::
+
+::: {.callout-tip title="Q11 (hard). Why is the best score from a grid search optimistic, how does nested cross-validation fix it, and what does the nested score estimate?" collapse="true"}
+**Answer.** The best CV score is the maximum over many noisy estimates, so it's biased upward: the winner's curse. Algorithms with bigger grids get a bigger boost, so comparing their best scores is unfair too. Nested CV puts the whole tuning procedure inside an outer cross-validation. For each outer fold, the grid search runs with its own inner CV on the other folds, the winning setting is refit on them, and that model is scored once on the outer fold. The outer folds never influence the tuning, so the average of their scores is an honest estimate. It estimates the performance of the *procedure*, the algorithm plus its tuning recipe, not of one final model; the outer rounds may even pick different hyperparameters. To ship, I'd rerun the tuning on all the data.
+
+**Likely follow-up.** *What does it cost?* Each algorithm needs $k_{\text{out}} \times (k_{\text{in}} \times g + 1)$ fits for $g$ candidate settings. With 5 outer folds, 2 inner folds and 10 settings, that's 105 fits, before the final tuning run.
+:::
+
+::: {.callout-tip title="Q12 (hard). You compare two algorithms with a paired t-test on their 10-fold CV scores and get p = 0.01. Do you trust it?" collapse="true"}
+**Answer.** Not completely. The $t$-test assumes the ten differences are independent, but the training sets overlap heavily, with any two sharing 8 of their 9 folds. So the differences are correlated, their sample variance underestimates the true variance, and the test finds differences too often; Dietterich measured a somewhat elevated type I error for it. I'd rather use Alpaydin's combined 5x2cv F test, which has a low type I error and uses all ten of its differences, or the corrected resampled $t$-test, which inflates the variance to allow for the overlap. If training is expensive, McNemar's test on one test set also has a low type I error, but it only covers the randomness of the test set.
+
+**Likely follow-up.** *Now there are 20 candidate models. What changes?* Multiple comparisons. There are 190 pairs, and with independent tests at $\alpha = 0.05$ the chance of at least one false positive would be almost 1. I'd adjust every pairwise p-value with Holm's procedure. If the 20 are trained models scored on one shared test set, I'd also run an omnibus test, Cochran's Q, first, and follow it with pairwise McNemar tests.
+:::
+
+```{python}
+#| include: false
+np.testing.assert_allclose(np.sqrt(0.92 * 0.08 / 1000), 0.0086, atol=5e-5)
+np.testing.assert_allclose(1.96 * np.sqrt(0.92 * 0.08 / 1000), 0.017, atol=5e-4)
+np.testing.assert_allclose(wald(920, 1000), [0.903, 0.937], atol=5e-4)
+assert round(0.912 * 2000) - round(0.905 * 2000) == 14
+q9_a, q9_b = mcnemar_numbers(20, 6), mcnemar_numbers(40, 26)
+np.testing.assert_allclose([q9_a[0], q9_b[0]], [6.5, 2.56], atol=5e-3)
+np.testing.assert_allclose([q9_a[1], q9_b[1]], [0.011, 0.11], atol=5e-3)
+assert 20 * 19 // 2 == 190 and 1 - 0.95 ** 190 > 0.9999
+np.testing.assert_allclose(1 - (1 - 1 / 1000) ** 1000, 0.632, atol=5e-4)
+```
+
+## Common mistakes {#sec-model-evaluation-mistakes}
+
+I made each of these mistakes in my own notes while preparing for interviews. They're common, so here they are in one place, each with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: reporting the best validation or CV score as the model's performance"}
+It's tempting because the number comes out of a cross-validation, and cross-validation is supposed to be honest. But once you've used the scores to choose, the best one is the maximum of several noisy estimates, and it's optimistic (@sec-model-evaluation-selection). Report a score from data that played no part in the choice: a test set, or the outer loop of nested CV.
+:::
+
+::: {.callout-warning title="Mistake: assuming the pessimistic bias cancels when you rank models"}
+It sounds plausible: every model loses the same data to the test set, so their order should survive. It survives only if every model loses about the same amount of accuracy. A model whose learning curve is still climbing loses more than one that has leveled off, so their order can flip (@sec-model-evaluation-bias).
+:::
+
+::: {.callout-warning title="Mistake: trusting a normal-approximation interval near 100%"}
+The formula $\hat p \pm 1.96 \operatorname{SE}$ is so familiar that it's easy to apply anywhere. With 22 of 23 test examples right, it gives an upper bound of 104%. Near 0% or 100%, or with a small test set, use the Wilson or Clopper–Pearson interval (@sec-model-evaluation-ci).
+:::
+
+::: {.callout-warning title="Mistake: thinking shuffling balances the folds"}
+Shuffling does fix data that's sorted by label, so it feels as if it should fix the balance too. It only randomizes which examples go together, and the balance is still left to chance. Use stratified splits when you need every fold to keep the class mix (@sec-model-evaluation-cv).
+:::
+
+::: {.callout-warning title="Mistake: mixing up the resampling methods"}
+The names sound alike. The holdout is one split. The repeated holdout, or Monte Carlo CV, repeats random splits, sampling *without* replacement. The bootstrap samples *with* replacement. And $k$-fold CV rotates a held-out fold so that every example is validated once. It isn't a "two-way holdout", even though each of its rounds has only training and validation parts.
+:::
+
+::: {.callout-warning title="Mistake: dividing a bootstrap standard deviation by the square root of n"}
+It's tempting because the standard error of a mean is $\operatorname{SD}/\sqrt{n}$. But the standard deviation of the bootstrap replicates already *is* the standard error of the statistic (@sec-model-evaluation-bootstrap). Dividing again makes the error bars far too small.
+:::
+
+::: {.callout-warning title="Mistake: using the standard deviation in the one-standard-error rule"}
+The standard deviation of the fold scores is the number you have at hand, and "one standard deviation" sounds like the rule. The rule uses the standard error, $\operatorname{SD}/\sqrt{k}$, which is about three times smaller for $k = 10$. And it picks the simplest model *within* that band, not a model exactly one band away (@sec-model-evaluation-one-se).
+:::
+
+::: {.callout-warning title="Mistake: putting McNemar's continuity correction in the wrong place"}
+The correction subtracts 1 *inside* the square, $(\lvert B - C \rvert - 1)^2/(B + C)$, not after it. For $B = 25$ and $C = 15$, that's $81/40 = 2.025$ rather than $99/40 = 2.475$. While you're at it, state $H_0$ precisely: the two models have the same accuracy on the population. "There's no significant difference" is what you conclude when you fail to reject $H_0$, not $H_0$ itself (@sec-model-evaluation-mcnemar).
+:::
+
+::: {.callout-warning title="Mistake: estimating the family-wise error rate as the number of tests times alpha"}
+It's a handy shortcut, and it's close when the product is small. But $r\alpha$ is an upper bound, not the probability. For 45 tests at $\alpha = 0.05$ it gives 2.25, while the chance of at least one false positive among 45 independent tests is $1 - 0.95^{45} = 0.90$ (@sec-model-evaluation-multiple).
+:::
+
+::: {.callout-warning title="Mistake: sampling a learning rate from a uniform or exponential distribution"}
+Learning rates live "between 0 and 1", so a distribution on that range feels right. But they matter on a log scale. An exponential distribution with scale 0.4 tries values below 0.01 only 2.5% of the time. Use a log-uniform distribution instead (@sec-model-evaluation-search).
+:::
+
+::: {.callout-warning title="Mistake: thinking nested cross-validation hands you the final model"}
+Nested CV trains several tuned models, so it's tempting to ship one of them, or to report their hyperparameters. But its score describes the whole tune-then-train procedure, and its outer models may not even agree on the hyperparameters. To ship, rerun the tuning on all the data (@sec-model-evaluation-nested).
+:::
+
+::: {.callout-warning title="Mistake: a test set that is really training data"}
+One slip in a data loader is enough. With PyTorch's torchvision library, loading the test set with `datasets.MNIST(..., train=True)` returns the 60,000 training images, and the "test" accuracy quietly becomes a training accuracy. If a test score looks too good to be true, check the size of the split and look for overlap with the training set.
+:::
+
+```{python}
+#| include: false
+np.testing.assert_allclose([81 / 40, ((25 - 15) ** 2 - 1) / 40], [2.025, 2.475])
+np.testing.assert_allclose(np.sqrt(10), 3.16, atol=5e-3)
+```
+
+## Cheat sheet {#sec-model-evaluation-cheatsheet}
+
+| Concept | Formula or fact |
+|---|---|
+| Training vs test score | the training score is optimistic; the test score is unbiased for the tested model and slightly pessimistic for the one retrained on all the data |
+| Confidence interval | $\operatorname{SE} = \sqrt{\hat p(1 - \hat p)/n}$; Wald: $\hat p \pm 1.96 \operatorname{SE}$; use Wilson or Clopper–Pearson for small or near-perfect test sets |
+| Bootstrap | $n$ draws with replacement; SE = SD of the replicates; 200 rounds for an SE, 1,000+ for a percentile interval |
+| Out of bag | $(1 - 1/n)^n \to e^{-1} \approx 0.368$; a bootstrap sample holds about 63.2% of the distinct examples |
+| .632 and .632+ | $0.632 \, \mathrm{ACC}_{\text{oob}} + 0.368 \, \mathrm{ACC}_{\text{resub}}$; .632+ uses $w = 0.632/(1 - 0.368R)$ |
+| $k$-fold CV | every example validated once; slightly pessimistic; $k = 5$ or 10; stratify; fold scores are correlated |
+| Model selection | the winner's score is optimistic: test once on untouched data, or use nested CV |
+| Search | random beats grid with many hyperparameters; log-uniform for scale-type ones; 59 trials reach the top 5% with 95% probability |
+| One-standard-error rule | the simplest model within $\operatorname{SD}/\sqrt{k}$ of the best |
+| McNemar | $(\lvert B - C \rvert - 1)^2 / (B + C)$ against $\chi^2_1$; exact binomial test when $B + C < 25$ |
+| Many models | $m(m-1)/2$ pairs; FWER $1 - (1 - \alpha)^r$; Cochran's Q first, then Holm or Bonferroni |
+| Two algorithms | the combined 5x2cv F test, against $F(10, 5)$, or the corrected resampled $t$-test; not a plain paired $t$-test on 10-fold CV scores |
+| Nested CV | scores the tune-then-train procedure; $k_{\text{out}}(k_{\text{in}}\, g + 1)$ fits |
+
+## Further reading {#sec-model-evaluation-reading}
+
+- @raschka2018model is the paper behind Sebastian Raschka's lectures on this topic [@raschka-stat451-2020, lectures 9 to 11]. It covers everything in this chapter in more depth, including the decision table in @sec-model-evaluation-practical.
+- @hastie2009esl, Chapter 7, and @james2023islp, Chapter 5, are the standard textbook treatments of cross-validation and the bootstrap. In the first, Section 7.10.2 shows the wrong way to cross-validate, and Section 7.11 the .632+ estimator.
+- @efron1997bootstrap632 introduce the .632+ bootstrap, and @kohavi1995study is the classic empirical comparison of cross-validation and the bootstrap.
+- @dietterich1998tests and @alpaydin1999combined are short and readable on comparing learning algorithms, and @bergstra2012random makes the case for random search.
+- @varma2006bias and @cawley2010over show how badly model selection can bias a performance estimate, and @bates2024cross explain what cross-validation actually estimates.
+
