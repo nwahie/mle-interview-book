@@ -13,7 +13,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 4 | Sampling distributions, the CLT & confidence intervals (`clt-ci`) | 9 | 0 |  | 2026-10-24 |  |
 | 5 | Hypothesis testing: t, chi-square, ANOVA, KS & multiple testing (`hypothesis-tests`) | 13 | 0 |  | 2026-10-24 |  |
 | 6 | Regression analysis: inference, diagnostics & model building (`regression-analysis`) | 24 | 0 |  | 2026-10-24 |  |
-| 7 | Generalization: bias–variance, double descent & regularization (`generalization`) | 11 | 0 |  | 2026-10-24 |  |
+| 7 | Generalization: bias–variance, double descent & regularization (`generalization`) | 11 | 8 | Claude | 2026-10-27 | written in the new voice, 54 printed pages; verified (every quoted number asserted), test-read and technically reviewed; awaiting your review |
 | 8 | Model evaluation & selection: holdout, bootstrap, cross-validation, tuning, comparing models (`model-evaluation`) | 19 | 0 |  | 2026-10-24 |  |
 | 9 | Metrics & imbalanced data (`metrics-imbalance`) | 7 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
 | 10 | Feature engineering & feature selection (`features`) | 13 | 0 |  | 2026-10-24 |  |

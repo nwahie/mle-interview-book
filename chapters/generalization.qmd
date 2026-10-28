@@ -1,9 +1,1766 @@
 # Generalization: bias–variance, double descent & regularization {#sec-generalization}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** bias–variance, double descent, implicit regularization, L1/L2/L0, train/val/test; bias–variance for squared and 0-1 loss.
+```{python}
+#| include: false
+import numpy as np
+import matplotlib.pyplot as plt
+from numpy.polynomial import legendre
 
-**Source notes:** c106–c113, r028–r030 (Raschka notebook, classical notebook).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377"]  # Paul Tol "bright"
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+# The running example: noisy points from one period of a sine wave.
+SIGMA = 0.3                                   # noise standard deviation, so the noise variance is 0.09
+
+def f_true(x):
+    """The true function of the running example."""
+    return np.sin(2 * np.pi * x)
+
+def draw_training_set(n, rng):
+    """n inputs spread over [0, 1] (one in each slice of width 1/n), with noisy targets."""
+    x = (np.arange(n) + rng.uniform(size=n)) / n
+    return x, f_true(x) + rng.normal(0, SIGMA, n)
+
+def poly_fit(x, y, degree):
+    """Least-squares polynomial in the Legendre basis on [-1, 1]; returns the coefficients."""
+    coef, *_ = np.linalg.lstsq(legendre.legvander(2 * x - 1, degree), y, rcond=None)
+    return coef
+
+def poly_predict(coef, x):
+    """Evaluate a polynomial fit by poly_fit."""
+    return legendre.legvander(2 * x - 1, len(coef) - 1) @ coef
+```
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** "Why does my model do worse on new data than in my notebook?" is one of the most common questions in applied ML. This chapter's vocabulary (overfitting, bias, variance, capacity and regularization) is how you answer it, and interviewers use it to check that you can reason about *why* a model fails, not just name a fix.\
+**You should be able to:** tell underfitting from overfitting using training and validation errors; derive the bias–variance decomposition of squared error, noise term included; read a learning curve; explain why L1 regularization gives sparse models and L2 doesn't, and when to use elastic net; explain double descent, and why gradient descent prefers small weights.\
+**Prerequisites:** expectation and variance (@sec-prob-bayes). Least squares (@sec-linear-models) helps for the regularization sections.\
+**How often it comes up:** in almost every ML breadth round · **Reading time:** about 90 minutes
 :::
+
+## The 60-second answer {#sec-generalization-short}
+
+A model is only useful if it works on data it hasn't seen. Its error on its own training data is too optimistic, so we judge it by its error on fresh data from the same source, the *test error*. The difference between the two is the *generalization gap*. A model can fail in two ways. If it's too simple, it does badly on both, which is *underfitting*. If it's too flexible, it learns the noise in its training data along with the pattern. Then it scores well in training and badly on new data, which is *overfitting*.
+
+For squared error, the expected test error splits into three parts: bias squared, variance and noise. *Bias* is the systematic error of a model family that's too simple for the pattern; more data doesn't fix that. *Variance* is how much the fitted model changes when you train it on a different sample; more data or a simpler model reduces it. *Noise* is the error nobody can remove. As you make a model more flexible, bias falls and variance rises, so the test error traces a U. The best model sits at the bottom.
+
+*Regularization* lets you move along that U without changing the model family. You add a penalty to the training loss: L2 (ridge regression, or weight decay) pulls all the weights toward zero, and L1 (the lasso) sets some of them exactly to zero. Modern models add a twist. Past the point where a model can fit its training data exactly, test error can fall again. That's called *double descent*. Part of the reason is that gradient descent quietly prefers small weights, which regularizes on its own. Whatever you do, choose models with a validation set and touch the test set once.
+
+## Intuition {#sec-generalization-intuition}
+
+Two students prepare for an exam using last year's paper. The first memorizes every answer, word for word. The second learns a single rule: "when in doubt, pick C." On last year's paper, the first student scores 100% and the second does poorly. On this year's exam, with new questions, both do poorly. The first student's memorized answers don't transfer, and the second student's rule is too crude to capture the subject. A third student, who learned *how* the questions work, does well on both.
+
+Models fail in the same two ways. Let's watch it happen. We'll take a smooth curve, one period of a sine wave, $f(x) = \sin(2\pi x)$ for $x$ between 0 and 1. We draw 20 points from it and add random noise to each, the way real measurements come with errors. The noise is normal with a standard deviation of $\sigma = 0.3$, so its variance is $\sigma^2 = 0.09$. Then we fit polynomials of three different degrees. A polynomial of degree $k$ has $k + 1$ coefficients, so a higher degree means a more flexible model.
+
+```{python}
+#| label: fig-generalization-fits
+#| echo: false
+#| fig-cap: "Polynomials of degree 1, 3 and 12 fit to noisy points from a sine wave (dashed). Top: one training set of 20 points. Bottom: the same three models fit to 20 different training sets (thin lines), and the average of 500 such fits (thick line). The straight lines agree with each other but miss the curve: that's bias. The degree-12 fits scatter widely around the curve: that's variance. The many-training-sets view follows @raschka-stat451-2020."
+#| fig-alt: "A grid of six panels in two rows and three columns. Top row: 20 grey points around a dashed sine wave, with a straight line that misses the wave, a cubic that follows it, and a degree-12 curve that wiggles through the points. Bottom row: for each degree, 20 thin fitted curves and a thick average curve. The straight lines are tightly bunched but their average misses the wave; the cubics are bunched and their average follows the wave; the degree-12 curves spread widely, though their average is close to the wave."
+rng_fits = np.random.default_rng(3)
+x_grid = np.linspace(0, 1, 400)
+x_one, y_one = draw_training_set(20, rng_fits)
+many_sets = [draw_training_set(20, rng_fits) for _ in range(500)]   # 20 are drawn; all 500 are averaged
+fig, axes = plt.subplots(2, 3, figsize=(7.2, 3.9), sharex=True, sharey=True)
+for col, (degree, title) in enumerate([(1, "degree 1: underfits"), (3, "degree 3: about right"),
+                                       (12, "degree 12: overfits")]):
+    top, bottom = axes[0, col], axes[1, col]
+    top.plot(x_grid, f_true(x_grid), "--", color="black", lw=1)
+    top.scatter(x_one, y_one, s=7, color="grey", zorder=3)
+    top.plot(x_grid, poly_predict(poly_fit(x_one, y_one, degree), x_grid), color=COLORS[col], lw=1.5)
+    top.set_title(title)
+    fits = np.array([poly_predict(poly_fit(x, y, degree), x_grid) for x, y in many_sets])
+    for fit in fits[:20]:
+        bottom.plot(x_grid, fit, color=COLORS[col], lw=0.5, alpha=0.45)
+    bottom.plot(x_grid, fits.mean(axis=0), color=COLORS[col], lw=2.2)
+    bottom.plot(x_grid, f_true(x_grid), "--", color="black", lw=1)
+    bottom.set_xlabel("$x$")
+axes[0, 0].set_ylabel("one training set")
+axes[1, 0].set_ylabel("20 training sets")
+axes[0, 0].set_ylim(-2, 2)
+plt.show()
+```
+
+Look at the top row first, which shows one training set.
+
+- Degree 1, a straight line, is the student with one rule. It misses the shape of the curve, and no amount of data would fix that.
+- Degree 3 follows the curve closely without chasing every point.
+- Degree 12 is the student who memorized. It bends to pass close to every training point, noise included, and swings wildly in between.
+
+The bottom row shows something you never see in a real project, but it explains everything in this chapter. We drew 20 different training sets from the same curve and fit each model to each of them. Every thin line is one fitted model. The thick line is the average prediction over many more training sets (500 of them).
+
+- The straight lines barely move from one training set to the next, but their average is far from the true curve. That systematic miss is called **bias**.
+- The degree-12 fits are all over the place, yet their average is close to the true curve. That sensitivity to the particular training sample is called **variance**.
+- The degree-3 fits have a little of each, and the best balance of the three.
+
+A dartboard gives a handy summary, and it's the picture interviewers often ask you to sketch (@fig-generalization-darts). Each dart is a model trained on a different training set. Bias is how far the center of the darts lands from the bullseye. Variance is how scattered the darts are around their own center. Noise is a bullseye that wobbles, so even a perfect throw misses it a little.
+
+```{python}
+#| label: fig-generalization-darts
+#| echo: false
+#| fig-cap: "Bias and variance as darts. Each dot is a model trained on a different training set, and the center is the truth. Low bias means the darts are centered on the bullseye; low variance means they're bunched together. The picture follows @domingos2012few; Raschka's lecture notes draw the same four targets [@raschka-stat451-2020]."
+#| fig-alt: "Four dart boards with concentric rings, each with about fifteen dots. First, low bias and low variance: a tight cluster on the center. Second, low bias and high variance: dots scattered widely around the center. Third, high bias and low variance: a tight cluster away from the center. Fourth, high bias and high variance: a wide scatter centered away from the bullseye."
+rng_darts = np.random.default_rng(7)
+fig, axes = plt.subplots(1, 4, figsize=(7.2, 2.1))
+boards = [("low bias, low variance", (0, 0), 0.10), ("low bias, high variance", (0, 0), 0.38),
+          ("high bias, low variance", (0.48, 0.32), 0.10), ("high bias, high variance", (0.48, 0.32), 0.38)]
+for ax, (title, center, spread) in zip(axes, boards):
+    for radius, shade in [(1.0, "0.93"), (0.66, "0.85"), (0.33, "0.75"), (0.08, COLORS[1])]:
+        ax.add_patch(plt.Circle((0, 0), radius, color=shade, zorder=1))
+    darts = np.array(center) + spread * rng_darts.normal(size=(15, 2))
+    ax.scatter(*darts.T, s=9, color=COLORS[0], edgecolors="white", linewidths=0.4, zorder=3)
+    ax.set(xlim=(-1.05, 1.05), ylim=(-1.05, 1.05), aspect="equal", xticks=[], yticks=[])
+    ax.set_title(title, fontsize=7)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_visible(False)
+plt.show()
+```
+
+Keep these pictures in mind: the two students, the darts, and the bottom row of @fig-generalization-fits. The rest of the chapter turns them into formulas and tools.
+
+## How it works {#sec-generalization-how}
+
+### Training loss, test loss and the gap {#sec-generalization-gap}
+
+Start with what we actually want. A trained model will be used on new examples that come from the same source as the training data. Write $\mathcal{P}$ for that source: a probability distribution over pairs $(\mathbf{x}, y)$. The model's *test loss* is its average loss on a new example drawn from $\mathcal{P}$:
+
+$$
+J_{\text{test}}(\boldsymbol\theta) = \mathbb{E}_{(\mathbf{x}, y) \sim \mathcal{P}}\Big[\ell\big(h_{\boldsymbol\theta}(\mathbf{x}),\, y\big)\Big].
+$$ {#eq-generalization-test-loss}
+
+In words: draw a fresh example, make a prediction, measure the loss, and average over all possible examples, each weighted by how likely it is. Here $h_{\boldsymbol\theta}(\mathbf{x})$ is the prediction of a model with parameters $\boldsymbol\theta$, and $\ell(\hat y, y)$ is the loss on one example, such as the squared error $(y - \hat y)^2$ for regression or the cross-entropy for classification.
+
+The *training loss* $J(\boldsymbol\theta)$ is the same average, taken over the $n$ training examples instead:
+
+$$
+J(\boldsymbol\theta) = \frac{1}{n} \sum_{i=1}^{n} \ell\big(h_{\boldsymbol\theta}(\mathbf{x}^{(i)}),\, y^{(i)}\big).
+$$
+
+We can't compute $J_{\text{test}}$ exactly, because we don't know $\mathcal{P}$. So we estimate it with a *test set*, a batch of examples the model never saw during training. Their average loss estimates @eq-generalization-test-loss.
+
+The difference between the two losses is the *generalization gap*:
+
+$$
+\text{gap} = J_{\text{test}}(\boldsymbol\theta) - J(\boldsymbol\theta).
+$$
+
+We hope it's small. Why is it usually positive? Training chose $\boldsymbol\theta$ to make $J$ small on these particular examples, quirks included. The training loss grades the model on questions it has studied, and the test loss grades it on new ones.
+
+```{python}
+#| include: false
+# The trade-off experiment: 1,000 training sets of 20 points for each degree from 0 to 12.
+# Reused for the numbers in the text and for the trade-off figure.
+rng_bv = np.random.default_rng(0)
+DEGREES = np.arange(13)
+N_TRAIN, N_SETS = 20, 1000
+x_eval = np.linspace(0, 1, 201)                 # test inputs, evenly spread over [0, 1]
+# The same training sets and fresh noisy test labels are reused for every degree.
+bv_sets = [draw_training_set(N_TRAIN, rng_bv) for _ in range(N_SETS)]
+bv_test_labels = f_true(x_eval) + rng_bv.normal(0, SIGMA, (N_SETS, x_eval.size))
+bias2_k, var_k, train_k, test_k = (np.zeros(len(DEGREES)) for _ in range(4))
+for k, degree in enumerate(DEGREES):
+    preds = np.empty((N_SETS, x_eval.size))
+    tr, te = np.empty(N_SETS), np.empty(N_SETS)
+    for s, (x, y) in enumerate(bv_sets):
+        coef = poly_fit(x, y, degree)
+        preds[s] = poly_predict(coef, x_eval)
+        tr[s] = np.mean((poly_predict(coef, x) - y) ** 2)
+        te[s] = np.mean((preds[s] - bv_test_labels[s]) ** 2)
+    bias2_k[k] = np.mean((preds.mean(axis=0) - f_true(x_eval)) ** 2)
+    var_k[k] = np.mean(preds.var(axis=0))
+    train_k[k], test_k[k] = tr.mean(), te.mean()
+total_k = bias2_k + var_k + SIGMA ** 2
+best_degree = int(DEGREES[np.argmin(total_k)])
+```
+
+```{python}
+#| include: false
+assert best_degree == 3
+assert train_k[12] < 0.05 and test_k[12] > 1.0           # degree 12: tiny training error, large test error
+assert train_k[1] > 0.25 and test_k[1] > 0.25            # degree 1: both large
+assert abs(test_k[1] - train_k[1]) < 0.05
+np.testing.assert_allclose(test_k, total_k, rtol=0.05)   # measured test error = bias^2 + var + noise
+assert np.all(np.diff(train_k) < 0)                      # training error keeps falling
+assert np.all(np.diff(var_k[1:]) > 0)                    # variance keeps rising from degree 1 on
+assert bias2_k[3] < 0.01 < bias2_k[1]
+assert bias2_k[5:].max() < 1e-3                                  # off the bottom of the figure from degree 5 on
+assert np.isclose(bias2_k[2], bias2_k[1], rtol=0.05) and np.isclose(bias2_k[4], bias2_k[3], rtol=0.15)  # flat steps
+assert np.all(train_k[3:] < SIGMA ** 2) and train_k[2] > SIGMA ** 2   # training error below the noise from degree 3 on
+assert np.isclose(SIGMA ** 2 / 9, 0.01)                           # the k-nearest-neighbors variance example
+```
+
+Our running example shows the gap. Averaged over 1,000 training sets, the degree-12 polynomial has a training error of `{python} f"{train_k[12]:.2f}"` and a test error of `{python} f"{test_k[12]:.1f}"`, a huge gap. The straight line has a training error of `{python} f"{train_k[1]:.2f}"` and a test error of `{python} f"{test_k[1]:.2f}"`: almost no gap, but both are high. (Both errors are mean squared errors, and the noise alone contributes $\sigma^2 = 0.09$ to every test error.)
+
+All of this rests on one assumption. Every example, in training and in testing alike, is drawn *independently* from the *same* distribution $\mathcal{P}$. Statisticians call this *IID*, short for independent and identically distributed. It's a statement about examples: each one, in training or in testing, is a separate draw from the same source. If the world changes between training and use (prices rise, users change, a sensor is replaced), new examples come from a different distribution, and nothing in this chapter can promise a good test loss. That's *distribution shift*, and @sec-monitoring-mlops covers how to detect it.
+
+### Underfitting, overfitting and capacity {#sec-generalization-capacity}
+
+When the test loss is too high, compare it with the training loss. The pattern tells you which failure you have:
+
+| | Training loss | Test loss | Gap | What's going on |
+|---|---|---|---|---|
+| Underfitting | high | high | small | too simple for the pattern |
+| Overfitting | low | high | large | has learned the noise |
+| A good fit | low | low | small | |
+
+The knob that moves a model between these rows is its *capacity*: roughly, how wide a range of functions it can fit. A straight line has little capacity, and a degree-12 polynomial has a lot. A decision tree's capacity grows with its depth (@sec-decision-trees), and a neural network's with its width and depth. Finding the right capacity for the data is the central job of model selection.
+
+How do you measure capacity? There's no single answer. Three measures are common, and each one is also a lever you can pull:
+
+1. **The number of parameters.** It's the simplest measure and the one behind the classic U-shaped picture. A degree-$k$ polynomial in one variable has $k + 1$ parameters.
+2. **The size of the parameters**, measured by a norm. The *Euclidean* or $\ell_2$ norm of $\boldsymbol\theta \in \mathbb{R}^d$ is $\lVert\boldsymbol\theta\rVert_2 = \sqrt{\sum_{j=1}^{d}\theta_j^2}$, and its square, $\lVert\boldsymbol\theta\rVert_2^2 = \sum_{j=1}^{d}\theta_j^2$, shows up in many formulas. The $\ell_1$ norm is $\lVert\boldsymbol\theta\rVert_1 = \sum_j \lvert\theta_j\rvert$. A model that's only allowed small weights can fit fewer patterns than the same model with free weights, as @sec-generalization-regularization shows.
+3. **Smoothness**: how much the output can change when the input changes a little. A function $h$ is *Lipschitz* with constant $L$ if $\lvert h(\mathbf{x}) - h(\mathbf{x}')\rvert \leq L \lVert\mathbf{x} - \mathbf{x}'\rVert_2$ for all inputs. In words: moving the input a distance $\delta$ moves the output by at most $L\delta$. A model with a small $L$ can't build sharp wiggles, so it can't chase individual noisy points. A related idea is *invariance*: a model whose output barely changes when you perturb an input in ways that don't matter, such as shifting an image by a pixel, has less room to fit noise.
+
+The second and third measures turn out to be connected, which we'll see when we get to regularization.
+
+::: {.callout-note title="Going deeper: capacity in learning theory" collapse="true"}
+Learning theory has more formal measures of capacity. The best known is the *VC dimension* (after Vapnik and Chervonenkis): the largest $m$ for which some set of $m$ points can be labeled in every possible way by the model family. Straight lines in the plane, for example, can split any 3 points (not all on one line) in all $2^3 = 8$ ways, but no set of 4 points in all 16 ways, so their VC dimension is 3. Bounds built on it say that, with high probability, the generalization gap shrinks roughly like $\sqrt{\text{VC dimension} / n}$, up to logarithmic factors [@hastie2009esl, Section 7.9]. Such bounds capture why more data closes the gap. For modern neural networks, whose parameter counts dwarf $n$, they're far too loose to be useful, which is one reason the double-descent story later in this chapter needed new explanations.
+:::
+
+### Train, validation and test sets {#sec-generalization-splits}
+
+So we judge a model by its loss on a test set. But careful. Suppose you try ten settings of a *hyperparameter*, a setting you choose before training such as a polynomial's degree, check each one on the test set and keep the best. You've now used the test set to *choose* the model, so it has become part of training, and its score is optimistic. Try a hundred settings and the winner may be the one that got lucky on those particular test examples. You've overfit the test set.
+
+The fix is a third set. Split the data three ways:
+
+- the **training set**, to fit the parameters $\boldsymbol\theta$;
+- the **validation set**, to compare models and tune hyperparameters, such as a polynomial's degree, a tree's depth or the regularization strength we'll meet below;
+- the **test set**, to measure the final model once, at the end.
+
+The test set's job is to give an honest estimate of how the model will do in the real world. Every time you look at it and change something in response, that estimate gets a little less honest. So you look once.
+
+Splits like 60/20/20 or 80/10/10 are common, with more going to training when data is plentiful. When data is scarce, holding out a big validation set is expensive, so *cross-validation* reuses the data instead. It splits the training data into $k$ parts, called *folds*, trains on $k - 1$ of them and validates on the one left out, rotates until every fold has been left out once, and averages the $k$ scores. @sec-model-evaluation covers the mechanics of all of this. In this chapter, *validation error* just means the error on data the model wasn't trained on, used to make decisions.
+
+### The bias–variance decomposition {#sec-generalization-bias-variance}
+
+Now let's make the bottom row of @fig-generalization-fits precise.
+
+Bias and variance are older than machine learning. They describe *estimators*, and the idea is easiest to see there. Suppose a quantity has a true value $\mu$, say the average height of adults in a city, and we estimate it from a random sample of people. Write the estimate as $\hat\mu$; a hat marks anything computed from data. A different sample would give a different $\hat\mu$, so $\hat\mu$ is a random variable. Two numbers describe how it behaves:
+
+- **Bias**: on average over samples, does it hit the target? $\operatorname{Bias}(\hat\mu) = \mathbb{E}[\hat\mu] - \mu$.
+- **Variance**: how much does it bounce around its own average? $\operatorname{Var}(\hat\mu) = \mathbb{E}\big[(\hat\mu - \mathbb{E}[\hat\mu])^2\big]$.
+
+Both expectations are over the random sample: imagine repeating the whole study many times. The sample mean, for instance, is unbiased, and its variance is $\sigma^2/n$ for $n$ values with variance $\sigma^2$.
+
+A trained model is an estimator too. What it estimates is the true function, one input at a time. The setup has three parts.
+
+- The data come from a true function plus noise: $y = f(\mathbf{x}) + \varepsilon$. The noise $\varepsilon$ has mean 0 and variance $\sigma^2$, and it's independent of everything else. (In this chapter $f$ is always the truth.)
+- A training set $\mathcal{D}$ of $n$ examples is drawn at random, and training on it gives a fitted function $\hat f_{\mathcal{D}}$.
+- We pick one test input $\mathbf{x}$ and ask how good the prediction $\hat f_{\mathcal{D}}(\mathbf{x})$ is, on average over training sets.
+
+The average prediction at $\mathbf{x}$, over all the training sets we might have drawn, is
+
+$$
+\bar f(\mathbf{x}) = \mathbb{E}_{\mathcal{D}}\big[\hat f_{\mathcal{D}}(\mathbf{x})\big].
+$$
+
+That's the thick line in the bottom row of @fig-generalization-fits. Note what the average runs over: models trained on *different training sets*, all evaluated at the *same* input. Each single model's prediction is one of the thin lines.
+
+With that, bias and variance at $\mathbf{x}$ are defined exactly as for any estimator:
+
+$$
+\operatorname{Bias}(\mathbf{x}) = \bar f(\mathbf{x}) - f(\mathbf{x}), \qquad
+\operatorname{Var}(\mathbf{x}) = \mathbb{E}_{\mathcal{D}}\Big[\big(\hat f_{\mathcal{D}}(\mathbf{x}) - \bar f(\mathbf{x})\big)^2\Big].
+$$
+
+And here's the result. The expected squared error at $\mathbf{x}$, averaged over training sets and over the noise in the test label, splits into three parts:
+
+$$
+\mathbb{E}_{\mathcal{D}, \varepsilon}\Big[\big(y - \hat f_{\mathcal{D}}(\mathbf{x})\big)^2\Big]
+= \underbrace{\operatorname{Bias}(\mathbf{x})^2}_{\text{systematic error}}
++ \underbrace{\operatorname{Var}(\mathbf{x})}_{\text{sensitivity to the sample}}
++ \underbrace{\sigma^2}_{\text{noise}} .
+$$ {#eq-generalization-bvd}
+
+Let's read it term by term.
+
+- **Bias squared** is how far the average model is from the truth. It's squared, which makes it positive whichever side the model errs on.
+- **Variance** is how far a typical model is from the average model.
+- **Noise** $\sigma^2$ is the part of $y$ that no function of $\mathbf{x}$ can predict. It's the floor: even the true function $f$ gets this much error, which is why it's also called the *irreducible error*.
+
+Now some numbers. Suppose that at some input the true value is $f(\mathbf{x}) = 3.0$ and the noise variance is $\sigma^2 = 0.1$. We train the same kind of model on four different training sets, and the four models predict 2.0, 2.5, 3.0 and 2.5. Then:
+
+- The average prediction is $\bar f(\mathbf{x}) = (2.0 + 2.5 + 3.0 + 2.5)/4 = 2.5$, so the bias is $2.5 - 3.0 = -0.5$ and its square is 0.25.
+- The predictions differ from their average by $-0.5$, 0, 0.5 and 0, so the variance is $(0.25 + 0 + 0.25 + 0)/4 = 0.125$.^[We divide by 4, the number of training sets, because here the four models stand for all the models we might have trained. With the thousands of training sets a simulation uses, it makes no difference whether you divide by their number or by one less.]
+- The expected squared error is $0.25 + 0.125 + 0.1 = 0.475$.
+
+Interviewers often probe two points here. First, the decomposition describes a *learning procedure*, meaning the model family, the training algorithm and the training-set size together, averaged over the training sets it might see. One fitted model has a test loss, but no bias or variance of its own. Second, to get the error over the whole test distribution, average @eq-generalization-bvd over the inputs:
+
+$$
+\text{expected test error} = \mathbb{E}_{\mathbf{x}}\big[\operatorname{Bias}(\mathbf{x})^2\big] + \mathbb{E}_{\mathbf{x}}\big[\operatorname{Var}(\mathbf{x})\big] + \sigma^2 .
+$$
+
+Deriving @eq-generalization-bvd is a classic interview question, so the derivation is worth learning. It's short.
+
+::: {.callout-note title="Derivation"}
+Fix the test input $\mathbf{x}$ and drop it from the notation: write $\hat f$ for $\hat f_{\mathcal{D}}(\mathbf{x})$, $f$ for $f(\mathbf{x})$ and $\bar f$ for $\bar f(\mathbf{x})$. The trick is to add and subtract the same quantities, so that the error splits into three pieces:
+
+$$
+y - \hat f = \underbrace{(y - f)}_{\varepsilon} + \underbrace{(f - \bar f)}_{b} + \underbrace{(\bar f - \hat f)}_{v} .
+$$
+
+The first piece is the test noise $\varepsilon$. The second, $b = f - \bar f$, is minus the bias, a fixed number that depends neither on the training set nor on the noise. The third, $v = \bar f - \hat f$, depends only on the training set, and its average is zero, because $\mathbb{E}_{\mathcal{D}}[\hat f] = \bar f$.
+
+Square the sum:
+
+$$
+(y - \hat f)^2 = \varepsilon^2 + b^2 + v^2 + 2\varepsilon b + 2\varepsilon v + 2bv .
+$$
+
+Now average over the training set and the test noise, one term at a time:
+
+- $\mathbb{E}[\varepsilon^2] = \sigma^2$, because $\varepsilon$ has mean 0 and variance $\sigma^2$.
+- $\mathbb{E}[b^2] = b^2$, the bias squared, because $b$ is a constant.
+- $\mathbb{E}[v^2]$ is the variance, by definition.
+- $\mathbb{E}[2\varepsilon b] = 2b\,\mathbb{E}[\varepsilon] = 0$: a constant comes out of an expectation.
+- $\mathbb{E}[2bv] = 2b\,\mathbb{E}[v] = 0$, for the same reason.
+- $\mathbb{E}[2\varepsilon v] = 2\,\mathbb{E}[\varepsilon]\,\mathbb{E}[v] = 0$. This step needs more than "constants come out". In general $\mathbb{E}[XY] \neq \mathbb{E}[X]\,\mathbb{E}[Y]$. It's true here because the noise in the *test* label is independent of the *training* set, and therefore of $v$.
+
+Adding the surviving terms gives @eq-generalization-bvd.
+
+You'll often see a two-term version, $\text{bias}^2 + \text{variance}$, which ignores the noise. The argument is the same with two pieces, $y - \bar f$ and $\bar f - \hat f$. The cross term vanishes because $y - \bar f$ is a *constant* when there's no noise, so it comes out of the expectation, which leaves $\mathbb{E}[\bar f - \hat f] = 0$.
+
+Notice also that the derivation never used what kind of model $\hat f$ is. It holds for linear regression, trees and neural networks alike, as long as the loss is squared error. Other losses need other decompositions (@sec-generalization-zero-one).
+:::
+
+The decomposition goes back a long way in statistics. Geman, Bienenstock and Doursat brought it into machine learning in 1992, using neural networks as their example and calling the tension between the two terms the *bias/variance dilemma* [@geman1992neural].
+
+::: {.callout-tip title="Interview tip: define bias and variance through many training sets"}
+When asked to define bias and variance, say "imagine training the same model on many different training sets drawn from the same distribution". Bias is how far the *average* of those models is from the truth. Variance is how much the models *differ from each other*. Then give the formula: expected squared error equals bias squared plus variance plus noise. If there's a whiteboard, draw the four dart boards.
+:::
+
+### The trade-off, and what moves each term {#sec-generalization-tradeoff}
+
+In a real project we can't compute bias and variance, because we don't know $f$ and we have one training set. In a simulation we know everything. So let's repeat the experiment of @fig-generalization-fits for every degree from 0 to 12, with 1,000 training sets of 20 points per degree, and measure all three terms. @fig-generalization-tradeoff shows the result. (The listing in @sec-generalization-code shows how to compute it.)
+
+```{python}
+#| label: fig-generalization-tradeoff
+#| echo: false
+#| fig-cap: "Bias squared, variance and noise for polynomials of degree 0 to 12, each fit to 1,000 training sets of 20 points (log scale). Their sum, the expected test error, is U-shaped with its minimum at degree 3, the sweet spot. The test error measured on fresh data (dashed) lies on the sum. The training error keeps falling. From degree 5 on, bias squared is below 0.001, off the bottom of the plot. This is the classic picture (see @hastie2009esl, Chapter 7), computed rather than sketched."
+#| fig-alt: "Line plot with polynomial degree from 0 to 12 on the horizontal axis and error on a logarithmic vertical axis. Bias squared falls steeply until degree 3 and stays near zero. Variance rises slowly and then steeply after degree 8. Noise is a flat line at 0.09. The expected test error is U-shaped with its minimum at degree 3, and the measured test error lies on top of it. Training error falls steadily."
+fig, ax = plt.subplots(figsize=(4.8, 3.0))
+ax.plot(DEGREES, bias2_k, "o-", ms=3, color=COLORS[0], label="bias squared")
+ax.plot(DEGREES, var_k, "s-", ms=3, color=COLORS[1], label="variance")
+ax.axhline(SIGMA ** 2, color="grey", lw=1, label="noise $\\sigma^2$")
+ax.plot(DEGREES, total_k, color="black", lw=1.8, label="sum = expected test error")
+ax.plot(DEGREES, test_k, "--", color=COLORS[3], lw=1.5, label="test error, measured")
+ax.plot(DEGREES, train_k, ":", color=COLORS[2], lw=1.5, label="training error")
+ax.axvline(best_degree, color="black", lw=0.6, ls=(0, (2, 3)))
+ax.annotate("sweet spot", (best_degree, total_k[best_degree]), xytext=(best_degree + 1.3, 0.42),
+            arrowprops=dict(arrowstyle="-", lw=0.6), fontsize=7)
+ax.set(yscale="log", ylim=(1e-3, 10), xlabel="polynomial degree (more capacity to the right)",
+       ylabel="mean squared error", xticks=DEGREES)
+ax.legend(frameon=False, fontsize=6.5, loc="upper center", ncol=2)
+plt.show()
+```
+
+Here's what to see:
+
+- **Bias squared falls** as the degree grows, because a more flexible model can follow the curve more closely. By degree 3 it's nearly zero.^[The curve falls in steps, flat from degree 1 to 2 and from 3 to 4. That's symmetry at work: around $x = 0.5$ this sine wave is an odd function, so the even-degree terms don't help fit it.]
+- **Variance rises** with the degree, slowly at first and then steeply. With 13 coefficients and only 20 points, the degree-12 fits are at the mercy of the noise.
+- **The noise is flat** at $\sigma^2 = 0.09$. Nothing the model does can change it.
+- **The test error**, the sum of the three, is U-shaped. Its minimum is the *sweet spot*, here at degree 3.
+- **The training error keeps falling.** It can't tell you where the sweet spot is, which is why we need validation data. From degree 3 on, it even drops below the noise level of 0.09. No model can beat the noise on new data, so a training error below it means the model has started fitting noise.
+
+The measured test error lies right on top of the sum, which is @eq-generalization-bvd at work.
+
+So here's the trade-off. Adding capacity reduces bias and increases variance, and the best model balances the two. Roughly speaking, bias is the error you'd still have with infinite data (apart from the noise), and variance is the price of learning from a finite sample.
+
+*$k$-nearest neighbors* shows the trade-off in a single formula. To predict at $\mathbf{x}$, it averages the targets of the $k$ training points closest to $\mathbf{x}$. If we treat the training inputs as fixed and only the noise as random, the expected squared error at $\mathbf{x}$ is
+
+$$
+\sigma^2 + \Big(f(\mathbf{x}) - \frac{1}{k}\sum_{l=1}^{k} f\big(\mathbf{x}_{(l)}\big)\Big)^2 + \frac{\sigma^2}{k},
+$$
+
+where $\mathbf{x}_{(l)}$ is the $l$-th nearest neighbor [@hastie2009esl, Section 7.3]. The last term is the variance: averaging $k$ noisy targets divides the noise variance by $k$. With $\sigma^2 = 0.09$, it's 0.09 for $k = 1$ and 0.01 for $k = 9$. The middle term is the bias squared: the more neighbors you average, the farther away the last ones are, and the more their values of $f$ differ from $f(\mathbf{x})$. So a small $k$ means low bias and high variance, and a large $k$ the reverse. Here the *small* setting of the knob is the flexible model.
+
+**What reduces bias:**
+
+- a more flexible model: a higher degree, a deeper tree, a wider network;
+- better features, which let a simple model express the pattern (adding $x^2$ as a feature lets a linear model fit a parabola);
+- less regularization;
+- for models trained by gradient descent, training longer, if training stopped before the model fit its training data well;
+- *boosting*, which adds simple models one after another, each correcting the errors of the ones before it (@sec-ensembles).
+
+More data is *not* on the list. A straight line fit to a curved pattern stays straight however many points you give it. As the training set grows, the fitted line settles on the best possible straight line, and the distance between that line and the curve stays. For a fixed model family, more data doesn't remove the bias that comes from the family being too simple. (Methods whose complexity grows with the data are different. For $k$-nearest neighbors with a fixed $k$, or trees grown until their leaves are pure, more data also lowers the bias, because the model gets more detailed.)
+
+**What reduces variance:**
+
+- more training data, which averages out the noise;
+- a simpler model, which can't bend to chase the noise (usually the easiest fix);
+- regularization, which keeps a flexible model from using all its flexibility (@sec-generalization-regularization);
+- data augmentation, which makes more training examples out of the ones you have (@sec-dl-regularization);
+- feature selection, which removes inputs that only add noise (@sec-features);
+- averaging many models trained on different samples of the data, called *bagging* (@sec-ensembles);
+- early stopping and dropout in neural networks (@sec-dl-regularization).
+
+The bottom row of @fig-generalization-fits shows why averaging is on the second list but not the first. The straight lines barely moved from one training set to the next, so averaging them changes almost nothing: averaging can't fix bias. The degree-12 fits moved a lot, but their average was close to the truth, so averaging many of them cancels much of the variance. Trees behave the same way. A one-split tree, a *stump*, is like the straight line, with high bias. A fully grown tree is like the degree-12 polynomial, with high variance (@sec-decision-trees), and it's exactly the kind of model bagging improves. Boosting goes the other way: it combines many high-bias models, such as stumps, so it mainly reduces bias.
+
+### Diagnosing bias and variance in practice {#sec-generalization-diagnosis}
+
+In a real project you can't run the experiment we just ran. You don't know the true function, and you have one training set, not a thousand. So you can't measure bias and variance exactly. (You can estimate the variance: retrain on resamples of your training set and watch how much the predictions move. That resampling is called the bootstrap, and @sec-model-evaluation covers it. Bias needs the truth.) The ideas are still useful, because the two problems have different symptoms and different fixes. Knowing which one you have tells you what to do next: whether to try a more complex model or more regularization, which way to turn a knob like the depth, the number of features or the regularization strength, and whether more data is worth paying for.
+
+**Symptom 1: training error versus validation error.** Compare the two, and compare both with the best error any model could reach, called the *Bayes error*. For squared error, that's the noise variance $\sigma^2$. In practice you don't know it, so you estimate it with human performance or a strong baseline. (Some courses call the distance between your training error and that target the *avoidable bias*.)
+
+- High training error, and validation error about the same: high bias, so the model underfits.
+- Low training error, and much higher validation error: high variance, so the model overfits.
+- Both high, with a big gap: both problems at once. Fix the bias first, since a model that can't fit its training data won't fit anything else.
+
+**Symptom 2: the learning curve.** A *learning curve* plots training and validation error against the size of the training set. Its shape tells you whether more data would help, which matters because data is often the most expensive fix. @fig-generalization-learning-curves shows the two classic shapes for our running example.
+
+```{python}
+#| include: false
+# Learning curves: training and validation error against training-set size, 40 training sets per size.
+rng_lc = np.random.default_rng(1)
+LC_SIZES = {1: np.array([3, 4, 5, 7, 10, 15, 20, 30, 40, 60, 80, 120, 160, 240, 320, 480]),
+            12: np.array([20, 30, 40, 60, 80, 120, 160, 240, 320, 480])}   # degree 12 needs n > 13
+x_val = rng_lc.uniform(size=5000)
+y_val = f_true(x_val) + rng_lc.normal(0, SIGMA, 5000)
+lc = {}
+for degree in (1, 12):
+    tr_curve, va_curve = [], []
+    for n_lc in LC_SIZES[degree]:
+        tr, va = [], []
+        for _ in range(40):
+            x, y = draw_training_set(n_lc, rng_lc)
+            coef = poly_fit(x, y, degree)
+            tr.append(np.mean((poly_predict(coef, x) - y) ** 2))
+            va.append(np.mean((poly_predict(coef, x_val) - y_val) ** 2))
+        tr_curve.append(np.mean(tr))
+        va_curve.append(np.mean(va))
+    lc[degree] = (np.array(tr_curve), np.array(va_curve))
+```
+
+```{python}
+#| label: fig-generalization-learning-curves
+#| echo: false
+#| fig-cap: "Learning curves for a straight line (left) and a degree-12 polynomial (right) on the running example, averaged over 40 training sets of each size (log scales). The dotted line is the noise level, the best possible error. Left, high bias: the two curves meet within a few dozen points and flatten out together, far above the noise level. Right, high variance: a large gap with little data, which closes slowly as the training set grows."
+#| fig-alt: "Two panels plotting mean squared error on a logarithmic axis against training-set size. Left panel, degree 1, from 3 to 480 points: training error starts low and validation error high, they meet by about 30 points and stay together near 0.3, well above a dotted noise line at 0.09. Right panel, degree 12, from 20 to 480 points: validation error starts far above training error and falls toward the noise line as the training set grows, while training error rises toward it."
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.7), sharey=True)
+for ax, degree, title, ticks in [(axes[0], 1, "degree 1: high bias", [3, 10, 30, 100, 300]),
+                                 (axes[1], 12, "degree 12: high variance", [20, 50, 100, 200, 500])]:
+    tr_curve, va_curve = lc[degree]
+    ax.plot(LC_SIZES[degree], tr_curve, "o-", ms=3, color=COLORS[0], label="training error")
+    ax.plot(LC_SIZES[degree], va_curve, "s-", ms=3, color=COLORS[1], label="validation error")
+    ax.axhline(SIGMA ** 2, color="grey", ls=":", lw=1, label="noise level")
+    ax.set(xscale="log", yscale="log", title=title, xlabel="training-set size")
+    ax.xaxis.set_minor_locator(plt.NullLocator())      # no crowded minor labels on the log axis
+    ax.set_xticks(ticks, labels=[str(t) for t in ticks])
+axes[0].set_ylabel("mean squared error")
+axes[0].legend(frameon=False, fontsize=7)
+plt.show()
+```
+
+```{python}
+#| include: false
+tr1, va1 = lc[1]
+tr12, va12 = lc[12]
+assert va1[0] > 2 * tr1[0]                                                    # high bias: a gap at first...
+assert np.all(np.abs(va1 - tr1)[LC_SIZES[1] >= 30] < 0.03)                   # ...that closes quickly
+assert va1.min() > 3 * SIGMA ** 2                                             # and both stay high
+assert va12[0] > 10 * tr12[0] and va12[-1] < 1.1 * SIGMA ** 2                # high variance: big gap that closes
+assert tr12[-1] > 2 * tr12[0]                                                 # training error rises with more data
+assert va12[0] > va12[2] > va12[5] > va12[-1]                                 # validation error keeps falling
+```
+
+The two shapes mean different things.
+
+- **High bias (left).** The two curves meet quickly and flatten out *together*, at a level well above the noise floor. A flat curve isn't good news here. It means more data won't help, because the straight line has already learned all it can. Fix the model instead.
+- **High variance (right).** With little data, the training error is tiny and the validation error is large. As the training set grows, the gap closes: with more points, the noise averages out, and the polynomial can no longer bend to pass near every one of them. A validation curve that's still falling at the right edge says more data would help.
+
+In the right panel the training error *rises* as the training set grows. That's not a bug. Fitting 20 points closely is easier than fitting 500.
+
+**A weak symptom: the spread of cross-validation scores.** You'll sometimes hear that if the scores of the folds in cross-validation vary a lot, the model has high variance. Be careful with that reasoning. The spread mixes two things: how much the model changes from fold to fold, and how noisy the score on each small validation fold is. The second often dominates, so a small fold can give a wild score for a perfectly stable model. The gap between training and validation error, and the shape of the learning curve, are more reliable signals. @sec-model-evaluation covers cross-validation itself.
+
+::: {.callout-tip title="Interview tip: diagnose, then fix in order of cost"}
+A classic question: "Your model has 99% training accuracy and 70% validation accuracy. What do you do?" Name the problem first: a large gap means high variance. Then list fixes, cheapest first: regularize more or simplify the model, add data augmentation, get more data, or average models. Also say what you'd check before trusting the numbers: that the training and validation data come from the same distribution, and that nothing leaks from one into the other (@sec-features). A strong candidate diagnoses before prescribing.
+:::
+
+If you're reading after a long day, this is a good place to take a break. The rest of the chapter builds on what you've read so far: bias and variance for classifiers, then regularization, double descent and implicit regularization.
+
+### Bias and variance for classification {#sec-generalization-zero-one}
+
+Everything so far was for squared error. What about a classifier judged by accuracy? Its loss on one example is the *0-1 loss*:
+
+$$
+\ell(\hat y, y) = \mathbb{1}\{\hat y \neq y\} = \begin{cases} 0 & \text{if } \hat y = y, \\ 1 & \text{otherwise.} \end{cases}
+$$
+
+Its average is the error rate, $P(\hat y \neq y)$. Several people have tried to split it into bias and variance [@dietterich1995machine; @domingos2000unified]. Domingos's version is the one to know, because it follows the same recipe as squared error and shows exactly where classification differs.
+
+The recipe has three steps. Fix a test input $\mathbf{x}$ and imagine training the classifier on many training sets, as before.
+
+1. **The main prediction.** For squared error, the center of the predictions was their *mean*. For 0-1 loss, the natural center is the *mode*, the class predicted by the most training sets: in other words, the majority vote. Write it $y_m(\mathbf{x})$.
+2. **Bias** is the loss of the main prediction. Without label noise, $B(\mathbf{x}) = 1$ if the main prediction is wrong and 0 if it's right. So at each input, a classifier is either biased or it isn't.
+3. **Variance** is how often an individual model disagrees with the main prediction: $V(\mathbf{x}) = P_{\mathcal{D}}\big(\hat y_{\mathcal{D}}(\mathbf{x}) \neq y_m(\mathbf{x})\big)$.
+
+Side by side with squared error:
+
+| | Squared error | 0-1 loss |
+|---|---|---|
+| Expected loss | $\mathbb{E}[(y - \hat y)^2]$ | $P(\hat y \neq y)$ |
+| Main prediction | the mean of the predictions | the mode: the majority vote |
+| Bias part | $(\bar f - f)^2$, the bias squared | 1 if the main prediction is wrong, else 0 |
+| Variance | $\mathbb{E}[(\hat y - \bar f)^2]$ | $P(\hat y \neq y_m)$: how often a model disagrees with the vote |
+| How they combine | bias squared + variance + noise | variance adds where the vote is right and subtracts where it's wrong |
+
+That last row is the surprise. Take a two-class problem with no label noise. At each input,
+
+$$
+P(\hat y \neq y) = \begin{cases} V(\mathbf{x}) & \text{if } B(\mathbf{x}) = 0, \\ 1 - V(\mathbf{x}) & \text{if } B(\mathbf{x}) = 1. \end{cases}
+$$ {#eq-generalization-zero-one}
+
+Why? If the main prediction is right, a model errs exactly when it disagrees with the main prediction, which happens with probability $V$. If the main prediction is wrong, then with only two classes, disagreeing with it means being *right*. So a model errs with probability $1 - V$.
+
+Let's see it with numbers. We train a classifier on five training sets and look at two test inputs. At both, the five models predict 1, 1, 0, 1 and 0, so the vote is 1 and the variance is $2/5 = 0.4$.
+
+- At the first input the true label is 1. The vote is right, so the bias is 0. Two of the five models are wrong, an error rate of 0.4, which is $V$.
+- At the second input the true label is 0. The vote is wrong, so the bias is 1. Three of the five models are wrong, an error rate of 0.6, which is $1 - V$.
+
+If the five models had all agreed with the vote, the error would have been 0 at the first input and 1 at the second. So variance cost 0.4 at the first input and saved 0.4 at the second. (@sec-generalization-example checks this in code.)
+
+In short, variance *hurts* where the main prediction is right and *helps* where it's wrong. At a biased input, a model that wavers is right some of the time, while one that never wavers is always wrong. Squared error never works that way: there, variance always adds. It's one reason classifiers tolerate more variance than regression models do [@domingos2000unified]. It also tells you when voting over many models helps. An ideal majority vote removes the variance, which brings the error to zero where the vote is right and to one where it's wrong. Voting therefore pays off for a classifier whose vote is right at most inputs (@sec-ensembles).
+
+::: {.callout-note title="Going deeper: the general form, with label noise" collapse="true"}
+With label noise, the observed label $t$ is random even at a fixed input. Domingos measures bias against the *optimal* prediction $y^*$, the class a perfect classifier would predict there (the Bayes classifier), rather than against the observed label. Noise becomes the loss that even $y^*$ suffers, $N(\mathbf{x}) = P(t \neq y^*)$. His decomposition is then
+
+$$
+\mathbb{E}_{\mathcal{D}, t}\big[\ell(\hat y, t)\big] = c_1 N(\mathbf{x}) + B(\mathbf{x}) + c_2 V(\mathbf{x}).
+$$
+
+For squared error, $c_1 = c_2 = 1$, which gives back @eq-generalization-bvd. For two-class 0-1 loss, $c_2 = 1$ at unbiased inputs and $c_2 = -1$ at biased ones, and $c_1 = 2P_{\mathcal{D}}(\hat y = y^*) - 1$. Even noise can lower the error: at inputs where a model predicts the wrong class, a noisy label sometimes agrees with it. Domingos also gives the multiclass version, in which only some of the disagreements at a biased input land on the right class [@domingos2000unified].
+:::
+
+### Regularization: L2, L1, L0 and elastic net {#sec-generalization-regularization}
+
+Choosing a polynomial's degree is a blunt way to control capacity. You get degree 3 or degree 4, and nothing in between. Regularization gives you a dial instead.
+
+The idea is to keep the flexible model, but add a penalty for complexity to the training loss:
+
+$$
+J_\lambda(\boldsymbol\theta) = J(\boldsymbol\theta) + \lambda\, R(\boldsymbol\theta).
+$$ {#eq-generalization-regularized}
+
+Here $J$ is the training loss, as before. $R(\boldsymbol\theta)$, the *regularizer*, is a function of the parameters that's large for complex models. And $\lambda \geq 0$, the *regularization strength*, is a hyperparameter you tune on validation data. The optimizer now has to balance two goals. With $\lambda = 0$, it fits the training data as well as it can. As $\lambda$ grows, it gives up some training fit to keep $R$ small, and with a huge $\lambda$ it cares about little else. In bias–variance terms, regularization deliberately adds a little bias to remove a lot of variance. (@sec-generalization-example works a one-number version by hand, where shrinking an estimate by 20% cuts its expected error by 20%.)
+
+There are three classic regularizers, all built on norms of the weights.
+
+#### L2: shrink the weights (ridge regression, weight decay)
+
+The most common choice is half the squared $\ell_2$ norm:
+
+$$
+R(\boldsymbol\theta) = \tfrac{1}{2}\lVert\boldsymbol\theta\rVert_2^2 = \tfrac{1}{2}\sum_{j=1}^{d} \theta_j^2 .
+$$
+
+The $\tfrac{1}{2}$ is there only to make the derivative tidy: the gradient of $R$ is $\boldsymbol\theta$ itself. The penalty grows with the *square* of each weight, so it pushes hardest on the biggest weights and barely notices small ones. It nudges the optimizer toward a $\boldsymbol\theta$ that is small while still keeping the training loss small.
+
+Why should small weights mean a simpler model? The answer goes back to the smoothness measure from @sec-generalization-capacity. For a linear model $h(\mathbf{x}) = \boldsymbol\theta^\top\mathbf{x}$,
+
+$$
+\big\lvert\boldsymbol\theta^\top\mathbf{x} - \boldsymbol\theta^\top\mathbf{x}'\big\rvert
+= \big\lvert\boldsymbol\theta^\top(\mathbf{x} - \mathbf{x}')\big\rvert
+\leq \lVert\boldsymbol\theta\rVert_2\, \lVert\mathbf{x} - \mathbf{x}'\rVert_2 .
+$$
+
+The inequality is the Cauchy–Schwarz inequality, and it becomes an equality when $\mathbf{x} - \mathbf{x}'$ points in the same direction as $\boldsymbol\theta$. So the norm of the weights *is* the Lipschitz constant of a linear model. Let's put numbers on it. With weights $\boldsymbol\theta = (30, -40)$, the norm is $\sqrt{900 + 1600} = 50$, and moving the input a distance of 0.01 can move the prediction by $50 \times 0.01 = 0.5$. With weights $(0.3, -0.4)$, the norm is 0.5, and the same nudge moves the prediction by at most 0.005. A model with large weights reacts sharply to tiny changes in its input, so it can bend to fit individual noisy points. Keeping the weights small keeps it smooth.
+
+Now look at what the L2 penalty does to one step of gradient descent with learning rate $\eta$:
+
+$$
+\boldsymbol\theta \leftarrow \boldsymbol\theta - \eta\big(\nabla J(\boldsymbol\theta) + \lambda\boldsymbol\theta\big) = (1 - \eta\lambda)\,\boldsymbol\theta - \eta\,\nabla J(\boldsymbol\theta).
+$$
+
+Before taking its usual step, every weight gets multiplied by $1 - \eta\lambda$, a number a little less than 1. With $\eta = 0.1$ and $\lambda = 0.01$ the factor is 0.999, so every weight shrinks by 0.1% per step unless the data pushes back. That's why L2 regularization is called *weight decay* in deep learning. (With adaptive optimizers such as Adam, L2 and weight decay are no longer the same thing; see @sec-generalization-practical.)
+
+For linear regression with squared error, the L2 penalty gives **ridge regression** [@hoerl1970ridge]. Write $\mathbf{X}$ for the *design matrix*, with one row per training example and one column per feature, and $\mathbf{y}$ for the vector of targets. Ridge is usually written with the sum of squared errors rather than their mean:
+
+$$
+\hat{\boldsymbol\theta}_{\text{ridge}} = \arg\min_{\boldsymbol\theta}\ \lVert\mathbf{y} - \mathbf{X}\boldsymbol\theta\rVert_2^2 + \lambda\lVert\boldsymbol\theta\rVert_2^2 .
+$$
+
+Because this uses the sum of squared errors, its $\lambda$ is on a different scale from the one in @eq-generalization-regularized. With the mean squared error as $J$ and $R = \tfrac{1}{2}\lVert\boldsymbol\theta\rVert_2^2$, the same solution needs a ridge $\lambda$ of $n\lambda/2$. Libraries differ in the same way, as @sec-generalization-practical shows.
+
+Ridge has a closed form. Setting the gradient to zero gives
+
+$$
+\hat{\boldsymbol\theta}_{\text{ridge}} = (\mathbf{X}^\top\mathbf{X} + \lambda\mathbf{I})^{-1}\mathbf{X}^\top\mathbf{y}.
+$$ {#eq-generalization-ridge}
+
+Compare it with ordinary least squares, $(\mathbf{X}^\top\mathbf{X})^{-1}\mathbf{X}^\top\mathbf{y}$. Ridge adds $\lambda$ to the diagonal of $\mathbf{X}^\top\mathbf{X}$ before inverting it, and that has a second benefit. $\mathbf{X}^\top\mathbf{X}$ may not be invertible, for instance when one feature is a copy of another or when there are more features than examples. But $\mathbf{X}^\top\mathbf{X} + \lambda\mathbf{I}$ is invertible for any $\lambda > 0$. Ridge regression was invented for exactly this problem: least-squares estimates that swing wildly when features are highly correlated.
+
+Let's try it with one feature and no intercept. Then @eq-generalization-ridge becomes $\hat\theta = \sum_i x^{(i)} y^{(i)} / \big(\sum_i (x^{(i)})^2 + \lambda\big)$. Take two examples, $(x, y) = (1, 1)$ and $(2, 3)$. Then $\sum_i x^{(i)} y^{(i)} = 1 + 6 = 7$ and $\sum_i (x^{(i)})^2 = 1 + 4 = 5$. Least squares gives $7/5 = 1.4$, and ridge with $\lambda = 1$ gives $7/6 \approx 1.17$, pulled toward zero.
+
+::: {.callout-note title="Derivation" collapse="true"}
+The ridge objective is $\lVert\mathbf{y} - \mathbf{X}\boldsymbol\theta\rVert_2^2 + \lambda\lVert\boldsymbol\theta\rVert_2^2$. Its gradient with respect to $\boldsymbol\theta$ is
+
+$$
+-2\mathbf{X}^\top(\mathbf{y} - \mathbf{X}\boldsymbol\theta) + 2\lambda\boldsymbol\theta .
+$$
+
+Setting it to zero gives $(\mathbf{X}^\top\mathbf{X} + \lambda\mathbf{I})\boldsymbol\theta = \mathbf{X}^\top\mathbf{y}$, which is @eq-generalization-ridge once you multiply by the inverse.
+
+Why does the inverse always exist? For any vector $\mathbf{v}$, $\mathbf{v}^\top\mathbf{X}^\top\mathbf{X}\mathbf{v} = \lVert\mathbf{X}\mathbf{v}\rVert_2^2 \geq 0$, so every eigenvalue of $\mathbf{X}^\top\mathbf{X}$ is at least 0. Adding $\lambda\mathbf{I}$ adds $\lambda$ to every eigenvalue, so they're all at least $\lambda > 0$, and a symmetric matrix with only positive eigenvalues is invertible. The same argument shows that the objective is strictly convex, so the solution is unique.
+:::
+
+What happens as $\lambda$ shrinks toward zero? Sometimes many $\boldsymbol\theta$ fit the training data equally well. That happens whenever there are more features than examples. With a single example $\mathbf{x} = (1, 2)$ and target $y = 2$, for instance, every $\boldsymbol\theta$ on the line $\theta_1 + 2\theta_2 = 2$ fits it exactly. Ridge with a tiny $\lambda$ picks the exact fit with the smallest norm, here $(0.4, 0.8)$, the point on the line closest to the origin. In that limit the penalty acts like a *tie-breaker*: it only decides between solutions that fit equally well. For any larger $\lambda$ it's a genuine trade-off, and ridge accepts a worse fit in exchange for a smaller norm. That smallest-norm solution comes back in @sec-generalization-implicit, which draws this example.
+
+::: {.callout-note title="Going deeper: how many parameters does ridge really use?" collapse="true"}
+Ridge keeps all $d$ weights, yet with a large $\lambda$ it behaves like a smaller model. The *effective degrees of freedom* make this precise. If the singular values of $\mathbf{X}$ are $s_1, \dots, s_d$, then
+
+$$
+\operatorname{df}(\lambda) = \sum_{j=1}^{d} \frac{s_j^2}{s_j^2 + \lambda}.
+$$
+
+With $\lambda = 0$ every term is 1 (assuming $d \leq n$ and no feature is a combination of the others), so $\operatorname{df} = d$, the number of parameters. As $\lambda$ grows, each term shrinks toward 0, starting with the directions where $s_j$ is small, the directions the data says least about. So regularization turns the "number of parameters" lever continuously, instead of one parameter at a time [@hastie2009esl, Section 3.4].
+:::
+
+#### L1: set some weights to exactly zero (the lasso)
+
+Sometimes you believe only a few features matter. A model that uses 5 features out of 500 is easier to explain, cheaper to run and less likely to fit noise. L2 doesn't give you that: it shrinks weights toward zero but almost never makes any of them exactly zero. The $\ell_1$ norm does:
+
+$$
+R(\boldsymbol\theta) = \lVert\boldsymbol\theta\rVert_1 = \sum_{j=1}^{d} \lvert\theta_j\rvert .
+$$
+
+For linear regression this is the **lasso** [@tibshirani1996lasso], short for *least absolute shrinkage and selection operator*. It shrinks some weights and sets others exactly to zero, so it selects features as part of fitting.
+
+Why exact zeros? The clearest way to see it is with one weight at a time. Suppose the data alone would put a weight at $z$. With a penalty, the weight instead minimizes $\tfrac{1}{2}(\theta - z)^2 + \lambda R(\theta)$: it stays close to $z$ but pays for its size. (The derivation box below shows when the full problem splits into one such problem per weight. The lasso's usual solver also solves exactly this problem, one weight at a time.) The two penalties give strikingly different answers.
+
+- **L2**, with $R(\theta) = \tfrac{1}{2}\theta^2$: the answer is $\theta = z/(1 + \lambda)$. Every weight is divided by the same factor. It shrinks, but it never reaches zero.
+- **L1**, with $R(\theta) = \lvert\theta\rvert$: the answer is the *soft threshold*
+
+$$
+\theta = \operatorname{sign}(z)\,\max\big(\lvert z\rvert - \lambda,\ 0\big).
+$$ {#eq-generalization-soft-threshold}
+
+Every weight moves toward zero by the same amount, $\lambda$, and any weight with $\lvert z\rvert \leq \lambda$ lands exactly on zero.
+
+Here's the intuition. The slope of the L2 penalty is $\lambda\theta$, which fades away as $\theta$ approaches zero, so the push toward zero gets weaker and weaker and never finishes the job. The slope of the L1 penalty is $\lambda$ all the way down. If the data's pull on a weight is weaker than $\lambda$, the penalty wins, and the weight sits at zero.
+
+Let's plug in three weights, $\mathbf{z} = (3,\ -0.5,\ 1.2)$, with $\lambda = 1$:
+
+- L2 divides by $1 + \lambda = 2$, giving $(1.5,\ -0.25,\ 0.6)$. All three survive, all smaller.
+- L1 subtracts 1 from each magnitude and stops at zero, giving $(2,\ 0,\ 0.2)$. The middle weight is gone.
+
+```{python}
+#| label: fig-generalization-l1-l2
+#| echo: false
+#| fig-cap: "Two views of why L1 gives zeros. Left: the contours of the training loss (ellipses) around the unregularized solution, and the region the penalty allows, a disk for L2 and a diamond for L1. The solution is where the contours first touch the region: on the round edge of the disk, with both weights nonzero, but at a corner of the diamond, where one weight is exactly zero (after @tibshirani1996lasso). Right: what each penalty does to a weight that would be $z$ without it, with $\\lambda = 1$: L2 divides, L1 subtracts and stops at zero, and L0 (introduced below) keeps or drops."
+#| fig-alt: "Left panel: axes theta 1 and theta 2, tilted ellipses centered at a point in the upper right, a circle and a diamond of radius 1 centered at the origin. A dot marks where the ellipses touch the circle, at a point with both coordinates nonzero, and another where they touch the diamond, at its top corner on the theta 2 axis. Right panel: the regularized weight against z from minus 3 to 3. A dotted diagonal for no penalty, a shallower straight line for L2, a line that is flat at zero between minus 1 and 1 and parallel to the diagonal outside for L1, and a wide pale line that is zero between about minus 1.41 and 1.41 and then jumps onto the diagonal for L0."
+A_loss = np.array([[1.0, 0.3], [0.3, 0.8]])      # curvature of the training loss: tilted ellipses
+theta_ols = np.array([0.7, 2.1])                 # the unregularized solution
+def quad_loss(t):
+    diff = t - theta_ols
+    return np.einsum("...i,ij,...j->...", diff, A_loss, diff)
+
+angles = np.linspace(0, 2 * np.pi, 20001)
+circle = np.c_[np.cos(angles), np.sin(angles)]   # boundary of the L2 ball of radius 1
+diamond = circle / np.abs(circle).sum(axis=1, keepdims=True)   # boundary of the L1 ball of radius 1
+sol_l2 = circle[np.argmin(quad_loss(circle))]
+sol_l1 = diamond[np.argmin(quad_loss(diamond))]
+
+fig, (ax_g, ax_s) = plt.subplots(1, 2, figsize=(7.0, 3.0), width_ratios=[1, 1.15])
+g1, g2 = np.meshgrid(np.linspace(-1.6, 2.6, 300), np.linspace(-1.6, 2.6, 300))
+levels = sorted({quad_loss(sol_l2), quad_loss(sol_l1), 0.05, 0.4})
+ax_g.contour(g1, g2, quad_loss(np.stack([g1, g2], axis=-1)), levels=levels, colors="grey", linewidths=0.7)
+ax_g.add_patch(plt.Circle((0, 0), 1, fill=False, color=COLORS[0], lw=1.5))
+ax_g.add_patch(plt.Polygon([[1, 0], [0, 1], [-1, 0], [0, -1]], fill=False, color=COLORS[1], lw=1.5))
+ax_g.scatter(*theta_ols, marker="x", color="black", zorder=3)
+ax_g.annotate("unregularized", theta_ols, xytext=(4, 4), textcoords="offset points", fontsize=7)
+ax_g.scatter(*sol_l2, color=COLORS[0], zorder=3, label="L2 solution")
+ax_g.scatter(*sol_l1, color=COLORS[1], marker="s", zorder=3, label="L1 solution")
+ax_g.axhline(0, color="black", lw=0.5)
+ax_g.axvline(0, color="black", lw=0.5)
+ax_g.set(xlim=(-1.6, 2.6), ylim=(-1.6, 2.6), aspect="equal", xlabel="$\\theta_1$", ylabel="$\\theta_2$")
+ax_g.legend(frameon=False, fontsize=7, loc="lower right")
+
+z_line = np.linspace(-3, 3, 1201)
+lam_demo = 1.0
+hard = np.where(np.abs(z_line) > np.sqrt(2 * lam_demo), z_line, 0.0)
+hard[np.abs(np.abs(z_line) - np.sqrt(2 * lam_demo)) < 0.004] = np.nan    # don't draw the jumps as lines
+ax_s.plot(z_line, z_line, ":", color="grey", label="no penalty")
+ax_s.plot(z_line, z_line / (1 + lam_demo), color=COLORS[0], label="L2: divide by $1 + \\lambda$")
+ax_s.plot(z_line, np.sign(z_line) * np.maximum(np.abs(z_line) - lam_demo, 0), color=COLORS[1],
+          label="L1: soft threshold")
+ax_s.plot(z_line, hard, color=COLORS[2], lw=4, alpha=0.35, zorder=1,
+          label="L0: hard threshold")                               # wide and pale, so overlaps show
+ax_s.set(xlabel="weight without the penalty, $z$", ylabel="weight with the penalty")
+ax_s.legend(frameon=False, fontsize=7, loc="upper left")
+plt.show()
+```
+
+```{python}
+#| include: false
+assert abs(sol_l1[0]) < 1e-3 and sol_l1[1] > 0.99        # the L1 solution sits on a corner
+assert np.all(np.abs(sol_l2) > 0.3)                      # the L2 solution has both weights nonzero
+z_demo = np.array([3.0, -0.5, 1.2])
+np.testing.assert_allclose(z_demo / 2, [1.5, -0.25, 0.6])
+np.testing.assert_allclose(np.sign(z_demo) * np.maximum(np.abs(z_demo) - 1, 0), [2, 0, 0.2])
+np.testing.assert_allclose(np.where(np.abs(z_demo) > np.sqrt(2), z_demo, 0), [3, 0, 0])
+np.testing.assert_allclose(np.sqrt(2), 1.41, atol=5e-3)
+# The three 1-D solutions really minimize 0.5 * (theta - z)^2 + lam * R(theta), with lam = 1.
+grid_t = np.linspace(-4, 4, 800001)
+penalties = {"L2": lambda t: 0.5 * t ** 2, "L1": np.abs, "L0": lambda t: (t != 0).astype(float)}
+closed_forms = {"L2": lambda z: z / 2, "L1": lambda z: np.sign(z) * max(abs(z) - 1, 0),
+                "L0": lambda z: z if abs(z) > np.sqrt(2) else 0.0}
+for z0 in z_demo:
+    for name, R_pen in penalties.items():
+        best_t = np.array(closed_forms[name](z0))
+        objective_best = 0.5 * (best_t - z0) ** 2 + R_pen(best_t)
+        assert objective_best <= (0.5 * (grid_t - z0) ** 2 + R_pen(grid_t)).min() + 1e-9
+np.testing.assert_allclose([7 / 5, 7 / 6], [1.4, 1.17], atol=5e-3)              # the one-feature ridge example
+x_r, y_r = np.array([1.0, 2.0]), np.array([1.0, 3.0])                           # ...computed from its data
+np.testing.assert_allclose([x_r @ y_r / (x_r @ x_r), x_r @ y_r / (x_r @ x_r + 1)], [1.4, 7 / 6])
+X_2d, y_2d = np.array([[1.0, 2.0]]), np.array([2.0])                            # tiny-lambda ridge on the 2-D example
+np.testing.assert_allclose(np.linalg.solve(X_2d.T @ X_2d + 1e-9 * np.eye(2), X_2d.T @ y_2d), [0.4, 0.8], atol=1e-6)
+q3 = np.array([2.0, 4.0, 3.0, 5.0])                                             # interview question 3
+np.testing.assert_allclose([q3.mean(), (q3.mean() - 4.5) ** 2, q3.var(), (q3.mean() - 4.5) ** 2 + q3.var() + 0.25],
+                           [3.5, 1, 1.25, 2.5])
+assert 2 ** 10 == 1024 and 1e30 < 2 ** 100 < 1.3e30                             # subsets of 10 and 100 features
+sqft_per_sqm = 10.7639
+assert round(sqft_per_sqm, 1) == 10.8 and sqft_per_sqm ** 2 > 100               # square feet vs square meters
+assert np.isclose(1 - 0.1 * 0.01, 0.999)                                          # weight decay factor
+np.testing.assert_allclose([np.linalg.norm([30, -40]), np.linalg.norm([0.3, -0.4])], [50, 0.5])
+```
+
+@fig-generalization-l1-l2 shows the same thing geometrically. Penalizing the norm is equivalent to capping it: for each $\lambda$ there's a budget for the norm that gives the same solution. (Lagrange multipliers make this precise; see @sec-estimation-optim.) In the left panel, the ellipses are *contours* of the training loss, like the lines on a hiking map: every point on one ellipse has the same training loss, and the loss grows as you move out from the unregularized solution. The regularized solution is the point where the growing contours first touch the region the budget allows. The L2 region is a disk. Its edge is round, so the contours can touch it anywhere, and both weights usually end up nonzero. The L1 region is a diamond with its corners on the axes, and the contours usually touch it first at a corner, where one weight is exactly zero. In more dimensions the L1 ball has many corners and edges, which is why many weights end up at zero.
+
+Notice that $\lvert\theta\rvert$ has a kink at zero: it isn't differentiable there, and the kink is exactly what makes the zeros happen. So you can't train a lasso with plain gradient descent and expect exact zeros, because the weights would keep jumping back and forth across zero. Lasso solvers use *coordinate descent*, which updates one weight at a time with the soft threshold of @eq-generalization-soft-threshold, as scikit-learn does. Or they use *proximal gradient* methods, which take a gradient step on the training loss and then soft-threshold. What makes L1 attractive is that the lasso's objective is *convex*, meaning bowl-shaped: any local minimum is the global one, so the optimizer can't get stuck. And yet it still gives sparse solutions.
+
+::: {.callout-note title="Derivation" collapse="true"}
+**Why the one-dimensional problem is the right picture.** Suppose the columns of $\mathbf{X}$ are orthonormal, so $\mathbf{X}^\top\mathbf{X} = \mathbf{I}$, and let $\mathbf{z} = \mathbf{X}^\top\mathbf{y}$, which is then the least-squares solution. Expanding the square,
+
+$$
+\tfrac{1}{2}\lVert\mathbf{y} - \mathbf{X}\boldsymbol\theta\rVert_2^2 = \tfrac{1}{2}\lVert\mathbf{y}\rVert_2^2 - \mathbf{z}^\top\boldsymbol\theta + \tfrac{1}{2}\lVert\boldsymbol\theta\rVert_2^2 = \tfrac{1}{2}\lVert\boldsymbol\theta - \mathbf{z}\rVert_2^2 + \text{const}.
+$$
+
+All three penalties are sums over the weights, so the problem splits into $d$ separate problems of the form $\tfrac{1}{2}(\theta_j - z_j)^2 + \lambda R(\theta_j)$. (In this box the loss is half the sum of squared errors, so $\lambda$ is on that scale.) Coordinate descent solves exactly this kind of one-weight problem at each step, holding the other weights fixed.
+
+**L2.** The derivative of $\tfrac{1}{2}(\theta - z)^2 + \tfrac{\lambda}{2}\theta^2$ is $\theta - z + \lambda\theta$, which is zero at $\theta = z/(1 + \lambda)$.
+
+**L1.** Minimize $\phi(\theta) = \tfrac{1}{2}(\theta - z)^2 + \lambda\lvert\theta\rvert$. Where $\theta > 0$, the derivative is $\theta - z + \lambda$, which is zero at $\theta = z - \lambda$. That point is valid only if it's positive, meaning $z > \lambda$. In the same way, $\theta = z + \lambda$ when $z < -\lambda$. If $\lvert z\rvert \leq \lambda$, neither point is valid, and the minimum sits at the kink, $\theta = 0$. There, the slope just to the right is $\lambda - z \geq 0$ and the slope just to the left is $-\lambda - z \leq 0$, so moving either way only increases $\phi$. Together, these three cases are @eq-generalization-soft-threshold.
+
+**L0.** With $R(\theta) = 1$ if $\theta \neq 0$ and 0 otherwise, the only candidates are $\theta = 0$, which costs $\tfrac{1}{2}z^2$, and $\theta = z$, which costs $\lambda$. Keep $z$ when $\lambda < \tfrac{1}{2}z^2$, that is, when $\lvert z\rvert > \sqrt{2\lambda}$. This is *hard thresholding*.
+:::
+
+#### L0: count the weights
+
+If what you want is few features, why not penalize the number of nonzero weights directly?
+
+$$
+\lVert\boldsymbol\theta\rVert_0 = \text{the number of } j \text{ with } \theta_j \neq 0 .
+$$
+
+It's called the "$\ell_0$ norm", though it isn't a true norm (doubling $\boldsymbol\theta$ doesn't double it). It measures exactly what we care about: how many features the model $\boldsymbol\theta^\top\mathbf{x} = \sum_{j} \theta_j x_j$ actually uses. Penalizing it is called *best-subset selection*.
+
+It's rarely optimized directly. The count is piecewise constant: changing a nonzero weight a little doesn't change it at all, so its gradient is zero almost everywhere and gives an optimizer no direction to move in. It isn't convex, either. Minimizing it means searching over subsets of features, and there are $2^d$ of them, about a thousand for 10 features and about $10^{30}$ for 100. In general the problem is NP-hard [@natarajan1995sparse]. The lasso is the standard convex stand-in, and it gives sparse solutions you can actually compute.
+
+In the one-dimensional picture, L0 gives *hard thresholding*: keep $z$ unchanged if $\lvert z\rvert > \sqrt{2\lambda}$, otherwise set it to zero (the right panel of @fig-generalization-l1-l2). With $\lambda = 1$ the threshold is $\sqrt{2} \approx 1.41$, so our three weights $(3,\ -0.5,\ 1.2)$ become $(3,\ 0,\ 0)$. L0 keeps the big weight whole and drops the other two.
+
+#### Which one to use, and elastic net
+
+Two rules of thumb are a good start:
+
+- if you believe only a subset of the features matters, use L1;
+- if you believe all the features matter to varying degrees, use L2.
+
+Interviewers like to add one more case: **correlated features**. Suppose two features are nearly copies of each other, like a house's area in square feet and in square meters, each measured with a little error. The lasso tends to favor one of them, and which one can flip from one sample of the data to the next. Ridge splits the weight between them, which is more stable. **Elastic net** [@zou2005elastic] mixes the two penalties:
+
+$$
+R(\boldsymbol\theta) = \rho\,\lVert\boldsymbol\theta\rVert_1 + \frac{1 - \rho}{2}\lVert\boldsymbol\theta\rVert_2^2, \qquad 0 \leq \rho \leq 1 .
+$$
+
+It gets sparsity from the L1 part, and stable, shared weights for groups of correlated features from the L2 part. It also helps when there are more features than examples. Then the lasso can select at most $n$ features, and elastic net has no such limit [@zou2005elastic]. scikit-learn calls the mixing weight $\rho$ `l1_ratio` and the overall strength $\lambda$ `alpha`. @sec-generalization-code shows the lasso and elastic net side by side on two copies of the same feature.
+
+There's also a Bayesian way to read these penalties, and interviewers like it: L2 corresponds to a Gaussian prior on the weights and L1 to a Laplace prior. The box below explains.
+
+::: {.callout-note title="Going deeper: regularization as a prior" collapse="true"}
+Regularization has a Bayesian reading. Suppose $y = \boldsymbol\theta^\top\mathbf{x} + \varepsilon$ with Gaussian noise of variance $\sigma^2$, and before seeing any data you believe each weight is drawn from $\mathcal{N}(0, \tau^2)$. The most probable weights after seeing the data, the *maximum a posteriori* (MAP) estimate, minimize the negative log of the posterior:
+
+$$
+\frac{1}{2\sigma^2}\lVert\mathbf{y} - \mathbf{X}\boldsymbol\theta\rVert_2^2 + \frac{1}{2\tau^2}\lVert\boldsymbol\theta\rVert_2^2 + \text{const}.
+$$
+
+Multiply by $2\sigma^2$, and that's ridge with $\lambda = \sigma^2/\tau^2$. A strong belief that the weights are small (a small $\tau$) means a large $\lambda$. A Laplace prior, with density proportional to $e^{-\lvert\theta_j\rvert / b}$, gives the lasso in the same way, written as $\lVert\mathbf{y} - \mathbf{X}\boldsymbol\theta\rVert_2^2 + \lambda\lVert\boldsymbol\theta\rVert_1$ with $\lambda = 2\sigma^2/b$. The Laplace density has a sharp peak at zero, the probabilistic version of the L1 kink. One caution: only the MAP estimate is sparse. Under a Laplace prior the posterior mean is not, so "the lasso is Bayesian" is true only in this limited sense. @sec-estimation-optim covers MAP estimation.
+:::
+
+#### Choosing $\lambda$
+
+$\lambda$ is a hyperparameter, so you choose it on validation data, usually by trying values on a logarithmic grid such as $10^{-4}, 10^{-3}, \dots, 10^{2}$. The two ends of the grid are easy to understand. With $\lambda = 0$ you get the unregularized model, with all its variance. As $\lambda \to \infty$, every weight is forced to zero and the model predicts a constant (the intercept, which isn't penalized), with all the bias. The validation error traces the same U as before, but in reverse, since capacity *falls* as $\lambda$ grows.
+
+Why a logarithmic grid? What matters is $\lambda$'s size compared with the scale of the training loss. Going from 0.001 to 0.002 barely changes the model, while going from 0.001 to 1 changes it completely. A common refinement, the *one-standard-error rule*, takes the largest $\lambda$ whose validation score is within one standard error of the best one, which gives a simpler model that's about as good. @sec-model-evaluation covers the search itself.
+
+@fig-generalization-paths shows the whole range on scikit-learn's diabetes dataset: 442 patients, 10 measurements each (age, sex, body-mass index, blood pressure and six blood-serum values), and a measure of disease progression a year later. As $\lambda$ grows, ridge moves all ten weights smoothly toward zero, though not always directly. Several of the serum measurements are strongly correlated with each other, and correlated features trade weight along the way, so a few weights even change sign before they shrink. The lasso drops the weights roughly one at a time. With correlated features a weight can grow for a while before it's dropped, or even drop out and come back with the opposite sign. The last two standing are body-mass index (`bmi`) and one of the serum measurements (`s5`).
+
+```{python}
+#| include: false
+from sklearn.datasets import load_diabetes
+from sklearn.linear_model import Lasso, Ridge
+from sklearn.preprocessing import StandardScaler
+
+diabetes = load_diabetes()
+X_db = StandardScaler().fit_transform(diabetes.data)       # every feature: mean 0, standard deviation 1
+y_db = diabetes.target
+ridge_alphas = np.geomspace(1e-2, 1e5, 60)
+lasso_alphas = np.geomspace(1e-2, 1e2, 60)
+ridge_path = np.array([Ridge(alpha=a).fit(X_db, y_db).coef_ for a in ridge_alphas])
+lasso_path = np.array([Lasso(alpha=a, max_iter=50_000).fit(X_db, y_db).coef_ for a in lasso_alphas])
+names_db = diabetes.feature_names
+two_left = [np.flatnonzero(c) for c in lasso_path if np.count_nonzero(c) == 2][0]
+assert [names_db[j] for j in two_left] == ["bmi", "s5"]
+assert np.all(np.count_nonzero(ridge_path, axis=1) == 10)          # ridge never zeroes a weight
+assert np.count_nonzero(lasso_path[-1]) == 0 and np.count_nonzero(lasso_path[0]) == 10
+# Ridge weights head to zero as a group, but correlated features trade weight: some change sign on the way.
+assert np.all(np.diff(np.linalg.norm(ridge_path, axis=1)) < 0)
+ridge_sign_flips = int(np.sum(np.sign(ridge_path[0]) != np.sign(ridge_path[-1])))
+assert ridge_sign_flips >= 2
+# Some lasso weight grows in size for a while before it's dropped, and one drops out and comes back.
+assert any(np.any(np.diff(np.abs(lasso_path[:, j])) > 1e-6) for j in range(10))
+assert np.any(np.diff(np.count_nonzero(lasso_path, axis=1)) > 0)
+returns = [j for j in range(10) if np.any((lasso_path[:-1, j] == 0) & (lasso_path[1:, j] != 0))]
+assert any(np.sign(lasso_path[0, j]) != np.sign(lasso_path[np.flatnonzero(lasso_path[:, j])[-1], j]) for j in returns)
+```
+
+```{python}
+#| label: fig-generalization-paths
+#| echo: false
+#| fig-cap: "Regularization paths on the diabetes data: the ten weights of a linear model as the regularization strength grows (log scale; scikit-learn's `alpha`). Ridge (left) moves all the weights smoothly toward zero; a few correlated ones change sign on the way. The lasso (right) sets them to zero one by one; body-mass index and the serum measurement s5 are the last to go. The two `alpha` scales differ, because the two models scale their losses differently."
+#| fig-alt: "Two panels plotting ten coefficient curves against regularization strength on a logarithmic axis. Left, ridge: all curves approach zero as alpha grows from 0.01 to 100000, several of them crossing zero on the way. Right, lasso: the curves hit zero one after another as alpha grows from 0.01 to 100; two highlighted curves, bmi and s5, stay nonzero the longest."
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.8))
+for ax, alphas, path, title in [(axes[0], ridge_alphas, ridge_path, "ridge"), (axes[1], lasso_alphas, lasso_path, "lasso")]:
+    for j, name in enumerate(names_db):
+        if name in ("bmi", "s5"):
+            ax.plot(alphas, path[:, j], lw=1.8, color=COLORS[0] if name == "bmi" else COLORS[1], label=name)
+        else:
+            ax.plot(alphas, path[:, j], lw=0.8, color="grey")
+    ax.axhline(0, color="black", lw=0.5)
+    ax.set(xscale="log", title=title, xlabel="regularization strength (alpha)")
+axes[0].set_ylabel("weight")
+axes[1].legend(frameon=False, fontsize=7)
+plt.show()
+```
+
+### Double descent {#sec-generalization-double-descent}
+
+The U-shaped curve says that past the sweet spot, more parameters mean more overfitting. Yet many of today's best models, large neural networks, have more parameters than training examples, often fit their training data exactly, and still predict well. How can both be true? The bias–variance intuition was challenged by deep learning, but the effect isn't limited to deep models. It shows up in linear models too, and that's where it's easiest to understand.
+
+Here's an experiment you can run on a laptop. We use a model halfway between linear regression and a neural network: a network with one hidden layer whose first layer is random and frozen. Each input $\mathbf{x} \in \mathbb{R}^{10}$ goes through $p$ random features $\phi_j(\mathbf{x}) = \max(0,\ \mathbf{w}_j^\top\mathbf{x})$, which are ReLU units whose weights $\mathbf{w}_j$ are drawn at random and never trained. We fit only the output weights $\boldsymbol\theta \in \mathbb{R}^p$, by least squares. So it's still linear regression, just on $p$ made-up features, and we can turn the number of parameters $p$ up and down freely. There are $n = 50$ training examples, and the target is a smooth function of the 10 inputs plus noise.
+
+A few details keep the experiment clean. The units have no offsets, so none of them is zero on every training point, which keeps the threshold we're about to meet exactly at $p = n$. Each feature is divided by $\sqrt{p}$, which keeps the model's output on the same scale as $p$ changes. And we write $p$ rather than $d$ for the number of features, to keep it apart from the 10 input dimensions. @sec-generalization-code has a short listing that runs a version of this experiment.
+
+When $p > n$ there are more unknowns than equations, so infinitely many $\boldsymbol\theta$ fit the training data exactly. We take the one with the smallest norm. (The next section shows why that's the natural choice: it's what gradient descent finds.) @fig-generalization-double-descent shows what happens.
+
+```{python}
+#| include: false
+# Double descent with random ReLU features: a one-hidden-layer network whose first layer is random and
+# frozen. Only the output weights theta are fit, by minimum-norm least squares (lam = 0) or ridge.
+rng_dd = np.random.default_rng(0)
+D_IN, N_DD, SIGMA_DD = 10, 50, 0.2
+w_lin = rng_dd.normal(0, 1, D_IN) / np.sqrt(D_IN)
+w_bend = rng_dd.normal(0, 1, (D_IN, 3)) / np.sqrt(D_IN)
+
+def g_true(X):
+    """Target of the double-descent experiment: linear plus a gentle curve."""
+    return X @ w_lin + 0.5 * np.tanh(X @ w_bend).sum(axis=1)
+
+X_dd_test = rng_dd.normal(size=(2000, D_IN))
+LAMS = [0.0, 1e-3, 1e-1]
+
+def random_features(X, W):
+    """ReLU units with random weights and no offsets, scaled by 1 / sqrt(p)."""
+    return np.maximum(0.0, X @ W) / np.sqrt(W.shape[1])
+
+def fit_rf(Phi, y, lam):
+    """Minimum-norm least squares (lam = 0) or ridge; works for any shape of Phi."""
+    if lam == 0:
+        return np.linalg.pinv(Phi) @ y
+    return Phi.T @ np.linalg.solve(Phi @ Phi.T + lam * np.eye(len(y)), y)
+
+def dd_trial(n, p, rng, keep_preds=False):
+    """One training set and one draw of random features; returns (test MSE, norm, train MSE) per lam."""
+    X = rng.normal(size=(n, D_IN))
+    y = g_true(X) + rng.normal(0, SIGMA_DD, n)
+    W = rng.normal(size=(D_IN, p)) / np.sqrt(D_IN)
+    Phi, Phi_test = random_features(X, W), random_features(X_dd_test, W)
+    out = []
+    for lam in LAMS:
+        theta = fit_rf(Phi, y, lam)
+        test_pred = Phi_test @ theta
+        out.append((np.mean((test_pred - g_true(X_dd_test)) ** 2) + SIGMA_DD ** 2,
+                    np.linalg.norm(theta), np.mean((Phi @ theta - y) ** 2)))
+        if keep_preds and lam == 0:
+            preds0 = test_pred
+    return (out, preds0) if keep_preds else out
+
+REPS, REPS_N = 30, 60
+P_GRID = np.union1d(np.unique(np.round(np.geomspace(2, 3000, 30)).astype(int)), [48, 49, 50, 51, 52, 53, 55])
+res_p = np.array([[dd_trial(N_DD, p, rng_dd) for _ in range(REPS)] for p in P_GRID])   # (P, REPS, LAMS, 3)
+dd_test = np.median(res_p[..., 0], axis=1)        # median over the draws: (P, LAMS)
+dd_norm = np.median(res_p[..., 1], axis=1)
+dd_train = np.median(res_p[..., 2], axis=1)
+
+P_FIXED = 50
+N_GRID = np.array([5, 8, 12, 16, 20, 25, 30, 35, 40, 44, 47, 50, 53, 56, 60, 70, 85, 100, 130, 170, 230, 300, 400, 500])
+res_n = np.array([[dd_trial(n, P_FIXED, rng_dd) for _ in range(REPS_N)] for n in N_GRID])
+dd_test_n = np.median(res_n[..., 0], axis=1)
+```
+
+```{python}
+#| label: fig-generalization-double-descent
+#| echo: false
+#| fig-cap: "Double descent in a random-features model with $n = 50$ training examples (medians over 30 random draws, 60 in panel c; log scales). (a) Test error against the number of parameters $p$. Without regularization ($\\lambda = 0$), the error follows the classic U, spikes at the interpolation threshold $p = n$, then falls again. From the threshold on, every unregularized model fits its training data exactly (shaded). A little ridge flattens the spike, and more removes it. (b) The norm of the fitted weights peaks at the same place. (c) With $p = 50$ fixed, the test error against the number of training examples peaks when $n$ reaches $p$: in that range, more data hurts. Here the model fits its training data exactly on the left (shaded), where $n \\leq p$. The two shapes follow @belkin2019reconciling and @nakkiran2020deep."
+#| fig-alt: "Three panels with logarithmic axes. Panel a: test error against the number of parameters from 2 to 3000. The unregularized curve falls, rises sharply to a spike near 50, then falls well below its earlier minimum; a ridge curve with lambda 0.001 shows only a small bump, and one with lambda 0.1 falls steadily. The region to the right of 50 is shaded and labeled as fitting the training data exactly. Panel b: the norm of the weights rises to a peak at 50 for the unregularized model, falls steeply and then levels off, while the norm for lambda 0.1 stays low. Panel c: test error against the number of training examples from 5 to 500, falling, rising to a peak at 50, then falling again."
+fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.6))
+styles = [("-", COLORS[0], "$\\lambda = 0$ (minimum norm)"), ("--", COLORS[2], "$\\lambda = 0.001$"),
+          ("-.", COLORS[1], "$\\lambda = 0.1$")]
+for k, (ls, color, label) in enumerate(styles):
+    axes[0].plot(P_GRID, dd_test[:, k], ls, color=color, lw=1.3, label=label)
+    axes[1].plot(P_GRID, dd_norm[:, k], ls, color=color, lw=1.3, label=label)
+for ax in axes[:2]:
+    ax.axvline(N_DD, color="black", lw=0.6, ls=":")
+    ax.axvspan(N_DD, P_GRID.max(), color="0.94", lw=0)
+    ax.set(xscale="log", yscale="log", xlabel="number of parameters $p$")
+axes[0].text(110, 1.6, "fits the training\ndata exactly", fontsize=6.5)
+axes[0].set(ylabel="test error (MSE)", title="(a) model-wise")
+axes[1].set(ylabel="norm of the weights", title="(b) size of the weights")
+axes[2].plot(N_GRID, dd_test_n[:, 0], color=COLORS[0], lw=1.3)
+axes[2].axvline(P_FIXED, color="black", lw=0.6, ls=":")
+axes[2].axvspan(N_GRID.min(), P_FIXED, color="0.94", lw=0)     # n <= p: the model fits its data exactly
+axes[2].set(xscale="log", yscale="log", xlabel="number of training examples $n$", title="(c) sample-wise ($p = 50$)")
+handles, labels = axes[0].get_legend_handles_labels()
+fig.legend(handles, labels, loc="lower center", ncol=3, frameon=False, fontsize=7)
+fig.tight_layout(rect=(0, 0.08, 1, 1))     # leave room for the shared legend below the panels
+plt.show()
+```
+
+```{python}
+#| include: false
+i_peak = int(np.argmax(dd_test[:, 0]))
+classical_min = dd_test[P_GRID < N_DD, 0].min()
+modern_min = dd_test[P_GRID > 4 * N_DD, 0].min()
+assert P_GRID[i_peak] == N_DD                                       # the spike sits at the threshold
+assert dd_test[i_peak, 0] > 5 * classical_min                       # and it is large
+assert modern_min < classical_min                                   # the second descent goes lower
+assert P_GRID[int(np.argmax(dd_norm[:, 0]))] == N_DD               # the norm peaks there too
+assert np.all(dd_train[P_GRID >= N_DD, 0] < 1e-10)                  # from the threshold on: zero training error
+assert np.all(dd_train[P_GRID < N_DD - 1, 0] > 1e-4)                # below it: not zero
+norm_past = dd_norm[P_GRID > N_DD, 0]
+assert norm_past[0] > 3 * norm_past[-1] and np.ptp(norm_past[P_GRID[P_GRID > N_DD] >= 200]) < 0.3 * norm_past[-1]
+#                                       (the norm falls steeply past the threshold, then levels off)
+near = (P_GRID >= 40) & (P_GRID <= 60)
+assert dd_test[near, 2].max() < dd_test[P_GRID <= 20, 2].min()      # lambda = 0.1: no spike at all
+assert dd_test[near, 1].max() < 0.2 * dd_test[near, 0].max()        # lambda = 0.001: a much smaller bump
+j_peak_n = int(np.argmax(dd_test_n[:, 0]))
+assert 44 <= N_GRID[j_peak_n] <= 56 and dd_test_n[j_peak_n, 0] > 3 * dd_test_n[N_GRID == 20, 0][0]
+assert dd_test_n[-1, 0] < dd_test_n[N_GRID == 20, 0][0]             # with lots of data it falls again
+```
+
+Read panel (a) from left to right.
+
+- **The classic regime** ($p < n$). The error falls as we add features, then rises as $p$ approaches $n$: the U-shaped curve from before.
+- **The interpolation threshold** ($p = n$). The error spikes. With exactly as many parameters as examples, there's one way to fit the training data exactly, and the model is forced into it. Training error is zero from here on.
+- **The second descent** ($p > n$). The error falls again, and in this example it ends up *below* the best model from the classic regime: about `{python} f"{modern_min:.2f}"` against `{python} f"{classical_min:.2f}"`. The biggest models fit the training data exactly, yet predict better than any model in the classic regime.
+
+This is *model-wise double descent* [@belkin2019reconciling]. Panel (c) shows its twin, *sample-wise double descent*: fix the model at $p = 50$ and add training examples instead. The error falls at first, rises to a peak when $n$ reaches $p$, and only then falls for good. In that middle range, more data makes the model worse. Nakkiran and colleagues found both shapes in deep networks, which is where the title of their paper comes from: "Where bigger models and more data hurt" [@nakkiran2020deep]. Hastie and colleagues worked out the exact asymptotic curves for linear regression [@hastie2022surprises].
+
+**Why the spike?** At the threshold there's exactly one way to fit the training data. With $p = n$, the training equations form a square system, $n$ equations in $n$ unknowns, with a single solution. To fit 50 noisy points exactly with exactly 50 features, the model needs large, finely balanced weights that cancel each other out on the training points. Away from those points, the same weights produce wild predictions. If you've done numerical computing, you'd say the system is *ill-conditioned*: a random square matrix is almost always close to singular, so solving the system amplifies the noise in $\mathbf{y}$. Panel (b) shows the symptom: the norm of the weights peaks at the threshold.
+
+Why does a large norm mean high variance? The huge weights are tuned to cancel the noise in this particular training set. Draw another training set, with different noise, and you get a completely different set of huge weights, and with them completely different wild predictions. That's variance: the fitted function changes a lot from one training set to the next.
+
+```{python}
+#| include: false
+# Smallest singular value of the 50 x p feature matrix: tiny when the matrix is square.
+rng_sv = np.random.default_rng(0)
+def smallest_singular_value(p):
+    X = rng_sv.normal(size=(N_DD, D_IN))
+    W = rng_sv.normal(size=(D_IN, p)) / np.sqrt(D_IN)
+    return np.linalg.svd(random_features(X, W), compute_uv=False).min()
+smin = {p: np.median([smallest_singular_value(p) for _ in range(100)]) for p in (25, 50, 100)}
+assert smin[50] < 0.01 < min(smin[25], smin[100])
+# Matrices of plain standard normal numbers behave the same way.
+gauss_smin = {p: np.median([np.linalg.svd(rng_sv.normal(size=(50, p)), compute_uv=False).min() for _ in range(100)])
+              for p in (25, 50, 100)}
+assert gauss_smin[50] < 0.15 and gauss_smin[25] > 1.5 and gauss_smin[100] > 2.5
+# Variance over training sets (and random features) rises to a peak at the threshold, then falls below its
+# value for small models. Bias squared keeps falling.
+var_p, bias2_p = {}, {}
+for p in (10, 50, 3000):
+    preds_p = np.array([dd_trial(N_DD, p, rng_dd, keep_preds=True)[1] for _ in range(60)])
+    var_p[p] = np.mean(preds_p.var(axis=0))
+    bias2_p[p] = np.mean((preds_p.mean(axis=0) - g_true(X_dd_test)) ** 2)
+assert var_p[50] > 10 * var_p[3000] and var_p[3000] < var_p[10]
+assert bias2_p[3000] < bias2_p[10]
+```
+
+::: {.callout-note title="Going deeper: the spike in terms of singular values" collapse="true"}
+A matrix's *singular values* measure how much it stretches vectors in different directions. A tiny singular value means some direction gets squashed almost flat, so undoing the matrix (solving a system with it) has to stretch that direction enormously.
+
+Write the feature matrix as $\boldsymbol\Phi = \mathbf{U}\mathbf{S}\mathbf{V}^\top$, its singular value decomposition, with singular values $s_i > 0$ and matching columns $\mathbf{u}_i$ of $\mathbf{U}$ and $\mathbf{v}_i$ of $\mathbf{V}$. The minimum-norm least-squares solution is
+
+$$
+\hat{\boldsymbol\theta} = \sum_{i} \frac{\mathbf{u}_i^\top\mathbf{y}}{s_i}\, \mathbf{v}_i .
+$$
+
+The noise in $\mathbf{y}$ has some component along every $\mathbf{u}_i$, and that component gets multiplied by $1/s_i$. When some $s_i$ is tiny, the noise along that direction is blown up. In our experiment, the smallest singular value of the $50 \times p$ feature matrix is typically about `{python} f"{smin[25]:.2f}"` for $p = 25$, `{python} f"{smin[50]:.4f}"` for $p = 50$ and `{python} f"{smin[100]:.2f}"` for $p = 100$. It's tiny when the matrix is square, and grows as the matrix gets taller or wider. That's why the spike sits at $p = n$. Matrices of plain random numbers behave the same way, which is the idealized case that @hastie2022surprises analyze.
+
+Ridge replaces each factor $1/s_i$ with $s_i / (s_i^2 + \lambda)$. That's close to $1/s_i$ for large $s_i$, but it can never exceed $1/(2\sqrt{\lambda})$, however small $s_i$ gets. So no direction can blow up, and the spike disappears.
+:::
+
+**Why the second descent?** Past the threshold there are infinitely many exact solutions, and we take the one with the smallest norm. More features means more room to find a small one. If you keep the old features and add new ones, any solution that used the old features still works, with zeros on the new ones, so the smallest possible norm can only go down. (Our experiment draws fresh features for each $p$, but panel (b) shows the same trend: the norm falls steeply past the threshold, then levels off.) Small weights mean a smoother function, as the Lipschitz bound showed, so the fitted function gets less wild as $p$ grows, and the test error falls. The fit is also spread across many features, each with a small weight, so the noise gets spread thin.
+
+**Regularization removes the spike.** Add a little ridge penalty and the spike flattens, as the dashed curve in panel (a) shows. Add more, and the curve falls almost steadily, so more parameters don't hurt. Nakkiran and colleagues proved that, for linear regression whose features are independent standard normal variables, an optimally tuned ridge penalty makes the test error fall steadily as the model or the dataset grows, and they found the same effect in experiments with more general models, neural networks included [@nakkiran2021optimal]. This is also why you rarely see the spike in practice. It needs nearly no regularization and a model trained to fit its data exactly.
+
+**Does this break the bias–variance decomposition?** No, and it's a favorite interview follow-up. @eq-generalization-bvd is an identity, so it can't break. What breaks is an assumption behind the U-shaped picture: that variance keeps growing with the number of parameters. In this experiment, the variance of the predictions is about `{python} f"{var_p[10]:.2f}"` with 10 features and about `{python} f"{var_p[3000]:.2f}"` with 3,000, lower than for the small model. At the threshold it's enormous, and how enormous depends on the luck of the draw, because a few nearly singular training sets dominate the average. (That's also why panel (a) plots medians rather than means. In the idealized case of Gaussian features, the expected variance grows without bound as $p$ approaches $n$ [@hastie2022surprises].) Measured directly in neural networks, variance also rises and then falls as the networks get wider, while bias keeps falling [@yang2020rethinking]. The number of parameters turned out to be a poor measure of capacity here. The size of the weights is a better one in this regime.
+
+### Implicit regularization {#sec-generalization-implicit}
+
+In the double-descent experiment we had to choose one of infinitely many solutions, and we took the smallest. Who makes that choice in a real model? Neural networks are often trained with only a light explicit penalty, or none, so the loss function can't be what decides. The optimizer does.
+
+The cleanest case is a theorem, not an observation. Take linear regression with more features than examples, $d > n$, the situation of $p > n$ in the experiment. The training equations $\mathbf{X}\boldsymbol\theta = \mathbf{y}$ have fewer equations than unknowns, so the system is *underdetermined* and has infinitely many exact solutions. All of them are global minima of the training loss. Together they form a flat set: a line when $d = 2$ and $n = 1$, a plane when $d = 3$ and $n = 1$, and in general a flat set with $d - n$ dimensions. Run gradient descent on the squared error, starting from $\boldsymbol\theta = \mathbf{0}$. Where does it end up?
+
+Start with the gradient of $J(\boldsymbol\theta) = \frac{1}{n}\lVert\mathbf{y} - \mathbf{X}\boldsymbol\theta\rVert_2^2$:
+
+$$
+\nabla J(\boldsymbol\theta) = -\frac{2}{n}\,\mathbf{X}^\top(\mathbf{y} - \mathbf{X}\boldsymbol\theta).
+$$
+
+Look at its form: $\mathbf{X}^\top$ times a vector. That's a weighted sum of the training inputs, the rows $\mathbf{x}^{(i)}$ of $\mathbf{X}$. So every step of gradient descent moves $\boldsymbol\theta$ by some combination of the training inputs. If $\boldsymbol\theta$ starts at zero, it stays inside the span of the training inputs forever.
+
+Among all the exact solutions, exactly one lies in that span, and it's the one with the smallest norm:
+
+$$
+\hat{\boldsymbol\theta}_{\text{min-norm}} = \mathbf{X}^\top(\mathbf{X}\mathbf{X}^\top)^{-1}\mathbf{y}.
+$$ {#eq-generalization-min-norm}
+
+(Here $\mathbf{X}\mathbf{X}^\top$ is an $n \times n$ matrix, invertible when the training inputs are linearly independent.) With a small enough learning rate, gradient descent converges to an exact solution, and the only one it can reach is this one. Started from some other point $\boldsymbol\theta_0$, it converges to the exact solution *closest to* $\boldsymbol\theta_0$.
+
+Let's do it by hand in two dimensions with one training example, $\mathbf{x} = (1, 2)$ and $y = 2$. Every $\boldsymbol\theta$ on the line $\theta_1 + 2\theta_2 = 2$ fits it exactly. Starting from zero, gradient descent moves along $(1, 2)$, the direction of the training input, so it lands where that direction meets the line: $\boldsymbol\theta = t(1, 2)$ with $t + 4t = 2$, so $t = 0.4$ and $\boldsymbol\theta = (0.4, 0.8)$. @eq-generalization-min-norm gives the same answer, $(1, 2) \times 2/5 = (0.4, 0.8)$. Its norm is $\sqrt{0.16 + 0.64} \approx 0.89$, while other exact solutions such as $(2, 0)$ and $(0, 1)$ have norms 2 and 1. Starting from $(1.5,\ -0.5)$ instead, gradient descent again moves along $(1, 2)$, this time to $(1.8,\ 0.1)$, the point on the line closest to where it started. @fig-generalization-min-norm draws both paths.
+
+```{python}
+#| label: fig-generalization-min-norm
+#| echo: false
+#| fig-cap: "Gradient descent on a problem with one equation and two unknowns. Every point on the line fits the training example exactly. Gradient descent moves along the direction of the training input, so from the origin it lands on the solution with the smallest norm (where the circle touches the line), and from another start it lands on the solution closest to that start."
+#| fig-alt: "A plane with axes theta 1 and theta 2. A straight line of exact solutions runs from upper left to lower right. A circle centered at the origin touches the line at the point 0.4, 0.8. Arrows run from the origin straight to that point, and from the point 1.5, minus 0.5 straight to the point 1.8, 0.1 on the line, both perpendicular to the line."
+x_ex, y_ex = np.array([[1.0, 2.0]]), np.array([2.0])
+
+def gd_path(start, lr=0.05, steps=40):
+    """Gradient descent on (y - x theta)^2 for the single example; returns every iterate."""
+    path, theta = [start], start.copy()
+    for _ in range(steps):
+        theta = theta + lr * 2 * x_ex.T @ (y_ex - x_ex @ theta)
+        path.append(theta.copy())
+    return np.array(path)
+
+path_zero, path_other = gd_path(np.zeros(2)), gd_path(np.array([1.5, -0.5]))
+fig, ax = plt.subplots(figsize=(3.8, 3.2))
+t1 = np.linspace(-0.8, 2.6, 2)
+ax.plot(t1, (2 - t1) / 2, color="black", lw=1.2, label="exact solutions: $\\theta_1 + 2\\theta_2 = 2$")
+ax.add_patch(plt.Circle((0, 0), np.sqrt(0.8), fill=False, color="grey", ls="--", lw=0.8))
+for path, color, label in [(path_zero, COLORS[0], "start at 0"), (path_other, COLORS[1], "start at (1.5, -0.5)")]:
+    ax.plot(path[:, 0], path[:, 1], "o-", ms=2, color=color, lw=1, label=label)
+    ax.annotate("", path[-1], path[0], arrowprops=dict(arrowstyle="->", color=color, lw=1.2))
+ax.scatter([0.4], [0.8], color=COLORS[0], zorder=3, s=25)
+ax.annotate("smallest norm\n(0.4, 0.8)", (0.4, 0.8), xytext=(10, 12), textcoords="offset points", fontsize=7)
+ax.axhline(0, color="black", lw=0.4)
+ax.axvline(0, color="black", lw=0.4)
+ax.set(xlim=(-0.9, 2.6), ylim=(-0.9, 2.0), aspect="equal", xlabel="$\\theta_1$", ylabel="$\\theta_2$")
+ax.legend(frameon=False, fontsize=6.5, loc="upper right")
+plt.show()
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(path_zero[-1], [0.4, 0.8], atol=1e-8)
+np.testing.assert_allclose(path_other[-1], [1.8, 0.1], atol=1e-8)
+np.testing.assert_allclose(x_ex.T @ np.linalg.solve(x_ex @ x_ex.T, y_ex), [0.4, 0.8])
+np.testing.assert_allclose([np.sqrt(0.8), np.linalg.norm([2, 0]), np.linalg.norm([0, 1])], [0.89, 2, 1], atol=5e-3)
+for path_chk in (path_zero, path_other):                 # each path is straight, along the input (1, 2)
+    steps_chk = path_chk - path_chk[0]
+    assert np.allclose(2 * steps_chk[:, 0] - steps_chk[:, 1], 0)
+# Ridge with a vanishing lambda gives the same minimum-norm solution (the tie-breaker).
+rng_tb = np.random.default_rng(0)
+X_tb, y_tb = rng_tb.normal(size=(10, 50)), rng_tb.normal(size=10)
+ridge_tiny = np.linalg.solve(X_tb.T @ X_tb + 1e-8 * np.eye(50), X_tb.T @ y_tb)
+np.testing.assert_allclose(ridge_tiny, np.linalg.pinv(X_tb) @ y_tb, atol=1e-5)
+```
+
+::: {.callout-note title="Derivation" collapse="true"}
+Write $\boldsymbol\theta^\star = \mathbf{X}^\top(\mathbf{X}\mathbf{X}^\top)^{-1}\mathbf{y}$.
+
+**It's an exact solution.** $\mathbf{X}\boldsymbol\theta^\star = \mathbf{X}\mathbf{X}^\top(\mathbf{X}\mathbf{X}^\top)^{-1}\mathbf{y} = \mathbf{y}$.
+
+**It has the smallest norm.** Any other exact solution can be written $\boldsymbol\theta = \boldsymbol\theta^\star + \mathbf{u}$ with $\mathbf{X}\mathbf{u} = \mathbf{0}$, which says $\mathbf{u}$ is orthogonal to every training input. Then $\mathbf{u}^\top\boldsymbol\theta^\star = (\mathbf{X}\mathbf{u})^\top(\mathbf{X}\mathbf{X}^\top)^{-1}\mathbf{y} = 0$, so $\boldsymbol\theta^\star$ and $\mathbf{u}$ are orthogonal, and by Pythagoras
+
+$$
+\lVert\boldsymbol\theta\rVert_2^2 = \lVert\boldsymbol\theta^\star\rVert_2^2 + \lVert\mathbf{u}\rVert_2^2 \geq \lVert\boldsymbol\theta^\star\rVert_2^2 ,
+$$
+
+with equality only when $\mathbf{u} = \mathbf{0}$.
+
+**Gradient descent finds it.** Each update adds $-\eta\nabla J = \frac{2\eta}{n}\mathbf{X}^\top(\mathbf{y} - \mathbf{X}\boldsymbol\theta)$, a vector of the form $\mathbf{X}^\top\mathbf{a}$, to $\boldsymbol\theta$. Starting from $\boldsymbol\theta_0$, every iterate is therefore $\boldsymbol\theta_0 + \mathbf{X}^\top\mathbf{a}$ for some $\mathbf{a}$. The loss is a convex bowl, so with a learning rate below $n/s_{\max}^2$, where $s_{\max}$ is the largest singular value of $\mathbf{X}$, gradient descent converges to an exact solution. The only exact solution of the form $\boldsymbol\theta_0 + \mathbf{X}^\top\mathbf{a}$ is
+
+$$
+\boldsymbol\theta_0 + \mathbf{X}^\top(\mathbf{X}\mathbf{X}^\top)^{-1}(\mathbf{y} - \mathbf{X}\boldsymbol\theta_0),
+$$
+
+which is $\boldsymbol\theta^\star$ when $\boldsymbol\theta_0 = \mathbf{0}$. By the same Pythagoras argument, it's the exact solution closest to $\boldsymbol\theta_0$.
+:::
+
+This is *implicit regularization*: the training algorithm prefers some solutions over others, which regularizes without any penalty in the loss. It's "implicit" because it comes from the optimizer and its starting point, not from the objective. Gradient descent from zero gives the same answer as ridge with $\lambda \to 0^+$, the tie-breaker from before. Gradient descent keeps preferring small solutions even before it converges: stopping it early keeps the weights smaller still, and for least squares, *early stopping* acts much like ridge with a $\lambda$ that shrinks the longer you train [@goodfellow2016dl, Section 7.8].
+
+A word of caution, though. First, the norm of the minimum-norm solution isn't small in any absolute sense. It's the smallest norm *among the exact solutions*, and as $p$ grows past $n$ it falls steeply and then levels off, as panel (b) of @fig-generalization-double-descent showed. Second, the effect depends on the optimizer and the starting point; that dependence is what makes it implicit. Start somewhere else and you land somewhere else. Use an optimizer such as Adam, which rescales each coordinate of the gradient differently, and its steps can leave the span of the training inputs, so it can land on a different exact solution.
+
+**Beyond least squares.** Similar results hold for other losses. Take logistic regression on data that a straight line (in general, a hyperplane) can separate perfectly. The weights never settle at a finite value, because the loss only reaches zero as they grow without bound, but their *direction* settles down. It settles on the separating line with the widest *margin*, the biggest gap between the line and the nearest training points. That's the same line a support vector machine picks (@sec-kernels-svm) [@soudry2018implicit].
+
+**What about deep networks?** There the loss isn't a simple bowl and the solution set isn't flat, so there's no tidy formula. In deep networks the implicit preferences depend on the architecture, the initialization, the learning rate and the batch size, and working them out is an active research area. The practical upshot is what you see every day: large networks often need only light explicit regularization, because the training procedure already prefers simple solutions.
+
+**But deep networks can memorize noise.** It's tempting to conclude that they don't. They do. Zhang and colleagues trained standard image classifiers on CIFAR-10, a dataset of small labeled photos, with the labels replaced by random ones. The networks reached 100% training accuracy anyway: they memorized 50,000 meaningless labels, and adding explicit regularization didn't stop them [@zhang2017understanding]. Trained on the real labels, the same networks generalize well. So the capacity to memorize is there, and what matters is which solution training finds on real data. When a model fits noisy training data exactly and still predicts well, it's called *benign overfitting*. For linear regression we know when it happens: roughly, when the data has many directions that don't matter for prediction, so the noise can be absorbed there harmlessly [@bartlett2020benign].
+
+::: {.callout-tip title="Interview tip: three facts about double descent"}
+If double descent comes up, give three facts. Where: the test error peaks at the interpolation threshold, where the number of parameters is about the number of examples. Why: there the exact fit is unique and has a huge norm, so the noise gets amplified; past it, the optimizer picks the smallest-norm fit, which gets smoother as the model grows. What to do: regularize, since tuned regularization removes the peak. Then add that the decomposition itself still holds; what fails is the idea that variance must grow with the number of parameters.
+:::
+
+## Worked example {#sec-generalization-example}
+
+This example works the central idea of regularization by hand: a little bias can buy a lot less variance.
+
+We want to estimate a quantity whose true value is $\mu = 2$ from $n = 4$ noisy measurements. Each measurement has noise variance $\sigma^2 = 4$. The obvious estimate is the sample mean $\bar y$. It's unbiased, and its variance is $\sigma^2/n = 4/4 = 1$. So its expected squared error is $0 + 1 = 1$.
+
+Now try shrinking it toward zero: use $c\,\bar y$ with $c = 0.8$.
+
+- Its average is $c\mu = 1.6$, so the bias is $1.6 - 2 = -0.4$ and its square is 0.16.
+- Its variance is $c^2\sigma^2/n = 0.64 \times 1 = 0.64$.
+- Its expected squared error is $0.16 + 0.64 = 0.80$.
+
+The shrunk estimate is wrong on average, yet its expected squared error is 20% lower than the sample mean's. The bias costs 0.16, and the variance saving is 0.36.
+
+How far should we shrink? For a general $c$, the bias is $c\mu - \mu = -(1 - c)\mu$, so its square is $(1 - c)^2\mu^2$, and the variance is $c^2\sigma^2/n$. The expected squared error is their sum:
+
+$$
+\text{error}(c) = (1 - c)^2\mu^2 + c^2\,\frac{\sigma^2}{n}.
+$$
+
+Its derivative with respect to $c$ is $-2(1 - c)\mu^2 + 2c\,\sigma^2/n$. Setting that to zero and solving for $c$ gives
+
+$$
+c^\star = \frac{\mu^2}{\mu^2 + \sigma^2/n} = \frac{4}{4 + 1} = 0.8 ,
+$$
+
+so 0.8 was the best possible choice here. Notice that $c^\star$ depends on $\mu$, which we don't know. That's why, in practice, the amount of regularization is tuned on validation data.
+
+This is ridge regression in disguise. Fit a single constant $\theta$ to the four measurements with an L2 penalty, minimizing $\sum_i (y^{(i)} - \theta)^2 + \lambda\theta^2$. Setting the derivative to zero gives $\theta = \sum_i y^{(i)}/(n + \lambda) = \frac{n}{n + \lambda}\,\bar y$. With $\lambda = 1$ that's $\frac{4}{5}\bar y = 0.8\,\bar y$, our shrunk estimate.
+
+The code checks this by simulation. It also checks the classifier example from @sec-generalization-zero-one, with a small function you could reuse on any set of predictions:
+
+```{python}
+#| label: generalization-example
+# 1. The shrunk mean: true value 2, four measurements of variance 4.
+#    Repeat the experiment 200,000 times to see the averages.
+rng = np.random.default_rng(0)
+mu, sigma2, n = 2.0, 4.0, 4
+samples = rng.normal(mu, np.sqrt(sigma2), size=(200_000, n))
+y_bar = samples.mean(axis=1)          # one estimate per experiment
+for c in [1.0, 0.8]:
+    est = c * y_bar
+    print(f"c = {c}: bias^2 = {(est.mean() - mu) ** 2:.3f}  "
+          f"variance = {est.var():.3f}  "
+          f"error = {np.mean((est - mu) ** 2):.3f}")
+
+# 2. Bias and variance for 0-1 loss at one input
+def zero_one_bv(preds, y_true):
+    """Main prediction, bias, variance and error rate at one input.
+
+    preds holds one predicted class per training set.
+    """
+    values, counts = np.unique(preds, return_counts=True)
+    main = values[np.argmax(counts)]      # the majority vote
+    bias = int(main != y_true)            # 1 if the vote is wrong
+    variance = np.mean(preds != main)     # disagreement with the vote
+    error = np.mean(preds != y_true)
+    return main, bias, variance, error
+
+preds = np.array([1, 1, 0, 1, 0])         # five models, one input
+for y_true in [1, 0]:
+    m, b, v, e = zero_one_bv(preds, y_true)
+    print(f"true label {y_true}: vote = {m}, bias = {b}, "
+          f"variance = {v:.1f}, error = {e:.1f}")
+```
+
+```{python}
+#| include: false
+for c, (b_exp, v_exp, mse_exp) in [(1.0, (0.0, 1.0, 1.0)), (0.8, (0.16, 0.64, 0.80))]:
+    est = c * y_bar
+    np.testing.assert_allclose([(est.mean() - mu) ** 2, est.var(), np.mean((est - mu) ** 2)],
+                               [b_exp, v_exp, mse_exp], atol=0.01)
+assert np.isclose(mu ** 2 / (mu ** 2 + sigma2 / n), 0.8) and np.isclose(n / (n + 1.0), 0.8)
+assert zero_one_bv(preds, 1)[1:] == (0, 0.4, 0.4) and zero_one_bv(preds, 0)[1:] == (1, 0.4, 0.6)
+# Equation (zero-one) holds for any set of two-class predictions, ties included.
+rng_zo = np.random.default_rng(1)
+for _ in range(2000):
+    p_zo = rng_zo.integers(0, 2, rng_zo.integers(1, 12))
+    for y_zo in (0, 1):
+        _, b_zo, v_zo, e_zo = zero_one_bv(p_zo, y_zo)
+        assert np.isclose(e_zo, v_zo if b_zo == 0 else 1 - v_zo)
+# The by-hand regression example in the decomposition section.
+four = np.array([2.0, 2.5, 3.0, 2.5])
+np.testing.assert_allclose([four.mean(), (four.mean() - 3) ** 2, four.var()], [2.5, 0.25, 0.125])
+assert np.isclose((four.mean() - 3) ** 2 + four.var() + 0.1, 0.475)
+```
+
+## In code {#sec-generalization-code}
+
+### Measuring bias and variance by simulation
+
+"How would you measure bias and variance?" has a two-part answer. On real data you can't measure bias, because you don't know the truth, and you can only estimate variance by resampling (@sec-generalization-diagnosis). In a simulation, where you know the truth, you can measure everything. Draw many training sets, fit the model to each, and compare the predictions with the true function and with each other. This listing does it for the polynomials of @fig-generalization-tradeoff:
+
+```{python}
+#| label: generalization-bias-variance
+from numpy.polynomial import Polynomial
+
+def f(x):
+    """The true function: one period of a sine wave."""
+    return np.sin(2 * np.pi * x)
+
+def bias_variance(degree, n=20, n_sets=1000, sigma=0.3, seed=0):
+    """Estimate (bias^2, variance, noise) by refitting many times."""
+    rng = np.random.default_rng(seed)
+    x_test = np.linspace(0, 1, 201)    # where we score every model
+    preds = np.empty((n_sets, len(x_test)))
+    for s in range(n_sets):
+        # A fresh training set: one input in each of n equal slices
+        # of [0, 1], so the inputs cover the range, and noisy labels
+        x = (np.arange(n) + rng.uniform(size=n)) / n
+        y = f(x) + rng.normal(0, sigma, n)
+        # A least-squares polynomial fit. Polynomial.fit rescales x
+        # internally, which keeps high degrees numerically stable.
+        model = Polynomial.fit(x, y, degree)
+        preds[s] = model(x_test)
+    f_bar = preds.mean(axis=0)          # the average model, per input
+    bias2 = np.mean((f_bar - f(x_test)) ** 2)
+    # Spread around the average model (var divides by n_sets)
+    variance = np.mean(preds.var(axis=0))
+    return bias2, variance, sigma ** 2
+
+print("degree   bias^2  variance  noise   total")
+for degree in [1, 3, 12]:
+    b, v, s2 = bias_variance(degree)
+    print(f"{degree:6d} {b:8.4f} {v:9.4f} {s2:6.2f} {b + v + s2:7.4f}")
+```
+
+```{python}
+#| include: false
+listing_bv = {degree: bias_variance(degree) for degree in [1, 3, 12]}
+np.testing.assert_allclose([listing_bv[d][0] for d in (1, 3)], bias2_k[[1, 3]], rtol=0.1)
+np.testing.assert_allclose([listing_bv[d][1] for d in (1, 3)], var_k[[1, 3]], rtol=0.15)
+assert listing_bv[12][1] > 0.5 and listing_bv[1][0] > 0.15
+```
+
+Beyond the noise, the straight line's error is almost all bias and the degree-12 polynomial's is almost all variance, while degree 3 keeps both small. Two details are worth copying. The variance is computed at each test input across training sets, then averaged over the inputs: it's a spread *between models*, not between data points. And the noise level is known only because we chose it; on real data it's hidden inside the error.
+
+### Ridge and the lasso from scratch
+
+Ridge needs one linear solve. The lasso needs a loop: coordinate descent updates one weight at a time with the soft threshold of @eq-generalization-soft-threshold, holding the others fixed, and repeats the sweep a fixed number of times (here 1,000, plenty for the weights to settle). Both leave the intercept unpenalized by centering the data first:
+
+```{python}
+#| label: generalization-ridge-lasso
+def ridge(X, y, lam):
+    """Ridge regression; returns (weights, intercept)."""
+    # Center the data. Then the best intercept is 0, so we can fit
+    # the weights alone and leave the intercept out of the penalty.
+    x_mean, y_mean = X.mean(axis=0), y.mean()
+    Xc, yc = X - x_mean, y - y_mean
+    A = Xc.T @ Xc + lam * np.eye(X.shape[1])  # X^T X + lambda I
+    # Solving A theta = X^T y is faster and more accurate than
+    # computing the inverse of A
+    theta = np.linalg.solve(A, Xc.T @ yc)
+    # The intercept that makes the fit pass through the means
+    return theta, y_mean - x_mean @ theta
+
+def soft_threshold(z, t):
+    """Move z toward 0 by t; anything within t of 0 becomes 0."""
+    return np.sign(z) * np.maximum(np.abs(z) - t, 0.0)
+
+def lasso(X, y, lam, sweeps=1000):
+    """Lasso by coordinate descent; returns (weights, intercept).
+
+    Minimizes (1 / 2n) ||y - X theta||^2 + lam ||theta||_1, the
+    same objective as scikit-learn's Lasso(alpha=lam).
+    """
+    x_mean, y_mean = X.mean(axis=0), y.mean()
+    Xc, yc = X - x_mean, y - y_mean           # center, as in ridge
+    n, d = Xc.shape
+    theta = np.zeros(d)
+    col_sq = (Xc ** 2).sum(axis=0) / n        # (1/n) ||x_j||^2
+    for _ in range(sweeps):
+        for j in range(d):
+            # Residual with feature j's contribution added back
+            r = yc - Xc @ theta + Xc[:, j] * theta[j]
+            z = Xc[:, j] @ r / n              # the data's pull on it
+            # The text's 1-D problem, scaled by col_sq[j] (which is
+            # 1 for a standardized feature); this is its solution
+            theta[j] = soft_threshold(z, lam) / col_sq[j]
+    return theta, y_mean - x_mean @ theta
+```
+
+Let's check both against scikit-learn on the diabetes data from @fig-generalization-paths, with every feature standardized:
+
+```{python}
+#| label: generalization-ridge-lasso-check
+from sklearn.datasets import load_diabetes
+from sklearn.linear_model import Lasso, Ridge
+from sklearn.preprocessing import StandardScaler
+
+# 442 patients, 10 measurements; target: disease progression
+data = load_diabetes()
+X_db = StandardScaler().fit_transform(data.data)  # mean 0, std 1
+y_db = data.target
+
+ours_ridge, _ = ridge(X_db, y_db, lam=10.0)
+ours_lasso, _ = lasso(X_db, y_db, lam=1.0)
+sk_ridge = Ridge(alpha=10.0).fit(X_db, y_db).coef_
+sk_lasso = Lasso(alpha=1.0).fit(X_db, y_db).coef_
+for name, ours, theirs in [("ridge", ours_ridge, sk_ridge),
+                           ("lasso", ours_lasso, sk_lasso)]:
+    gap = np.abs(ours - theirs).max()
+    print(f"{name}: largest difference from scikit-learn {gap:.1e}")
+kept = [data.feature_names[j] for j in np.flatnonzero(ours_lasso)]
+print(f"the lasso keeps {len(kept)} of 10 features: {kept}")
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(ours_ridge, sk_ridge, atol=1e-8)
+np.testing.assert_allclose(ours_lasso, sk_lasso, atol=0.05)
+assert 3 <= len(kept) < 10
+```
+
+The weights agree, up to the stopping tolerance of scikit-learn's solver. Note the arguments, though: `alpha=10` in `Ridge` and `alpha=1` in `Lasso` aren't comparable strengths. `Ridge` adds its penalty to the *sum* of squared errors, while `Lasso` adds its penalty to *half the mean* squared error. @sec-generalization-practical has more on these conventions, because they cause real bugs.
+
+### Gradient descent finds the minimum-norm solution
+
+Now the theorem from @sec-generalization-implicit, checked numerically. We make a problem with 10 examples and 50 features, run plain gradient descent from zero and from a random start, and compare the results with the formulas:
+
+```{python}
+#| label: generalization-min-norm
+rng = np.random.default_rng(0)
+n, d = 10, 50                       # fewer examples than features
+X = rng.normal(size=(n, d))
+y = rng.normal(size=n)
+
+def gradient_descent(X, y, theta, lr=0.01, steps=5000):
+    """Plain gradient descent on the mean squared error."""
+    theta = theta.copy()
+    for _ in range(steps):
+        grad = -2 / len(y) * X.T @ (y - X @ theta)
+        theta -= lr * grad
+    return theta
+
+# The minimum-norm solution, X^T (X X^T)^{-1} y
+min_norm = X.T @ np.linalg.solve(X @ X.T, y)
+
+from_zero = gradient_descent(X, y, np.zeros(d))
+start = rng.normal(size=d)                # a random starting point
+from_start = gradient_descent(X, y, start)
+# The exact solution closest to start
+closest = start + X.T @ np.linalg.solve(X @ X.T, y - X @ start)
+
+for name, theta in [("from zero", from_zero),
+                    ("from start", from_start)]:
+    mse = np.mean((X @ theta - y) ** 2)
+    print(f"{name}: training MSE {mse:.0e}, "
+          f"norm {np.linalg.norm(theta):.3f}")
+print(f"minimum-norm solution: norm {np.linalg.norm(min_norm):.3f}")
+print("from zero lands on the minimum-norm solution:",
+      np.allclose(from_zero, min_norm))
+print("from start lands on the closest solution:   ",
+      np.allclose(from_start, closest))
+```
+
+```{python}
+#| include: false
+assert np.allclose(from_zero, min_norm) and np.allclose(from_start, closest)
+assert np.linalg.norm(from_start) > np.linalg.norm(min_norm)
+s_max = np.linalg.svd(X, compute_uv=False).max()
+assert 0.01 < n / s_max ** 2                       # the learning rate is below the stability limit
+# scikit-learn's LinearRegression also returns the minimum-norm solution when d > n.
+from sklearn.linear_model import LinearRegression
+assert np.allclose(LinearRegression(fit_intercept=False).fit(X, y).coef_, min_norm)
+```
+
+Both runs fit the training data exactly, but they land on different solutions. The run from zero finds the smallest one, and the run from a random start finds the one nearest its start. Nothing in the loss told them to prefer small weights; the starting point and the algorithm did. (scikit-learn's `LinearRegression` gives the same minimum-norm answer when there are more features than examples, because its least-squares solver returns the smallest solution.)
+
+### Double descent in a few lines
+
+This listing runs a simpler version of the experiment behind @fig-generalization-double-descent, with a linear target. `np.linalg.pinv` gives the minimum-norm least-squares solution whatever the shape of the feature matrix, so the same line of code works below, at and above the threshold:
+
+```{python}
+#| label: generalization-double-descent-code
+def relu_features(X, W):
+    """The frozen random hidden layer: one column per feature."""
+    return np.maximum(0, X @ W) / np.sqrt(W.shape[1])
+
+def test_error(p, n=50, d_in=10, seed=0):
+    """Test MSE of the minimum-norm fit with p random features."""
+    rng = np.random.default_rng(seed)
+    w_true = rng.normal(size=d_in) / np.sqrt(d_in)
+    X = rng.normal(size=(n, d_in))
+    X_test = rng.normal(size=(2000, d_in))
+    y = X @ w_true + 0.2 * rng.normal(size=n)      # noisy targets
+    W = rng.normal(size=(d_in, p)) / np.sqrt(d_in)  # random, frozen
+    theta = np.linalg.pinv(relu_features(X, W)) @ y
+    pred = relu_features(X_test, W) @ theta
+    # Error against the true function, plus the noise variance
+    return np.mean((pred - X_test @ w_true) ** 2) + 0.2 ** 2
+
+for p in [5, 20, 40, 50, 60, 100, 500, 2000]:
+    errors = [test_error(p, seed=s) for s in range(20)]
+    print(f"p = {p:4d}: median test MSE {np.median(errors):.3f}")
+```
+
+```{python}
+#| include: false
+dd_listing = {p: np.median([test_error(p, seed=s) for s in range(20)]) for p in [5, 20, 50, 2000]}
+assert dd_listing[50] > 3 * min(dd_listing[5], dd_listing[20])     # the spike at p = n
+assert dd_listing[2000] < min(dd_listing[5], dd_listing[20])       # the second descent goes lower
+```
+
+The error falls, spikes at $p = n = 50$, and falls again, ending below the best small model. For a quick experiment of your own, replace the `pinv` line with a ridge solve, and watch the spike disappear.
+
+### Elastic net, logistic regression and weight decay in practice
+
+This listing tells the correlated-features story from @sec-generalization-regularization in code. Each sample of data has two noisy copies of one real signal and three irrelevant features. We fit the lasso and elastic net to 20 different samples and look at how each one shares the weight between the two copies:
+
+```{python}
+#| label: generalization-elastic-net
+from sklearn.linear_model import ElasticNet
+from sklearn.pipeline import make_pipeline
+
+def two_copies(seed, n=200):
+    """Two noisy copies of one signal, plus three noise features."""
+    rng = np.random.default_rng(seed)
+    z = rng.normal(size=n)                    # the real signal
+    X = np.c_[z + 0.1 * rng.normal(size=n),   # copy 1
+              z + 0.1 * rng.normal(size=n),   # copy 2
+              rng.normal(size=(n, 3))]        # irrelevant
+    return X, 3 * z + rng.normal(size=n)
+
+models = {"lasso": Lasso(alpha=0.1, max_iter=10_000),
+          "elastic net": ElasticNet(alpha=0.1, l1_ratio=0.5,
+                                    max_iter=10_000)}
+weights = {name: [] for name in models}
+for seed in range(20):                        # 20 samples of data
+    X, y = two_copies(seed)
+    for name, model in models.items():
+        # Standardize first: the penalty treats all weights alike.
+        # make_pipeline doesn't copy the model, so after fitting,
+        # model holds the fitted weights.
+        make_pipeline(StandardScaler(), model).fit(X, y)
+        weights[name].append(model.coef_[:2])  # the two copies
+for name, w in weights.items():
+    w = np.array(w)                           # shape (20, 2)
+    print(f"{name:11s}: copy 1 gets {w[:, 0].min():.2f} to "
+          f"{w[:, 0].max():.2f}, copy 2 gets {w[:, 1].min():.2f} "
+          f"to {w[:, 1].max():.2f}")
+```
+
+```{python}
+#| include: false
+lasso_w, enet_w = np.array(weights["lasso"]), np.array(weights["elastic net"])
+lasso_spread, enet_spread = np.std(lasso_w[:, 0] - lasso_w[:, 1]), np.std(enet_w[:, 0] - enet_w[:, 1])
+assert lasso_spread > 3 * enet_spread                        # the lasso's split swings much more
+assert np.all(np.abs(enet_w[:, 0] - enet_w[:, 1]) < 0.5)     # elastic net shares the weight evenly
+assert lasso_w[:, 0].min() < 1.0 < 2.0 < lasso_w[:, 0].max()  # the lasso sometimes leans on one copy, sometimes the other
+```
+
+Across the 20 samples, the lasso's weight on each copy swings widely: in some samples it leans heavily on the first copy, and in others on the second. Elastic net gives the two copies about the same weight every time. If you plan to explain a model by its weights, that stability matters.
+
+Two more APIs are worth knowing, because each has a trap. scikit-learn's `LogisticRegression` is regularized by default, and its strength is set by `C`, the *inverse* of the strength. From version 1.8, the type of penalty is chosen with `l1_ratio` rather than the older `penalty` argument. In PyTorch, weight decay is an argument of the optimizer rather than a term you add to the loss:
+
+```{python}
+#| label: generalization-apis
+import torch
+from sklearn.linear_model import LogisticRegression
+
+# scikit-learn: C is the INVERSE of the regularization strength.
+# l1_ratio picks the penalty: 0 = L2 (the default), 1 = L1.
+l2_model = LogisticRegression(C=1.0)
+l1_model = LogisticRegression(C=0.1, l1_ratio=1.0, solver="saga")
+no_penalty = LogisticRegression(C=np.inf)
+
+# PyTorch: weight decay is an optimizer setting
+net = torch.nn.Linear(10, 1)
+# SGD: weight_decay=wd adds wd * theta to every gradient, the same
+# as adding (wd / 2) * ||theta||^2 to the loss
+sgd = torch.optim.SGD(net.parameters(), lr=0.1, weight_decay=1e-4)
+# AdamW shrinks the weights directly, outside Adam's rescaling
+adamw = torch.optim.AdamW(net.parameters(), lr=1e-3,
+                          weight_decay=0.01)
+```
+
+```{python}
+#| include: false
+# SGD's weight_decay equals an explicit (wd / 2) * ||theta||^2 term in the loss.
+torch.manual_seed(0)
+net_a, net_b = torch.nn.Linear(3, 1), torch.nn.Linear(3, 1)
+net_b.load_state_dict(net_a.state_dict())
+xb_t, yb_t = torch.randn(8, 3), torch.randn(8, 1)
+opt_a = torch.optim.SGD(net_a.parameters(), lr=0.05, weight_decay=0.1)
+opt_b = torch.optim.SGD(net_b.parameters(), lr=0.05)
+for _ in range(5):
+    opt_a.zero_grad()
+    ((net_a(xb_t) - yb_t) ** 2).mean().backward()
+    opt_a.step()
+    opt_b.zero_grad()
+    (((net_b(xb_t) - yb_t) ** 2).mean() + 0.05 * sum((w ** 2).sum() for w in net_b.parameters())).backward()
+    opt_b.step()
+assert all(torch.allclose(a, b, atol=1e-6) for a, b in zip(net_a.parameters(), net_b.parameters()))
+# With Adam, an L2 term (weight_decay in Adam) and decoupled weight decay (AdamW) give different weights.
+torch.manual_seed(0)
+net_c, net_d = torch.nn.Linear(3, 1), torch.nn.Linear(3, 1)
+net_d.load_state_dict(net_c.state_dict())
+opt_c = torch.optim.Adam(net_c.parameters(), lr=0.1, weight_decay=0.1)
+opt_d = torch.optim.AdamW(net_d.parameters(), lr=0.1, weight_decay=0.1)
+for _ in range(5):
+    for net_x, opt_x in [(net_c, opt_c), (net_d, opt_d)]:
+        opt_x.zero_grad()
+        ((net_x(xb_t) - yb_t) ** 2).mean().backward()
+        opt_x.step()
+assert not all(torch.allclose(a, b) for a, b in zip(net_c.parameters(), net_d.parameters()))
+assert torch.optim.AdamW(net.parameters()).defaults["weight_decay"] == 0.01
+# Adam(..., decoupled_weight_decay=True) takes the same steps as AdamW.
+net_e, net_f = torch.nn.Linear(3, 1), torch.nn.Linear(3, 1)
+net_f.load_state_dict(net_e.state_dict())
+opt_e = torch.optim.Adam(net_e.parameters(), lr=0.1, weight_decay=0.1, decoupled_weight_decay=True)
+opt_f = torch.optim.AdamW(net_f.parameters(), lr=0.1, weight_decay=0.1)
+for _ in range(5):
+    for net_x, opt_x in [(net_e, opt_e), (net_f, opt_f)]:
+        opt_x.zero_grad()
+        ((net_x(xb_t) - yb_t) ** 2).mean().backward()
+        opt_x.step()
+assert all(torch.allclose(a, b) for a, b in zip(net_e.parameters(), net_f.parameters()))
+# LogisticRegression minimizes C * sum(log loss) + 0.5 * ||w||^2, i.e. mean log loss + (1 / (C n)) * 0.5 * ||w||^2.
+from scipy.optimize import minimize
+from sklearn.datasets import load_breast_cancer
+X_bc, y_bc = load_breast_cancer(return_X_y=True)
+X_bc = StandardScaler().fit_transform(X_bc)[:200, :5]
+y_bc = y_bc[:200]
+C_bc = 0.5
+sk_w = LogisticRegression(C=C_bc, fit_intercept=False, tol=1e-10, max_iter=10_000).fit(X_bc, y_bc).coef_.ravel()
+def mean_loss_plus_l2(w):
+    z = X_bc @ w
+    return np.mean(np.logaddexp(0, z) - y_bc * z) + 0.5 / (C_bc * len(y_bc)) * w @ w
+my_w = minimize(mean_loss_plus_l2, np.zeros(5), method="BFGS", options={"gtol": 1e-10}).x
+np.testing.assert_allclose(sk_w, my_w, atol=1e-4)
+X_bc_all, y_bc_all = load_breast_cancer(return_X_y=True)
+X_bc_all = StandardScaler().fit_transform(X_bc_all)
+l1_fit = LogisticRegression(C=0.1, l1_ratio=1.0, solver="saga", max_iter=10_000).fit(X_bc_all, y_bc_all)
+l2_fit = LogisticRegression(C=0.1).fit(X_bc_all, y_bc_all)
+assert np.count_nonzero(l1_fit.coef_) < 15 and np.count_nonzero(l2_fit.coef_) == 30   # L1 zeroes weights, L2 doesn't
+# With d > n, the lasso keeps at most n features.
+rng_lm = np.random.default_rng(0)
+X_lm, y_lm = rng_lm.normal(size=(20, 100)), rng_lm.normal(size=20)
+assert np.count_nonzero(Lasso(alpha=0.01, max_iter=100_000).fit(X_lm, y_lm).coef_) <= 20
+```
+
+## Practical notes {#sec-generalization-practical}
+
+**Fixing a model.** Diagnose first (@sec-generalization-diagnosis), then pick from the right column:
+
+| If you see | It's probably | Try, roughly cheapest first |
+|---|---|---|
+| high training error, small gap | high bias (underfitting) | a bigger model, better features, less regularization, training longer |
+| low training error, large gap | high variance (overfitting) | more regularization, a simpler model, early stopping, data augmentation, more data, bagging or other ensembles, fewer features |
+| both | both | fix the bias first, then the gap |
+| a gap that looks too good to be true, or too bad | a data problem | look for leakage, duplicates shared by the training and test sets, or a training and test distribution that differ |
+
+**Standardize the features before you regularize.** The penalty treats all weights alike, but a weight's size depends on the units of its feature. Measure a house's area in square meters instead of square feet, and its weight gets about 10.8 times larger, so an L2 penalty charges it over 100 times as much for the same effect on predictions. Standardizing each feature (subtract the mean, divide by the standard deviation) puts all the weights on the same footing. Fit the scaler on the training data only, for example inside a scikit-learn `Pipeline`, so nothing about the validation or test data leaks into training.
+
+**Don't penalize the intercept.** Shrinking the intercept toward zero would pull every prediction toward zero, which has nothing to do with complexity. Most of scikit-learn's linear models leave it unpenalized, and our from-scratch versions do the same by centering the data. The exceptions are the estimators built on the liblinear library, `LinearSVC`, `LinearSVR` and `LogisticRegression(solver="liblinear")`, which penalize the intercept like any other weight. Raising their `intercept_scaling` reduces the effect.
+
+**Know your library's conventions.** The same name can mean different strengths.
+
+- `Ridge(alpha=a)` minimizes $\lVert\mathbf{y} - \mathbf{X}\mathbf{w}\rVert_2^2 + a\lVert\mathbf{w}\rVert_2^2$, using the *sum* of squared errors.
+- `Lasso(alpha=a)` minimizes $\frac{1}{2n}\lVert\mathbf{y} - \mathbf{X}\mathbf{w}\rVert_2^2 + a\lVert\mathbf{w}\rVert_1$, using *half the mean*. So a lasso `alpha` doesn't need to grow with $n$, but a ridge `alpha` does if you want the same effect.
+- `ElasticNet(alpha=a, l1_ratio=r)` uses the lasso's scaling with the penalty $a\,r\lVert\mathbf{w}\rVert_1 + \tfrac{1}{2}a(1 - r)\lVert\mathbf{w}\rVert_2^2$.
+- `LogisticRegression(C=c)` and `SVC(C=c)` put the constant on the *loss*: they minimize $c\sum_i \ell_i + \tfrac{1}{2}\lVert\mathbf{w}\rVert_2^2$. Dividing through by $cn$ shows that this is the mean loss plus $\lambda \cdot \tfrac{1}{2}\lVert\mathbf{w}\rVert_2^2$ with $\lambda = 1/(cn)$. A *smaller* `C` means *stronger* regularization. Logistic regression is regularized by default (`C=1`, L2), which surprises people who expect plain maximum likelihood. In scikit-learn 1.8 and later, pick the penalty with `l1_ratio` (0 for L2, 1 for L1, anything between for elastic net), and use `C=np.inf` for no penalty; the old `penalty` argument is deprecated.
+
+**Weight decay is not L2 regularization with Adam.** For plain SGD the two are the same: PyTorch's `weight_decay` adds $\lambda\boldsymbol\theta$ to every gradient. Adam, though, divides each coordinate of the gradient by a running estimate of its size. An L2 term in the gradient gets divided too, so weights with large gradients are regularized less than the others. *Decoupled* weight decay applies the shrinkage directly to the weights, outside that rescaling [@loshchilov2019adamw]. In PyTorch that's `torch.optim.AdamW`, whose `weight_decay` defaults to 0.01, or `torch.optim.Adam(..., decoupled_weight_decay=True)`. Many training recipes also exclude biases and normalization-layer parameters from weight decay. @sec-dl-optimization covers the optimizers.
+
+**Deep learning uses more than L2.** In practice, networks are regularized by a mix: weight decay, dropout, data augmentation, early stopping and the normalization layers all play a part (@sec-dl-regularization). Two of these are often described wrongly. Dropout doesn't make the weights sparse. It randomly zeroes *activations* during training, which works like averaging many thinned networks [@srivastava2014dropout]. And L1 penalties on weights are rare in deep networks: plain SGD doesn't produce exact zeros without proximal steps, and scattered zero weights seldom speed up dense hardware or improve accuracy.
+
+**Other model families have their own knobs.** Trees are regularized by limiting their depth and leaf size, or by pruning (@sec-decision-trees). Gradient-boosted trees add a learning rate, subsampling and the number of rounds (@sec-ensembles). In $k$-nearest neighbors, a larger $k$ is the regularizer.
+
+**Early stopping is regularization too.** Track the validation loss during training and keep the checkpoint where it was lowest. It's nearly free, and for gradient descent on least squares it behaves much like L2 [@goodfellow2016dl, Section 7.8].
+
+**Double descent in practice.** You're most likely to meet the spike when you train to zero training error with little regularization, especially with noisy labels. In deep networks its position also depends on how long you train, and it can show up over epochs as well as model size [@nakkiran2020deep]. With tuned regularization it usually disappears, so it's no reason to skip validation. If anything, it's one more reason to tune.
+
+::: {.callout-important title="In production"}
+The everyday workflow for a regularized model is short. Standardize inside a pipeline. Search $\lambda$ (or `C`, or `alpha`) on a log grid with cross-validation on the training data. Refit on all the training data with the chosen value, and check the result once on the test set. For deep networks, use AdamW with weight decay, data augmentation and early stopping on a validation set, and tune the weight decay and learning rate together, since they interact. Keep a learning curve or two in your experiment log: when someone asks whether more data would help, it answers the question.
+:::
+
+## How it compares {#sec-generalization-compare}
+
+| | L2 (ridge, weight decay) | L1 (lasso) | Elastic net | L0 (best subset) |
+|---|---|---|---|---|
+| Penalty | $\tfrac{1}{2}\lVert\boldsymbol\theta\rVert_2^2$ | $\lVert\boldsymbol\theta\rVert_1$ | $\rho\lVert\boldsymbol\theta\rVert_1 + \tfrac{1-\rho}{2}\lVert\boldsymbol\theta\rVert_2^2$ | number of nonzero weights |
+| What it does to weights | shrinks them as a whole; none exactly zero | shrinks, and sets many to zero | sparse, with correlated features sharing weight | keeps each weight whole or drops it |
+| Convex | yes | yes | yes | no |
+| Differentiable | yes | not at zero | not at zero | no: flat almost everywhere |
+| How it's solved | closed form for linear regression; any gradient method | coordinate descent, proximal gradient | coordinate descent | search over subsets; NP-hard in general |
+| Correlated features | spreads the weight | favors one, unstably | groups them | picks one |
+| Bayesian reading (MAP) | Gaussian prior | Laplace prior | between the two | not covered here |
+| Prefer when | many small effects; deep networks (as weight decay) | few features matter and you want them selected | correlated groups, or more features than examples | few features, and you need exactly $k$ of them |
+
+## Interview questions {#sec-generalization-questions}
+
+::: {.callout-tip title="Q1 (easy). What's the difference between overfitting and underfitting, and how can you tell which one your model has?" collapse="true"}
+**Answer.** Underfitting means the model is too simple for the pattern, so its training error and validation error are both high and close together. Overfitting means it has fit the training data too closely, noise included, so its training error is low but its validation error is much higher. I'd compare the two errors with each other and with a reference point, such as human performance, a strong baseline or the noise level. A learning curve adds evidence: high bias flattens out early with both curves high, and high variance shows a gap that closes slowly as data grows. The fixes go in opposite directions: more capacity for underfitting, and more data, regularization or a simpler model for overfitting.
+
+**Likely follow-up.** *What if the training error is high and the gap is large too?* Then the model has both problems. I'd fix the bias first, with a bigger model or better features, because a model that can't fit its training data won't generalize either. Then I'd close the gap with regularization or more data.
+:::
+
+::: {.callout-tip title="Q2 (easy). Explain the bias–variance trade-off." collapse="true"}
+**Answer.** Imagine training the same model on many training sets from the same distribution. Bias is how far the average of those models is from the true function, and variance is how much the individual models differ from that average. For squared error, the expected test error is exactly bias squared plus variance plus the irreducible noise. Simple models have high bias and low variance; flexible models the reverse. As capacity grows, bias falls and variance rises, so the test error is U-shaped, and we pick the capacity at the bottom using validation data. Regularization lets us slide along that curve smoothly.
+
+**Likely follow-up.** *Which of the two does more data reduce?* Variance. A fixed model family that's too simple stays too simple however much data it sees, so its bias stays.
+
+**Red flag.** Writing "bias plus variance" with no noise term, or forgetting that the bias is squared.
+:::
+
+::: {.callout-tip title="Q3 (easy). Four models trained on different training sets predict 2, 4, 3 and 5 at an input whose true value is 4.5. The noise variance is 0.25. What are the bias squared, the variance and the expected squared error?" collapse="true"}
+**Answer.** The average prediction is $(2 + 4 + 3 + 5)/4 = 3.5$, so the bias is $3.5 - 4.5 = -1$ and its square is 1. The predictions differ from 3.5 by $-1.5$, 0.5, $-0.5$ and 1.5, whose squares average to $(2.25 + 0.25 + 0.25 + 2.25)/4 = 1.25$, the variance. The expected squared error is $1 + 1.25 + 0.25 = 2.5$.
+
+**Likely follow-up.** *What if you could average models trained on many independent training sets?* The average would predict $\bar f(\mathbf{x}) = 3.5$ every time, so the variance term would vanish, leaving bias squared plus noise: $1 + 0.25 = 1.25$. Averaging removes variance but does nothing for bias. Bagging approximates this with bootstrap resamples of one training set, so in practice it removes only part of the variance.
+:::
+
+::: {.callout-tip title="Q4 (easy). Why do you need a validation set if you already have a test set?" collapse="true"}
+**Answer.** Because the test set must be used only once, to give an honest estimate of the final model's performance. If I use it to choose hyperparameters or to compare models, I'm fitting my choices to it, and its score becomes optimistic. Try enough settings and the winner may be the one that got lucky on those particular test examples. The validation set takes over the job of making choices, so the test set stays untouched. When data is scarce, cross-validation on the training data plays the role of the validation set.
+
+**Likely follow-up.** *You've already looked at the test score many times. Now what?* Treat that score as optimistic. The clean fix is a fresh test set. If that's impossible, make sure every choice from now on is made inside the training data, and estimate performance on data that played no part in any choice. Nested cross-validation automates exactly that (@sec-model-evaluation).
+:::
+
+::: {.callout-tip title="Q5 (medium). Derive the bias–variance decomposition for squared error." collapse="true"}
+**Answer.** Fix an input $\mathbf{x}$ and write $y = f + \varepsilon$, where the noise has mean 0 and variance $\sigma^2$, and let $\bar f = \mathbb{E}_{\mathcal{D}}[\hat f]$ be the average prediction over training sets. I add and subtract $f$ and $\bar f$ to get $y - \hat f = \varepsilon + (f - \bar f) + (\bar f - \hat f)$, then square and take expectations over the training set and the test noise. The squared terms give $\sigma^2$, the bias squared and the variance. The cross terms vanish: two because they contain the constant $f - \bar f$ times something with mean zero, and the third, $\mathbb{E}[\varepsilon(\bar f - \hat f)]$, because the test noise is independent of the training set. So the expected squared error is $\text{bias}^2 + \text{variance} + \sigma^2$.
+
+**Likely follow-up.** *What exactly is the expectation over?* Over training sets and the noise in the test label, at a fixed input. To get the error over the whole test distribution, I'd then average over $\mathbf{x}$. The decomposition describes the learning procedure, not one fitted model.
+:::
+
+::: {.callout-tip title="Q6 (medium). Why does L1 regularization produce sparse weights while L2 doesn't?" collapse="true"}
+**Answer.** Three ways to see it. The slope argument: the L2 penalty's slope, $\lambda\theta$, fades as a weight approaches zero, so it never pushes the weight all the way to zero, while the L1 penalty's slope stays $\lambda$ all the way down, so it pins any weight whose pull from the data is weaker than $\lambda$ exactly at zero. The formula: in one dimension, L2 gives $z/(1 + \lambda)$, a division, while L1 gives the soft threshold $\operatorname{sign}(z)\max(\lvert z\rvert - \lambda, 0)$, a subtraction that stops at zero. The geometry: the L1 ball is a diamond whose corners lie on the axes, and the loss contours usually touch it first at a corner, where some weights are zero; the L2 ball is round and has no corners.
+
+**Likely follow-up.** *Is there a probabilistic way to see the difference?* Yes. Ridge is the most probable set of weights (the MAP estimate) under a Gaussian prior on each weight, and the lasso is the MAP estimate under a Laplace prior. The Laplace density has a sharp peak at zero, the probabilistic version of the L1 kink, which is why its MAP estimate lands exactly on zero for weights the data doesn't strongly support. A stronger prior, meaning a smaller prior variance, corresponds to a larger $\lambda$.
+:::
+
+::: {.callout-tip title="Q7 (medium). Ridge, lasso or elastic net: how do you choose, and what happens with correlated features?" collapse="true"}
+**Answer.** If I expect many small effects, ridge. If I expect only a few features to matter, or I want the model to select them, the lasso. With correlated features, the lasso tends to favor one of a correlated group, and which one can flip between samples of the data, which makes the model hard to interpret. Ridge spreads the weight across the group. Elastic net mixes the two penalties, so it's sparse and keeps correlated features together, and it isn't limited to $n$ features when there are more features than examples. In practice I'd treat the choice, including elastic net's mixing ratio, as a hyperparameter and validate it.
+
+**Likely follow-up.** *What do you do before fitting any of them?* Standardize the features, because the penalty depends on their units, and leave the intercept unpenalized.
+:::
+
+::: {.callout-tip title="Q8 (medium). What does the regularization strength do, and how do you choose it?" collapse="true"}
+**Answer.** It sets the trade-off between fitting the training data and keeping the weights small. At $\lambda = 0$ I get the unregularized model, with its full variance. As $\lambda$ grows, bias rises and variance falls, and in the limit every weight is zero and the model predicts a constant. So the validation error is U-shaped in $\lambda$. I search a logarithmic grid, say from $10^{-4}$ to $10^{2}$, with cross-validation, and pick the best value. Sometimes I take the largest $\lambda$ within one standard error of the best score instead, for a simpler model that's about as good.
+
+**Likely follow-up.** *Why a logarithmic grid?* Because what matters is $\lambda$'s order of magnitude relative to the scale of the data. Going from 0.001 to 0.002 barely changes the model, while going from 0.001 to 1 changes it completely.
+:::
+
+::: {.callout-tip title="Q9 (medium). Is there a bias–variance decomposition for classification?" collapse="true"}
+**Answer.** Yes, but variance doesn't add on top of bias the way it does for squared error. The standard version, Domingos's, uses the same recipe: the main prediction is the majority vote over training sets, bias is whether that vote is wrong, and variance is how often an individual model disagrees with the vote. For two classes without label noise, the error at an input is the variance where the vote is right, and one minus the variance where the vote is wrong. So variance hurts at unbiased inputs and actually helps at biased ones. It's one reason classifiers tolerate high-variance models better than regression models do.
+
+**Likely follow-up.** *What does that imply for majority-vote ensembles?* Voting removes variance, which drives the error to zero where the vote is right and to one where it's wrong. So it helps most when the base model's vote is right at most inputs.
+:::
+
+::: {.callout-tip title="Q10 (hard). What is double descent, and does it contradict the bias–variance trade-off?" collapse="true"}
+**Answer.** As you increase the number of parameters, the test error first follows the classic U, then spikes near the interpolation threshold, where the parameters roughly equal the examples, and then falls again, sometimes below the classic minimum. At the threshold, the exact fit is unique, or nearly so, and has a huge norm, because the system is ill-conditioned, so noise gets amplified into variance. Past it, there are many exact fits and the optimizer picks the smallest-norm one, which gets smoother as the model grows. The same thing happens as you add data to a fixed model, which is sample-wise double descent. It doesn't contradict the decomposition, which is an identity. It contradicts the assumption that variance grows with the number of parameters: here the variance peaks at the threshold and then falls. Tuned regularization removes the spike.
+
+**Likely follow-up.** *Where would you actually see it?* Mostly with models trained to zero training error with little regularization, especially with label noise. In deep networks it can also appear over training epochs. With well-tuned regularization you rarely see the spike.
+:::
+
+::: {.callout-tip title="Q11 (hard). Why do overparameterized neural networks generalize, even without strong explicit regularization?" collapse="true"}
+**Answer.** Part of the answer is implicit regularization: the training procedure prefers some solutions over others. For least squares with more parameters than examples, gradient descent from zero provably converges to the minimum-norm exact solution, and on separable logistic regression it converges in direction to the maximum-margin separator. Deep networks have analogous, more complex preferences shaped by the architecture, the initialization, the learning rate and the batch size. Capacity alone can't be the explanation, because the same networks can memorize completely random labels. What matters is which solution training finds on real data. Data augmentation, early stopping and light weight decay add explicit help on top.
+
+**Likely follow-up.** *If implicit regularization is enough, why use weight decay at all?* It isn't always enough, and it doesn't always prefer what you want. Weight decay, augmentation and early stopping still usually improve validation results, so I tune them like any other hyperparameter.
+:::
+
+::: {.callout-tip title="Q12 (hard). Show that gradient descent on underdetermined least squares, started at zero, converges to the minimum-norm solution." collapse="true"}
+**Answer.** The gradient of $\frac{1}{n}\lVert\mathbf{y} - \mathbf{X}\boldsymbol\theta\rVert_2^2$ is $-\frac{2}{n}\mathbf{X}^\top(\mathbf{y} - \mathbf{X}\boldsymbol\theta)$, which always lies in the span of the training inputs, the rows of $\mathbf{X}$. Starting from zero, every iterate stays in that span. The loss is convex, so with a small enough learning rate gradient descent converges to an exact solution. The only exact solution in the span is $\mathbf{X}^\top(\mathbf{X}\mathbf{X}^\top)^{-1}\mathbf{y}$. It's also the minimum-norm one: any other solution adds a vector orthogonal to all the inputs, and by Pythagoras that only increases the norm. From a nonzero start $\boldsymbol\theta_0$, the same argument gives the exact solution closest to $\boldsymbol\theta_0$.
+
+**Likely follow-up.** *Does the same hold for Adam?* Not in general. Adam rescales each coordinate of the gradient differently, so its steps can leave the span of the training inputs, and it can converge to a different exact solution.
+:::
+
+## Common mistakes {#sec-generalization-mistakes}
+
+I made each of these mistakes in my own notes while preparing for interviews. They're common, so here they are in one place, each with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: writing loss = bias + variance, or bias squared + variance"}
+Slides often say "bias plus variance", and the noise term is easy to forget because nothing you do changes it. For squared error, the expected test error is bias *squared* plus variance plus the noise variance $\sigma^2$, and the noise is the floor no model can beat (@sec-generalization-bias-variance).
+:::
+
+::: {.callout-warning title="Mistake: treating bias and variance as properties of one model"}
+It's tempting because you only ever have one model, and "the average prediction" sounds like an average over data points. But $\bar f(\mathbf{x})$ is the average, at one input, of models trained on *different training sets*. So bias and variance describe a learning procedure: a model family, a training algorithm and a training-set size. One fitted model only has a test loss, and its prediction is one sample around $\bar f$, not $\bar f$ itself.
+:::
+
+::: {.callout-warning title="Mistake: splitting the expectation of a product"}
+In the derivation, the cross term does vanish, so writing $\mathbb{E}[XY] = \mathbb{E}[X]\,\mathbb{E}[Y]$ gives the right answer by luck. That identity needs independence. The real reasons are that one factor is a constant (so it comes out of the expectation) and that the test noise is independent of the training set.
+:::
+
+::: {.callout-warning title="Mistake: reading IID as train and test being independent of each other"}
+The phrase sounds like a statement about two datasets. It's a statement about examples: every example, training or test, is a separate draw from the same distribution. Breaking either half (correlated examples, or a test distribution that drifts) undermines the test estimate.
+:::
+
+::: {.callout-warning title="Mistake: reading a flat learning curve as good news"}
+A curve that has stopped moving looks settled. But if training and validation error have flattened out *together* far above the error you need, the model has high bias, and more data won't help. Change the model instead (@sec-generalization-diagnosis).
+:::
+
+::: {.callout-warning title="Mistake: treating the spread of cross-validation scores as a variance meter"}
+It sounds like a direct measurement of how much the model changes between samples. But the spread also includes the noise of scoring on small validation folds, which often dominates. Use the training–validation gap and the learning curve to judge variance.
+:::
+
+::: {.callout-warning title="Mistake: dropping the square in ridge"}
+The norm and the squared norm look alike on paper. Ridge penalizes $\lVert\boldsymbol\theta\rVert_2^2 = \sum_j \theta_j^2$. Penalizing the plain norm $\lVert\boldsymbol\theta\rVert_2$ is a different method, with a kink at zero and different solutions. Likewise, $\sum_j \theta_j^2$ is the *squared* norm, and its sum runs over the $d$ weights, not the $n$ examples.
+:::
+
+::: {.callout-warning title="Mistake: calling the L1 penalty differentiable"}
+It's tempting because L1 is the practical replacement for L0, which is famously hard to optimize. But $\lvert\theta\rvert$ has a kink at zero, and that kink is what produces exact zeros. L1's advantage is that it's convex and continuous. And L0's real problem isn't only that it can't be differentiated: it's flat almost everywhere, non-convex and combinatorial (@sec-generalization-regularization).
+:::
+
+::: {.callout-warning title="Mistake: believing deep networks don't memorize noise"}
+They generalize so well that it's natural to assume they ignore noise. They don't: standard networks fit completely random labels perfectly [@zhang2017understanding]. The surprise is that, trained on real labels, they still generalize. That's what implicit regularization and benign overfitting try to explain.
+:::
+
+::: {.callout-warning title="Mistake: explaining the double-descent peak with many solutions"}
+"Infinitely many exact fits" is the right description of the regime *past* the peak, where the minimum-norm choice explains the second descent. *At* the peak, the exact fit is unique, or nearly so, and forced to have a huge norm, which is what amplifies the noise (@sec-generalization-double-descent).
+:::
+
+::: {.callout-warning title="Mistake: treating 0-1 loss like squared loss"}
+The squared-error decomposition is so familiar that it's natural to expect the same for accuracy. For 0-1 loss, variance doesn't always add. The main prediction is a vote, not a mean, and variance *subtracts* from the error at inputs where the vote is wrong (@sec-generalization-zero-one).
+:::
+
+## Cheat sheet {#sec-generalization-cheatsheet}
+
+| Concept | Formula or fact |
+|---|---|
+| Generalization gap | test loss minus training loss; small for a model that generalizes |
+| Underfitting / overfitting | high training and test error / low training error, high test error |
+| Bias–variance (squared error) | $\mathbb{E}[(y - \hat f)^2] = (\bar f - f)^2 + \mathbb{E}[(\hat f - \bar f)^2] + \sigma^2$, with $\bar f = \mathbb{E}_{\mathcal{D}}[\hat f_{\mathcal{D}}]$ over training sets |
+| What fixes what | bias: more capacity, better features, less regularization. Variance: more data, simpler model, regularization, augmentation, bagging |
+| Learning curves | high bias: curves meet early and flatten high; high variance: large gap that closes with data |
+| 0-1 loss (two classes, no noise) | main prediction = vote; error = $V$ if the vote is right, $1 - V$ if it's wrong |
+| Regularized loss | $J(\boldsymbol\theta) + \lambda R(\boldsymbol\theta)$; tune $\lambda$ on a log grid with validation data |
+| Ridge | $(\mathbf{X}^\top\mathbf{X} + \lambda\mathbf{I})^{-1}\mathbf{X}^\top\mathbf{y}$; weight decay: $\boldsymbol\theta \leftarrow (1 - \eta\lambda)\boldsymbol\theta - \eta\nabla J$ |
+| Lasso | soft threshold $\operatorname{sign}(z)\max(\lvert z\rvert - \lambda, 0)$; sparse; at most $n$ features when $d > n$ |
+| Elastic net | L1 + L2; keeps correlated features together |
+| Double descent | test error peaks at $p \approx n$ (unique, huge-norm fit), then falls; tuned ridge removes the peak |
+| Implicit regularization | gradient descent from 0 on least squares $\to \mathbf{X}^\top(\mathbf{X}\mathbf{X}^\top)^{-1}\mathbf{y}$, the minimum-norm solution |
+| Five things to remember | bias is squared and noise is the floor; more data cuts variance but can't fix a too-simple model family; standardize before you penalize; L1 zeros, L2 shrinks; use the test set once |
+
+## Further reading {#sec-generalization-reading}
+
+- The CS229 lecture notes [@ma-ng-cs229-2026], in the chapters on generalization and on regularization and model selection, cover the bias–variance trade-off, double descent, regularization and implicit regularization.
+- Raschka's lecture notes [@raschka-stat451-2020], lecture 8, derive the decomposition for squared error and introduce the 0-1 loss version.
+- @hastie2009esl, Sections 3.4 and 7.3, and @james2023islp, Sections 2.2 and 6.2, are the standard textbook treatments of shrinkage methods and the bias–variance decomposition.
+- @geman1992neural introduced the bias/variance dilemma to machine learning, and @domingos2000unified gives the unified decomposition for 0-1 loss.
+- @tibshirani1996lasso, @hoerl1970ridge and @zou2005elastic are the original papers for the lasso, ridge regression and elastic net.
+- @belkin2019reconciling named double descent, @nakkiran2020deep showed how widespread it is in deep networks, and @hastie2022surprises work out its exact asymptotic shape for linear regression. @prince2023udl, Chapters 8 and 9, gives a readable modern account of double descent and regularization in deep networks.
+- @zhang2017understanding is the random-labels paper, and @bartlett2020benign explains when overfitting is benign.
