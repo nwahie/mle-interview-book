@@ -1,9 +1,1992 @@
 # Ensembles: bagging, random forests, boosting & stacking {#sec-ensembles}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** voting, bagging, boosting, AdaBoost, GBM, XGBoost, LightGBM, RF, stacking.
+```{python}
+#| include: false
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.colors import ListedColormap
+from matplotlib.ticker import FuncFormatter
 
-**Source notes:** r012–r027 (Raschka notebook).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#AA3377"]   # colorblind-safe (Paul Tol "bright")
+LIGHT2 = ListedColormap(["#C6D7EB", "#F8D0D6"])                     # matching region shades, 2 classes
+PLAIN = FuncFormatter(lambda v, _: f"{v:g}")                        # log axes labeled 1, 10, 100, not 10^0
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+```
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** on tabular data, which is most of the data companies have, ensembles of trees are usually the model to beat. Gradient-boosted trees in particular are still strong contenders against deep learning on practical tabular datasets [@grinsztajn2022why; @erickson2025tabarena]. Ensemble questions also show quickly whether you understand bias and variance or only know the API.\
+**You should be able to:** explain why averaging many models cuts variance, and why correlation between them limits the gain; work out the chance that a majority vote is wrong and the share of examples a bootstrap sample leaves out; run a round of AdaBoost and of gradient boosting by hand; derive XGBoost's leaf values and split gain; explain how histogram-based boosting finds splits fast; stack models without leaking the labels; get usable probabilities out of a tree ensemble.\
+**Prerequisites:** decision trees (@sec-decision-trees) and the bias–variance trade-off (@sec-generalization); cross-validation (@sec-model-evaluation) helps for stacking\
+**How often it comes up:** in most ML breadth rounds, and in almost every interview for tabular, ranking or ads roles · **Reading time:** about 110 minutes
 :::
+
+## The 60-second answer {#sec-ensembles-short}
+
+An ensemble combines many models into one. It works when the models make *different* mistakes, so that each one's errors get outvoted or averaged away. There are four main recipes.
+
+- **Voting** trains a few different models and lets them vote. Hard voting counts the predicted classes. Soft voting averages the predicted probabilities.
+- **Bagging** trains the same kind of model, usually a deep decision tree, on many bootstrap samples of the training data and averages the results. Averaging cancels much of each tree's variance. A **random forest** is bagging with one change: every split only looks at a random subset of the features, which makes the trees less alike and their average better.
+- **Boosting** trains models one after another, and each new model focuses on what the previous ones got wrong. AdaBoost does this by increasing the weight of misclassified examples. Gradient boosting fits each new tree to the errors left by the trees before it, the residuals, or more generally to the negative gradient of the loss (@sec-ensembles-gradient-boosting unpacks this). XGBoost, LightGBM and scikit-learn's `HistGradientBoosting` models are fast versions of gradient boosting, with extra controls against overfitting.
+- **Stacking** trains a second-level model that learns how to combine the predictions of several different models. It must learn from predictions on data those models didn't train on, or it learns to trust whichever model memorized the training set.
+
+The summary interviewers like: bagging and random forests mainly reduce variance, so they use deep trees; boosting mainly reduces bias, so it uses shallow ones. On tabular data, a tuned gradient-boosted model is usually among the strongest single models, and a random forest is the best baseline that needs almost no tuning.
+
+## Intuition {#sec-ensembles-intuition}
+
+Suppose you've built 11 spam filters, and each one is wrong on 25% of emails. You let them vote on every email. How often is the majority wrong?
+
+For the vote to go wrong, at least 6 of the 11 filters have to be wrong on the same email. If each filter makes its mistakes independently of the others, that's rare. It happens on only 3.4% of emails, as we'll work out in @sec-ensembles-voting. A committee of mediocre filters is far better than any one of them.
+
+There's a catch, and it's in the word *independently*. Filters trained on the same emails, with similar features, tend to stumble on the same hard cases: the cleverly written spam, the newsletter that looks like spam. When their mistakes overlap, the vote can't fix them. The right-hand panel of @fig-ensembles-vote shows how quickly the benefit fades. To draw it, we gave every email a hidden "difficulty" that all the filters share, so that hard emails fool many filters at once. Even a modest overlap, a correlation of 0.17 between two filters' mistakes, leaves the vote wrong 14% of the time with 11 filters, and still 11% of the time with 1,001.
+
+```{python}
+#| label: fig-ensembles-vote
+#| echo: false
+#| fig-cap: "Left: the error of a majority vote of 11 independent classifiers, against the error rate of each one (dashed: a single classifier). Voting helps only when each classifier beats a coin flip. Right: majority-vote error for classifiers that are each wrong 25% of the time, as the committee grows. Every example has a hidden difficulty shared by all the classifiers, and the legend gives the resulting correlation between two classifiers' mistakes. When the mistakes are correlated, the error stops falling."
+#| fig-alt: "Two line plots. Left: an S-shaped curve of ensemble error against base error from 0 to 1, below the diagonal line for base errors under 0.5, crossing it at 0.5, and above it beyond; a marker at base error 0.25 shows ensemble error 0.034. Right: ensemble error against the number of voters on a log scale from 1 to 1001; with zero error correlation the curve falls to zero, while curves for correlations 0.06, 0.17 and 0.31 level off at about 0.02, 0.11 and 0.17."
+from math import comb
+from scipy import integrate, stats
+
+def vote_error(M, eps):
+    """Chance that a majority of M independent voters, each wrong with probability eps, is wrong."""
+    return sum(comb(M, k) * eps**k * (1 - eps)**(M - k) for k in range(M // 2 + 1, M + 1))
+
+def vote_error_shared(M, eps, r):
+    """The same, when the voters share a hidden 'hard example' factor (latent correlation r)."""
+    t = stats.norm.ppf(eps)
+    def integrand(s):                        # s: how hard this example is
+        p = stats.norm.cdf((t - np.sqrt(r) * s) / np.sqrt(1 - r))
+        return stats.binom.sf(M // 2, M, p) * stats.norm.pdf(s)
+    return integrate.quad(integrand, -8, 8, limit=200)[0]
+
+def error_correlation(eps, r):
+    """Correlation between two voters' 0/1 mistakes under the shared-factor model."""
+    t = stats.norm.ppf(eps)
+    both = stats.multivariate_normal(mean=[0, 0], cov=[[1, r], [r, 1]]).cdf([t, t])
+    return (both - eps**2) / (eps * (1 - eps))
+
+fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(7.0, 2.8))
+eps_grid = np.linspace(0, 1, 201)
+ax_l.plot(eps_grid, [vote_error(11, e) for e in eps_grid], color=COLORS[0], label="majority of 11")
+ax_l.plot(eps_grid, eps_grid, "--", color="grey", lw=1, label="one classifier")
+ax_l.scatter([0.25], [vote_error(11, 0.25)], color=COLORS[1], zorder=3)
+ax_l.annotate(r"$0.25 \to 0.034$", (0.25, vote_error(11, 0.25)), xytext=(0.32, 0.02), fontsize=7)
+ax_l.set(xlabel="error of each classifier", ylabel="error of the vote")
+ax_l.legend(frameon=False, loc="upper left", fontsize=7)
+voters = [1, 3, 5, 11, 21, 51, 101, 201, 501, 1001]
+for k, r in enumerate([0.0, 0.1, 0.3, 0.5]):
+    errs = [vote_error(M, 0.25) if r == 0 else vote_error_shared(M, 0.25, r) for M in voters]
+    rho_err = 0.0 if r == 0 else error_correlation(0.25, r)
+    ax_r.plot(voters, errs, "o-", ms=3, color=COLORS[k], label=f"error correlation {rho_err:.2f}")
+ax_r.set(xscale="log", xlabel="number of voters", ylabel="error of the vote", ylim=(-0.01, 0.27))
+ax_r.xaxis.set_major_formatter(PLAIN)
+ax_r.legend(frameon=False, fontsize=7)
+plt.show()
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(vote_error(11, 0.25), 0.0343, atol=5e-5)
+np.testing.assert_allclose(comb(11, 6) * 0.25**6 * 0.75**5, 0.0268, atol=5e-5)            # six wrong, five right
+np.testing.assert_allclose(vote_error(11, 0.25) - comb(11, 6) * 0.25**6 * 0.75**5, 0.0076, atol=5e-5)
+np.testing.assert_allclose(1 - vote_error(11, 0.25), 0.966, atol=5e-4)
+np.testing.assert_allclose(vote_error(11, 0.55), 0.633, atol=5e-4)
+np.testing.assert_allclose(error_correlation(0.25, 0.3), 0.17, atol=5e-3)
+np.testing.assert_allclose([vote_error_shared(11, 0.25, 0.3), vote_error_shared(1001, 0.25, 0.3)], [0.14, 0.11], atol=5e-3)
+assert vote_error(101, 0.25) < 1e-6
+# The shared-factor model, checked by simulation: 11 voters, latent correlation 0.3
+rng_v = np.random.default_rng(0)
+z = np.sqrt(0.3) * rng_v.standard_normal((200_000, 1)) + np.sqrt(0.7) * rng_v.standard_normal((200_000, 11))
+wrong_v = z < stats.norm.ppf(0.25)
+assert abs(wrong_v.mean() - 0.25) < 3e-3 and abs((wrong_v.sum(1) > 5.5).mean() - vote_error_shared(11, 0.25, 0.3)) < 3e-3
+assert abs(np.corrcoef(wrong_v[:, 0], wrong_v[:, 1])[0, 1] - error_correlation(0.25, 0.3)) < 1e-2
+```
+
+The left panel shows a second condition. Voting only helps when each filter is better than a coin flip. If each one were wrong 55% of the time, the majority of 11 would be wrong 63% of the time, which is worse than any single filter.
+
+So an ensemble needs two things from its members: each should be decent on its own, and they should make *different* mistakes. Every method in this chapter is a recipe for getting both.
+
+- **Bagging** gets different models by training each one on a different random resample of the data.
+- **Random forests** add more randomness, by letting each split see only some of the features.
+- **Boosting** builds each new model to focus on the examples the earlier ones got wrong.
+- **Stacking** combines models built by different algorithms, and learns how much to trust each.
+
+## How it works {#sec-ensembles-how}
+
+### Voting {#sec-ensembles-voting}
+
+The simplest ensemble trains a few models on the same data and lets them vote. Write $f_1, \dots, f_M$ for the $M$ trained models, and $f_m(\mathbf{x})$ for the class that model $m$ predicts for an example $\mathbf{x}$. **Hard voting**, also called *majority voting*, predicts the most common answer:
+
+$$
+\hat{y} = \operatorname{mode}\{f_1(\mathbf{x}), f_2(\mathbf{x}), \dots, f_M(\mathbf{x})\}.
+$$
+
+The *mode* is the value that appears most often. If three models say "spam", "spam" and "not spam", the vote says "spam".
+
+#### Why a vote beats its members
+
+Let's make the spam-filter argument precise. Take a two-class problem and $M$ classifiers. Each one is wrong with the same probability $\varepsilon$, called its *error rate*, and they make their mistakes independently. The vote is wrong when more than half of them are wrong at once.
+
+The number of wrong classifiers then follows a *binomial distribution*: the chance that exactly $k$ of the $M$ are wrong is $\binom{M}{k} \varepsilon^k (1 - \varepsilon)^{M-k}$. Read it in three parts. $\varepsilon^k$ is the chance that $k$ particular classifiers are all wrong. $(1 - \varepsilon)^{M-k}$ is the chance that the other $M - k$ are all right. And $\binom{M}{k} = \frac{M!}{k!\,(M-k)!}$ counts the ways to choose which $k$ classifiers are the wrong ones. Adding this up over every $k$ that outvotes the rest gives the error of the vote:
+
+$$
+\varepsilon_{\text{ens}} = \sum_{k = \lfloor M/2 \rfloor + 1}^{M} \binom{M}{k}\, \varepsilon^k (1 - \varepsilon)^{M-k} .
+$$ {#eq-ensembles-vote-error}
+
+The sum starts at $\lfloor M/2 \rfloor + 1$, the smallest number of classifiers that makes a majority. (The brackets $\lfloor \cdot \rfloor$ mean "round down".) For our 11 filters with $\varepsilon = 0.25$, that's 6.
+
+Let's plug in the numbers. The first term, six wrong and five right, is $\binom{11}{6}(0.25)^6 (0.75)^5 = 462 \times 0.000244 \times 0.237 = 0.0268$. The terms for 7 to 11 wrong are smaller and add up to 0.0076. So the vote is wrong with probability $0.0268 + 0.0076 = 0.034$, and right 96.6% of the time. Each filter alone was right only 75% of the time.
+
+Two assumptions carry this result, and both matter in practice.
+
+1. **Each member must beat a coin flip.** For two classes that means $\varepsilon < 0.5$. Above 0.5 the vote amplifies the errors instead of cancelling them, as the left panel of @fig-ensembles-vote showed.
+2. **The mistakes must be independent.** Knowing that some members are wrong on an email must tell you nothing about whether the others are. (That's a stronger requirement than the mistakes being *uncorrelated*, which only rules out pairs of members tending to be wrong together.) Real models fall short of this. They learn from the same data, so they find the same examples hard, and their mistakes are *positively* correlated. Then the gain is much smaller than @eq-ensembles-vote-error promises, and beyond some point adding members stops helping.
+
+#### Soft voting
+
+Hard voting throws information away. A model that's 51% sure counts as much as a model that's 99% sure. **Soft voting** keeps the confidence: average the predicted class probabilities, and pick the class with the highest average.
+
+$$
+\hat{y} = \arg\max_{j} \sum_{m=1}^{M} w_m\, p_{m,j} .
+$$ {#eq-ensembles-soft-vote}
+
+Here $p_{m,j}$ is the probability that model $m$ gives to class $j$, and $w_m$ is an optional weight for model $m$. With equal weights, $w_m = 1/M$, this is a plain average. $\arg\max_j$ means "the class $j$ with the largest value".
+
+Let's try it. Three classifiers each give probabilities for three classes:
+
+| | class 1 | class 2 | class 3 | hard vote |
+|---|---|---|---|---|
+| classifier 1 | 0.2 | 0.2 | **0.6** | 3 |
+| classifier 2 | 0.3 | **0.4** | 0.3 | 2 |
+| classifier 3 | 0.3 | 0.3 | **0.4** | 3 |
+| sum | 0.8 | 0.9 | **1.3** | |
+
+Class 3 has the largest total, 1.3, so soft voting predicts class 3. (Dividing by 3 to get averages wouldn't change the winner.) Hard voting agrees here: classes 3, 2 and 3 give class 3 two votes out of three.
+
+But the two methods can disagree. Suppose three models give the positive class probabilities of 0.9, 0.4 and 0.45. Hard voting sees one vote for "positive" and two for "negative", and predicts negative. Soft voting averages to $(0.9 + 0.4 + 0.45)/3 = 0.583$ and predicts positive, because one confident model outweighs two that are barely leaning the other way. Soft voting usually works better, but only if the probabilities mean something. An unpruned tree's leaves each hold a single class, so it outputs probabilities of 0 or 1, and it will dominate the average. @sec-ensembles-probabilities shows how to fix probabilities like that.
+
+Weights work with either kind of vote. In hard voting, a model with weight 2 counts as two votes. In scikit-learn, `VotingClassifier(estimators, voting="hard")` is the default, and `voting="soft"` switches to averaging probabilities, which needs every model to have `predict_proba`. Equal weights, such as `weights=[1, 1, 1]` for three models, are the default in both.
+
+### Why averaging works: bias, variance and correlation {#sec-ensembles-variance}
+
+Voting explains why committees help. To see *which* errors an ensemble removes, we need the bias–variance decomposition from @sec-generalization. For squared error, the expected error of a model at a point $\mathbf{x}$ splits into three parts:
+
+$$
+\text{expected error} = \text{bias}^2 + \text{variance} + \text{noise}.
+$$
+
+In words:
+
+- **Bias** is how far the model's *average* prediction is from the truth. Imagine training the model on many different training sets drawn from the same source, and averaging its predictions at $\mathbf{x}$. If that average misses, the model is biased. Bias enters squared, so a bias of 2 adds 4 to the error.
+- **Variance** is how much the prediction jumps around from one training set to the next.
+- **Noise** is the part of the target that no model could predict, such as measurement error.
+
+@fig-ensembles-bias-variance shows the two kinds of failure. We draw three training sets from the same curved function and fit two models to each. A straight line (left) barely changes from one training set to the next, so it has low variance. But it can't bend, so it misses the curve in the same way every time: high bias. An unpruned regression tree (middle) passes through every training point, so on average it follows the curve, which means low bias. But each tree chases its own training set's noise, so the three fits look nothing alike: high variance.
+
+```{python}
+#| label: fig-ensembles-bias-variance
+#| echo: false
+#| fig-cap: "Three training sets (three colors) drawn from the same curve (dashed). Left: straight lines barely move between training sets, but all miss the curve (high bias). Middle: unpruned trees follow every point, so each fit is different (high variance). Right: bagging 200 unpruned trees per training set gives fits that stay closer to the curve and to each other. The numbers under each title are the squared bias and the variance of the predictions, averaged over $x$ and measured on 30 training sets (after @raschka-stat451-2020)."
+#| fig-alt: "Three panels with the same dashed parabola. Left: three nearly identical straight lines that cut across the parabola, with a large squared bias. Middle: three jagged step functions that follow the noisy points and differ from each other, with a large variance. Right: three smoother step curves that track the parabola more closely, with about half the tree's variance."
+from sklearn.ensemble import BaggingRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.tree import DecisionTreeRegressor
+
+def true_f(x):
+    """The curve every training set is drawn from."""
+    return 0.5 * x**2 - 1
+
+def draw_set(rng, n=40):
+    """One noisy training set from the curve."""
+    x = np.sort(rng.uniform(-3, 3, n))
+    return x[:, None], true_f(x) + rng.normal(0, 0.8, n)
+
+rng_bv = np.random.default_rng(3)
+sets = [draw_set(rng_bv) for _ in range(3)]
+grid_bv = np.linspace(-3, 3, 600)[:, None]
+models_bv = [("linear model: high bias", lambda: LinearRegression()),
+             ("unpruned tree: high variance", lambda: DecisionTreeRegressor(random_state=0)),
+             ("bagged trees: variance cut", lambda: BaggingRegressor(DecisionTreeRegressor(), n_estimators=200,
+                                                                     random_state=0))]
+# Bias and variance of each model's predictions, measured over 30 fresh training sets
+preds = {name: [] for name, _ in models_bv}
+rng_chk = np.random.default_rng(10)
+for _ in range(30):
+    x_s, y_s = draw_set(rng_chk)
+    for name, make in models_bv:
+        preds[name].append(make().fit(x_s, y_s).predict(grid_bv))
+var_bv = {name: np.var(p, axis=0).mean() for name, p in preds.items()}
+bias2_bv = {name: ((np.mean(p, axis=0) - true_f(grid_bv.ravel()))**2).mean() for name, p in preds.items()}
+fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.7), sharey=True)
+for ax, (title, make) in zip(axes, models_bv):
+    ax.plot(grid_bv, true_f(grid_bv), "--", color="black", lw=1)
+    for k, (x_s, y_s) in enumerate(sets):
+        ax.scatter(x_s, y_s, s=4, color=COLORS[k], alpha=0.5)
+        ax.plot(grid_bv, make().fit(x_s, y_s).predict(grid_bv), color=COLORS[k], lw=1)
+    ax.set(title=f"{title}\nbias$^2$ {bias2_bv[title]:.2f}, variance {var_bv[title]:.2f}", xlabel="$x$",
+           ylim=(-3, 5))
+axes[0].set_ylabel("$y$")
+plt.show()
+```
+
+```{python}
+#| include: false
+# The figure's message, measured over 30 training sets: bagging cuts the tree's variance
+# without adding much bias, and the linear model's error is mostly bias.
+lin, tree_bv, bag_bv = (name for name, _ in models_bv)
+assert 0.4 < var_bv[bag_bv] / var_bv[tree_bv] < 0.6 and bias2_bv[bag_bv] < 0.1        # "about half"
+assert abs(bias2_bv[bag_bv] - bias2_bv[tree_bv]) < 0.05                                 # bias barely moves
+assert bias2_bv[lin] > 10 * bias2_bv[tree_bv] and var_bv[lin] < var_bv[tree_bv]
+```
+
+Averaging attacks variance. Look at the right-hand panel. If we average many unpruned trees, each trained on a slightly different version of the data, much of their individual wiggling cancels out, and what's left follows the curve more closely. The numbers under the titles measure it: bagging cuts the tree's variance by about half, and the squared bias barely moves.
+
+How much does averaging help? Suppose we average $M$ models whose predictions at $\mathbf{x}$ each have variance $\sigma^2$, and every pair of them has correlation $\rho$. The variance of the average is
+
+$$
+\operatorname{Var}\left(\frac{1}{M}\sum_{m=1}^{M} f_m(\mathbf{x})\right) = \rho\, \sigma^2 + \frac{1 - \rho}{M}\, \sigma^2 .
+$$ {#eq-ensembles-variance}
+
+Here $\rho$ (the Greek letter *rho*) measures how much the models move together across training sets: 1 means they always agree, 0 means they're unrelated. Let's read the formula at its extremes, then plug in a middle case.
+
+- **Independent models, $\rho = 0$.** The first term vanishes and the variance is $\sigma^2 / M$. Averaging 100 independent models cuts the variance by a factor of 100.
+- **Identical models, $\rho = 1$.** The second term vanishes and the variance stays $\sigma^2$. Averaging copies of the same model changes nothing.
+- **In between.** Take $\sigma^2 = 1$ and $\rho = 0.5$. With 10 models the variance is $0.5 + 0.05 = 0.55$. With 100 models it's $0.5 + 0.005 = 0.505$. With 1,000 it's $0.5005$.
+
+The first term, $\rho\sigma^2$, is a *floor*. Adding members shrinks only the second term, so no number of models can push the variance below $\rho\sigma^2$ (@fig-ensembles-floor). That leaves two levers: more members, which shrinks the second term, and less correlated members, which lowers the floor. Bagging pulls the first lever. Random forests pull both.
+
+```{python}
+#| label: fig-ensembles-floor
+#| echo: false
+#| fig-cap: "Variance of an average of $M$ models, each with variance 1, for four pairwise correlations $\\rho$. Each curve levels off at its floor $\\rho$ (dotted)."
+#| fig-alt: "Line plot of variance against the number of models from 1 to 1000 on a log scale. Four curves start at 1. The curve for rho 0 falls toward zero, while the curves for rho 0.2, 0.5 and 0.8 flatten out at 0.2, 0.5 and 0.8, marked by dotted horizontal lines."
+M_grid = np.unique(np.logspace(0, 3, 60).astype(int))
+fig, ax = plt.subplots(figsize=(4.6, 2.6))
+for k, rho in enumerate([0.0, 0.2, 0.5, 0.8]):
+    ax.plot(M_grid, rho + (1 - rho) / M_grid, color=COLORS[k], label=f"$\\rho$ = {rho}")
+    ax.axhline(rho, ls=":", lw=0.8, color=COLORS[k])
+ax.set(xscale="log", xlabel="number of models $M$", ylabel="variance of the average", ylim=(-0.03, 1.03))
+ax.xaxis.set_major_formatter(PLAIN)
+ax.legend(frameon=False, fontsize=7, loc="center right", bbox_to_anchor=(1.0, 0.36))
+plt.show()
+```
+
+```{python}
+#| include: false
+# The formula and its numbers, checked by simulation: 10 standard normals with pairwise correlation 0.3
+np.testing.assert_allclose([0.5 + 0.5 / M for M in (10, 100, 1000)], [0.55, 0.505, 0.5005])
+rng_var = np.random.default_rng(1)
+shared, own = rng_var.standard_normal((400_000, 1)), rng_var.standard_normal((400_000, 10))
+draws = np.sqrt(0.3) * shared + np.sqrt(0.7) * own
+assert abs(np.corrcoef(draws[:, 0], draws[:, 1])[0, 1] - 0.3) < 0.01
+assert abs(draws.mean(axis=1).var() - (0.3 + 0.7 / 10)) < 0.01
+```
+
+::: {.callout-note title="Derivation" collapse="true"}
+The variance of a sum is the sum of all the covariances between its terms: $\operatorname{Var}\left(\sum_m X_m\right) = \sum_m \sum_l \operatorname{Cov}(X_m, X_l)$. In our sum of $M$ predictions there are $M$ terms with $m = l$, each equal to $\operatorname{Var}(X_m) = \sigma^2$. The other $M(M-1)$ terms pair two different models, and each is $\rho\sigma^2$, because a correlation is a covariance divided by the two standard deviations. Dividing the sum by $M$ divides its variance by $M^2$:
+
+$$
+\operatorname{Var}\left(\frac{1}{M}\sum_{m=1}^{M} X_m\right)
+= \frac{M\sigma^2 + M(M-1)\rho\sigma^2}{M^2}
+= \frac{\sigma^2}{M} + \frac{M-1}{M}\,\rho\sigma^2
+= \rho\sigma^2 + \frac{1-\rho}{M}\,\sigma^2 .
+$$
+
+The last step expands $\frac{M-1}{M}\rho\sigma^2 = \rho\sigma^2 - \frac{\rho\sigma^2}{M}$ and collects the two terms with $\frac{1}{M}$. @hastie2009esl [Section 15.2] use the same formula to motivate random forests.
+:::
+
+**What averaging can't fix is bias.** If every model in the average makes the same systematic mistake, so does the average: its bias is the average of the members' biases. Look at the left panel of @fig-ensembles-bias-variance again. Averaging 200 straight lines gives another straight line, which misses the curve just as badly. Bagging can't help a high-bias model like a linear model or a one-split tree. That's the job of boosting (@sec-ensembles-boosting).
+
+::: {.callout-note title="Going deeper: an ensemble beats its average member by exactly how much the members disagree" collapse="true"}
+For squared error there's an exact identity, due to @krogh1995neural. Let $F = \frac{1}{M}\sum_m f_m$ be the average prediction for one example with target $y$. Then
+
+$$
+(F - y)^2 = \frac{1}{M}\sum_{m=1}^{M} (f_m - y)^2 \;-\; \frac{1}{M}\sum_{m=1}^{M} (f_m - F)^2 .
+$$
+
+In words: the ensemble's error equals the average error of its members, minus the average squared distance of the members from the ensemble. Krogh and Vedelsby called that second term the *ambiguity*. You can check the identity by writing $f_m - y = (f_m - F) + (F - y)$, squaring, and averaging over $m$: the cross term drops out, because the $f_m - F$ add up to zero.
+
+The identity makes "accurate and diverse" precise. Members that disagree more make the ensemble better, *as long as* the disagreement doesn't come from making each member much worse. That's the trade-off a random forest tunes (@fig-ensembles-max-features).
+:::
+
+### Bagging {#sec-ensembles-bagging}
+
+Averaging needs many models trained on different data. But we have only one training set. Where do the other training sets come from?
+
+Leo Breiman's answer was to make them up by resampling [@breiman1996bagging]. A **bootstrap sample** is drawn from the $n$ training examples *with replacement*: pick an example at random, write it down, put it back, and repeat until you have $n$ picks. Some examples get picked twice or more, and some not at all. Each bootstrap sample is a plausible alternative version of the training set. Train one model on each sample, and you have an ensemble. Breiman called this **bagging**, short for *bootstrap aggregating*.
+
+Here are three bootstrap samples of a training set with 10 examples, numbered 1 to 10:
+
+| | 10 draws with replacement | never drawn (out of bag) |
+|---|---|---|
+| sample 1 | 8, 10, 9, 6, 10, 10, 10, 1, 5, 7 | 2, 3, 4 |
+| sample 2 | 3, 4, 7, 9, 6, 2, 7, 9, 3, 6 | 1, 5, 8, 10 |
+| sample 3 | 4, 10, 1, 5, 9, 5, 2, 8, 10, 10 | 3, 6, 7 |
+
+Example 10 appears four times in the first sample, and examples 2, 3 and 4 not at all. The examples a sample leaves out are its **out-of-bag** examples.
+
+```{python}
+#| include: false
+# The three bootstrap samples in the table: np.random.default_rng(4), integers 1..10
+rng_boot = np.random.default_rng(4)
+boot = [rng_boot.integers(1, 11, 10) for _ in range(3)]
+assert [b.tolist() for b in boot] == [[8, 10, 9, 6, 10, 10, 10, 1, 5, 7], [3, 4, 7, 9, 6, 2, 7, 9, 3, 6],
+                                       [4, 10, 1, 5, 9, 5, 2, 8, 10, 10]]
+assert [sorted(set(range(1, 11)) - set(b.tolist())) for b in boot] == [[2, 3, 4], [1, 5, 8, 10], [3, 6, 7]]
+```
+
+#### How much of the data does a bootstrap sample contain?
+
+On a single draw, a given example is *not* picked with probability $1 - \frac{1}{n}$. The $n$ draws are independent, so the chance that it's never picked is
+
+$$
+P(\text{never drawn}) = \left(1 - \frac{1}{n}\right)^{n} \;\to\; \frac{1}{e} \approx 0.368 \quad \text{as } n \to \infty .
+$$ {#eq-ensembles-oob}
+
+So each bootstrap sample contains about $1 - 0.368 = 63.2\%$ of the distinct training examples, and leaves out the other 36.8%. The limit holds up well even for small datasets:
+
+| $n$ | 5 | 10 | 100 | 1,000 | $n \to \infty$ |
+|---|---|---|---|---|---|
+| share of distinct examples drawn | 0.672 | 0.651 | 0.634 | 0.632 | $1 - 1/e = 0.632$ |
+
+The $1/e$ comes from taking the logarithm: $n \log(1 - \frac{1}{n})$. For large $n$, $\log(1 - \frac{1}{n})$ is close to $-\frac{1}{n}$. With $n = 100$, for example, $\log 0.99 = -0.01005$. So the logarithm approaches $n \times (-\frac{1}{n}) = -1$, and the probability approaches $e^{-1}$.
+
+```{python}
+#| include: false
+np.testing.assert_allclose([1 - (1 - 1 / n)**n for n in (5, 10, 100, 1000)], [0.672, 0.651, 0.634, 0.632], atol=5e-4)
+np.testing.assert_allclose([1 / np.e, 1 - 1 / np.e], [0.368, 0.632], atol=5e-4)
+np.testing.assert_allclose(500 / np.e, 184, atol=0.5)
+np.testing.assert_allclose(np.log(0.99), -0.01005, atol=5e-6)
+```
+
+#### The algorithm
+
+In pseudocode, bagging is short:
+
+```text
+bagging(D, M):           # D: n training examples, M: number of models
+    for m = 1 to M:
+        D_m = n examples drawn from D with replacement
+        f_m = a base model trained on D_m     # usually a deep tree
+    predict(x):
+        classification: majority vote of f_1(x), ..., f_M(x)
+        regression:     average of f_1(x), ..., f_M(x)
+```
+
+A few things are worth knowing about it.
+
+- **Any model can be bagged, but it pays off for unstable ones.** Breiman found that bagging helps methods whose output changes a lot when the training data changes a little, such as decision trees, and does little for stable methods such as nearest neighbors [@breiman1996bagging]. Unpruned trees are the classic choice. They have low bias and high variance, the profile that averaging fixes. That's why bagging code usually sets `max_depth=None` on its trees.
+- **Training is parallel.** The models don't depend on each other, so they can all be trained at once, one per CPU core. In scikit-learn that's the `n_jobs` argument.
+- **Averaged trees are still step functions.** A regression tree predicts a constant in each box, so its plot is a staircase. The average of many staircases is a finer staircase, not a smooth curve, but its steps are much smaller. The variance reduction works all the same.
+- **scikit-learn averages probabilities.** When the base model has `predict_proba`, `BaggingClassifier` averages the predicted probabilities, which is soft voting, and only falls back to counting votes otherwise.
+
+#### Out-of-bag evaluation {#sec-ensembles-oob}
+
+Bagging comes with a built-in validation set. Each training example is out of bag for about 37% of the models, since those models never saw it. So we can predict each training example using *only* the models that didn't train on it, and compare that prediction with its label. Doing this for every example gives the **out-of-bag (OOB) error**, an estimate of the test error that needs no separate validation set and no extra training. With 500 trees, each example gets a vote from about $500/e \approx 184$ trees that never saw it.
+
+In scikit-learn, pass `oob_score=True` to `BaggingClassifier` or `RandomForestClassifier`, and read the result from `oob_score_` after fitting. (The trailing underscore is a scikit-learn convention: it marks an attribute that only exists once the model has been fit.) @sec-ensembles-code compares the OOB estimate with a real test set.
+
+The OOB estimate has two small caveats. Each example is scored by only about a third of the ensemble, so with few trees it's a little pessimistic, and with only a handful of trees some examples are never out of bag at all. And like any random resampling, it assumes the examples are independent. On time series or grouped data, use a proper split instead (@sec-model-evaluation).
+
+### Random forests {#sec-ensembles-rf}
+
+Bagging leaves one problem. Suppose one feature is much more informative than the rest. Then almost every bootstrap tree puts it at the root, and the trees end up looking alike. In the language of @eq-ensembles-variance, $\rho$ stays high, and so does the floor $\rho\sigma^2$.
+
+A **random forest** breaks the resemblance with one change [@breiman2001rf]. At every split, the tree may only choose among a *random subset* of the features, drawn fresh for each split. For a spam filter with features like the sender's domain, the number of links and the words in the subject, the root might be allowed to look only at the links and one subject word, and its left child only at the domain and another word. The strong feature is missing from many of these subsets, so other features get their chance, and the trees grow differently.
+
+The number of features each split sees is called `max_features` in scikit-learn and `mtry` in R's `randomForest`. Common choices, for $d$ features:
+
+- $\sqrt{d}$ for classification and $d/3$ for regression. These are the defaults the inventors recommended, and the ones you'll hear most often [@hastie2009esl, Section 15.3].
+- $\log_2 d + 1$, one of the settings tried in Breiman's paper.
+- scikit-learn's defaults are `max_features="sqrt"` for `RandomForestClassifier` and `1.0`, meaning all features, for `RandomForestRegressor`. So a scikit-learn regression forest is plain bagged trees unless you change it.
+
+Treat it as a hyperparameter. Fewer features per split make the trees less alike, which lowers $\rho$, but each tree also gets worse, because it often can't use the best feature. @fig-ensembles-max-features shows the trade-off on a synthetic regression problem with 10 features. It relies on a neat identity for averages: the forest's squared error is exactly the average tree's squared error *minus* how much the trees disagree, measured as their average squared distance from the forest's prediction. (The collapsed box above proves it.) As `max_features` falls, the average tree gets worse, but the trees disagree more. The forest is best in between: at 4 features here, though anything from 4 to 7 comes close. With all 10 features, it's bagging, and its error is about 8% higher.
+
+```{python}
+#| label: fig-ensembles-max-features
+#| echo: false
+#| fig-cap: "A random forest of 100 trees on a synthetic regression problem with 10 features, as the number of features each split may consider changes. Left: the average tree's test error and the trees' disagreement (their spread around the forest's prediction). Right: the forest's test error, which is the difference of the two left-hand curves, on its own scale. Using all 10 features is bagging."
+#| fig-alt: "Two line plots against the number of features per split from 1 to 10. Left: the average squared error of one tree falls from about 24 to about 10, and the disagreement between trees falls from about 18 to about 6. Right: the forest's squared error is lowest at 4 features, about 3.6, rises slowly to about 3.9 at 10 features, and rises steeply to about 6.4 at 1 feature."
+from sklearn.datasets import make_friedman1
+from sklearn.ensemble import RandomForestRegressor
+
+X_fr, y_fr = make_friedman1(n_samples=2000, n_features=10, noise=1.0, random_state=0)
+X_fr_tr, X_fr_te, y_fr_tr, y_fr_te = X_fr[:1000], X_fr[1000:], y_fr[:1000], y_fr[1000:]
+mf_grid = list(range(1, 11))
+tree_err, forest_err, spread = [], [], []
+for mf in mf_grid:
+    rf_mf = RandomForestRegressor(n_estimators=100, max_features=mf, random_state=0, n_jobs=-1).fit(X_fr_tr, y_fr_tr)
+    per_tree = np.array([t.predict(X_fr_te) for t in rf_mf.estimators_])    # (trees, test examples)
+    forest_pred = per_tree.mean(axis=0)
+    tree_err.append(((per_tree - y_fr_te)**2).mean())
+    forest_err.append(((forest_pred - y_fr_te)**2).mean())
+    spread.append(((per_tree - forest_pred)**2).mean())
+fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(7.0, 2.7))
+ax_l.plot(mf_grid, tree_err, "o-", ms=3, color=COLORS[1], label="average squared error of one tree")
+ax_l.plot(mf_grid, spread, "s-", ms=3, color=COLORS[2], label="disagreement between trees")
+ax_l.set(xlabel="features considered at each split", ylabel="mean squared difference, test set", xticks=mf_grid)
+ax_l.legend(frameon=False, fontsize=7)
+best_mf = int(np.argmin(forest_err))
+ax_r.plot(mf_grid, forest_err, "^-", ms=4, color=COLORS[0])
+ax_r.scatter([mf_grid[best_mf]], [forest_err[best_mf]], s=60, facecolors="none", edgecolors="black", zorder=3)
+ax_r.set(title="error of the forest", xlabel="features considered at each split",
+         ylabel="test mean squared error", xticks=mf_grid)
+plt.show()
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(forest_err, np.array(tree_err) - np.array(spread))          # Krogh and Vedelsby
+assert int(np.argmin(forest_err)) + 1 == 4 and max(forest_err[3:7]) < 1.04 * min(forest_err)   # 4 to 7 come close
+np.testing.assert_allclose(forest_err[-1] / min(forest_err) - 1, 0.08, atol=0.015)   # bagging is about 8% worse
+assert tree_err[0] > 2 * tree_err[-1] and spread[0] > spread[-1] and forest_err[0] > forest_err[-1]
+```
+
+#### How a forest predicts
+
+For regression, a forest averages its trees' predictions. For classification there are two conventions.
+
+- **Breiman's original forests** let each tree cast one vote, and the majority wins.
+- **scikit-learn** averages the trees' predicted probabilities instead, which is soft voting with equal weights. A single tree's probability for a class is the fraction of the training examples in its leaf that belong to that class. For example, if a new email lands in a leaf that holds three training emails, two spam and one not, that tree says spam with probability $2/3$. (The training emails are the ones in that tree's bootstrap sample, and an email drawn twice counts twice.) With fully grown trees most leaves are pure, so each tree says 0 or 1, and the forest's in-between probabilities come from averaging many trees. Mixed leaves like this one appear when you set `min_samples_leaf` above 1, or when examples with identical features have different labels.
+
+Either way, every tree gets the same weight. There's no learned weight per tree, as there is in boosting.
+
+Also worth knowing:
+
+- **Random forests work well out of the box.** The defaults are usually close to the best settings, which is why a forest is such a good first model. Tuning `max_features` and `min_samples_leaf` usually helps a little.
+- **More trees don't cause overfitting.** Breiman proved that as trees are added, the forest's error converges to a limit [@breiman2001rf]. Extra trees cost time and memory; on average they don't cost accuracy, though the test error can wiggle by small amounts from one tree to the next. That doesn't mean a forest *can't* overfit. Its fully grown trees can still fit noise in the labels. It means the number of trees isn't the knob that causes it.
+
+::: {.callout-note title="Going deeper: strength and correlation, and extremely randomized trees" collapse="true"}
+Breiman's paper bounds a forest's error with the same two quantities as @eq-ensembles-variance. Let $s$ be the *strength* of the trees, roughly how confidently they pick the right class, and $\bar{\rho}$ their average correlation. Then the forest's error is at most $\bar{\rho}\,(1 - s^2)/s^2$ [@breiman2001rf]. Stronger trees and less correlated trees both lower the bound, and random feature selection trades a little strength for a lot less correlation.
+
+*Extremely randomized trees*, or extra trees, push the randomness further [@geurts2006extremely]. At each split they draw one random threshold per candidate feature, instead of searching for the best threshold, and keep the best of those random splits. By default they also skip the bootstrap and train every tree on the full dataset. The trees are even less correlated and faster to train. scikit-learn has them as `ExtraTreesClassifier` and `ExtraTreesRegressor`.
+:::
+
+::: {.callout-tip title="Interview tip: feature importances from a forest"}
+`feature_importances_` on a scikit-learn forest is the *mean decrease in impurity*: each tree's impurity-based importance, averaged over the trees. It's computed on the training data, and it favors features with many distinct values (@sec-decision-trees-practical). Correlated features also split their importance between them, so each can look unimportant. For decisions, use permutation importance on held-out data (@sec-features).
+:::
+
+::: {.callout-note appearance="minimal"}
+**Where we are.** Voting, bagging and random forests all combine models that were trained *independently*. They work by averaging away variance, and the less alike the models are, the more they gain. That's the first half of the chapter, and a good place to stop for the night. The second half builds models that depend on each other.
+:::
+
+### Boosting: learning from mistakes {#sec-ensembles-boosting}
+
+Bagging can't reduce bias. Average a thousand decision stumps (trees with a single split) trained on bootstrap samples, and you get something that still behaves much like one stump. To beat bias, we need models that *build on* each other.
+
+That's the idea behind **boosting**. Train a simple model. Look at what it got wrong. Train the next model to focus on those mistakes, then the next, and so on. At the end, let all of them vote, giving the better models a bigger say. It sounds too good to work, but Robert Schapire proved in 1990 that it does: in the framework of learning theory, any *weak learner*, meaning one that's only slightly better than random guessing on every reweighting of the data, can be boosted into a learner that's as accurate as you like on new data [@schapire1990strength]. So "a bit better than a coin flip" is all you need from each model. A decision stump is the classic weak learner.
+
+The general recipe has three steps:
+
+1. Give every training example the same weight.
+2. Repeat: train a weak learner on the weighted examples, then increase the weights of the examples it got wrong.
+3. Combine all the weak learners with a weighted vote.
+
+The vote works like this. With two classes, label them $-1$ and $+1$. Each weak learner $f_m$ outputs $-1$ or $+1$, and gets a weight $\alpha_m$ that grows with its accuracy. The ensemble adds up the weighted votes and takes the sign:
+
+$$
+F_M(\mathbf{x}) = \sum_{m=1}^{M} \alpha_m f_m(\mathbf{x}), \qquad
+\hat{y} = \operatorname{sign}\big(F_M(\mathbf{x})\big).
+$$ {#eq-ensembles-weighted-vote}
+
+For example, if three stumps with weights 0.9, 0.6 and 1.2 vote $+1$, $+1$ and $-1$, then $F = 0.9 + 0.6 - 1.2 = 0.3$, and the prediction is $+1$. Two lighter votes outweigh one heavier vote. With $K$ classes, each class collects the weights of the learners that voted for it, and the class with the most wins: $\hat{y} = \arg\max_k \sum_m \alpha_m \mathbb{1}\{f_m(\mathbf{x}) = k\}$. Here $\mathbb{1}\{\cdot\}$ is the *indicator function*: 1 when the condition inside holds, 0 otherwise.
+
+To "focus" on heavily weighted examples, a learner needs to accept a weight per example, and most do.
+
+- A decision tree uses weighted counts. Wherever the impurity formulas in @sec-decision-trees-impurity count examples, it adds up their weights instead, so a heavy example pulls the splits toward getting it right.
+- Logistic regression multiplies each example's loss by its weight.
+- A learner that can't use weights can be given a resampled training set, drawn with replacement with probabilities proportional to the weights. Heavy examples then show up several times.
+
+Boosting differs from bagging in almost every way:
+
+| | Bagging and random forests | Boosting |
+|------|-------|-------|
+| How models are trained | independently, in parallel | one after another, each depending on the last |
+| What each model sees | a bootstrap sample | all the data, reweighted (AdaBoost) or with new targets (gradient boosting) |
+| Typical base model | deep tree: low bias, high variance | shallow tree: high bias, low variance |
+| Mainly reduces | variance | bias |
+| How models are combined | equal-weight vote or average | weighted vote or sum |
+| Too many models | doesn't hurt | eventually overfits |
+
+### AdaBoost {#sec-ensembles-adaboost}
+
+AdaBoost, short for *adaptive boosting*, was the first practical boosting algorithm [@freund1997adaboost]. Labels are $y^{(i)} \in \{-1, +1\}$, and the weak learners are usually stumps.
+
+```text
+adaboost(D, M):                   # labels y_i are -1 or +1
+    w_i = 1/n for every example i
+    for m = 1 to M:
+        f_m   = weak learner trained with example weights w
+        eps_m = total weight of the examples f_m gets wrong
+        if eps_m >= 1/2: stop                 # no better than chance
+        alpha_m = 1/2 * log((1 - eps_m) / eps_m)
+        w_i = w_i * exp(-alpha_m * y_i * f_m(x_i))    # every i
+        divide every w_i by their sum, so they add up to 1
+    predict(x): sign(alpha_1 f_1(x) + ... + alpha_M f_M(x))
+```
+
+Let's go through the three formulas one at a time.
+
+**The error.** Because the weights add up to 1, the weighted error is the total weight of the misclassified examples: $\varepsilon_m = \sum_{i} w_i\, \mathbb{1}\{f_m(\mathbf{x}^{(i)}) \neq y^{(i)}\}$. In the first round all weights are $1/n$, so $\varepsilon_1$ is the plain error rate. Later, a mistake on a heavy example costs more.
+
+**The learner's say.** Each learner's weight in the final vote is
+
+$$
+\alpha_m = \frac{1}{2} \log \frac{1 - \varepsilon_m}{\varepsilon_m} .
+$$ {#eq-ensembles-alpha}
+
+The fraction inside the logarithm is the odds that the learner is right. A few values show the pattern:
+
+- $\varepsilon_m = 0.5$: the odds are 1, so $\alpha_m = \frac{1}{2}\log 1 = 0$. A coin flip gets no say at all.
+- $\varepsilon_m = 0.3$: $\alpha_m = \frac{1}{2}\log\frac{0.7}{0.3} = \frac{1}{2}\log 2.33 = 0.424$.
+- $\varepsilon_m = 0.01$: $\alpha_m = \frac{1}{2}\log 99 = 2.30$, using the natural logarithm as everywhere in this book. A nearly perfect learner gets a large say.
+- $\varepsilon_m > 0.5$ would give a negative $\alpha_m$, which flips the learner's votes. AdaBoost stops instead.
+
+**The new weights.** The product $y^{(i)} f_m(\mathbf{x}^{(i)})$ is $+1$ when the learner is right and $-1$ when it's wrong. So the update multiplies the weights of correct examples by $e^{-\alpha_m}$, which shrinks them, and those of wrong examples by $e^{\alpha_m}$, which grows them.
+
+Let's run one round with numbers. Ten examples start with weight 0.1 each, and the first stump gets 3 of them wrong. Then:
+
+1. $\varepsilon_1 = 3 \times 0.1 = 0.3$, so $\alpha_1 = 0.424$.
+2. The three mistakes are multiplied by $e^{0.424} = 1.528$, to 0.153. The seven correct examples are multiplied by $e^{-0.424} = 0.655$, to 0.0655. The new weights add up to $3 \times 0.153 + 7 \times 0.0655 = 0.917$.
+3. Dividing by 0.917, each mistake ends up with weight $1/6 = 0.167$, and each correct example with $1/14 = 0.071$.
+
+Look at the totals: the three mistakes now hold $3/6 = 0.5$ of the weight, and the seven correct examples the other 0.5. That's true after every update: the newest learner has a weighted error of $\frac{1}{2}$ on the new weights. To check it, note that $\alpha$ is half the log of the odds, so $e^{\alpha} = \sqrt{(1-\varepsilon)/\varepsilon}$. The wrong examples' total weight becomes $\varepsilon e^{\alpha} = \varepsilon\sqrt{(1-\varepsilon)/\varepsilon} = \sqrt{\varepsilon(1-\varepsilon)}$, and the right examples' total becomes $(1-\varepsilon)e^{-\alpha} = \sqrt{\varepsilon(1-\varepsilon)}$, the same. So on the new weights the last learner is no better than a coin flip, and the next learner is forced to find something new.
+
+```{python}
+#| include: false
+eps_1 = 0.3
+alpha_1 = 0.5 * np.log((1 - eps_1) / eps_1)
+np.testing.assert_allclose([alpha_1, np.exp(alpha_1), np.exp(-alpha_1)], [0.424, 1.528, 0.655], atol=5e-4)
+np.testing.assert_allclose([0.5 * np.log(0.7 / 0.3), np.log(0.7 / 0.3)], [0.424, 0.847], atol=5e-4)
+w_ab = np.full(10, 0.1) * np.where(np.arange(10) < 3, np.exp(alpha_1), np.exp(-alpha_1))
+np.testing.assert_allclose([w_ab[0], w_ab[3], w_ab.sum()], [0.153, 0.0655, 0.917], atol=5e-4)
+w_ab /= w_ab.sum()
+np.testing.assert_allclose([w_ab[0], w_ab[3], w_ab[:3].sum()], [1 / 6, 1 / 14, 0.5])
+np.testing.assert_allclose(0.5 * np.log(99), 2.30, atol=5e-3)
+for e in (0.05, 0.2, 0.45):            # the last learner always ends at weighted error 1/2
+    a = 0.5 * np.log((1 - e) / e)
+    assert np.isclose(e * np.exp(a), (1 - e) * np.exp(-a))
+```
+
+@fig-ensembles-adaboost shows AdaBoost on a small two-class problem. Each stump makes one straight cut. The points it gets wrong grow, and the next stump cuts somewhere else to catch them. Round 3 looks like a bad stump at first: it gets 11 of the 19 triangles wrong. But most of those triangles are tiny, because the first two stumps already got them right. What a stump has to get right is the *heavy* points, and this one gets every one of the heaviest right, so its weighted error is only 0.18. After 20 rounds, the weighted vote of the stumps traces a boundary that no single stump could draw.
+
+```{python}
+#| label: fig-ensembles-adaboost
+#| echo: false
+#| fig-cap: "AdaBoost with decision stumps on 40 points whose true classes are separated by a diagonal. In the first three panels, marker area is proportional to an example's weight when that round's stump (shaded regions) is trained, and black edges mark the examples the stump gets wrong. The round-3 stump misses many triangles, but most of them are light, and it gets all the heaviest points right. The last panel shows the weighted vote of 20 stumps (after @raschka-stat451-2020)."
+#| fig-alt: "Four square panels of blue circles and red triangles separated by a diagonal. In rounds 1 to 3, a single horizontal or vertical cut shades two regions, misclassified points have black outlines, and points that earlier stumps got wrong are drawn larger. The fourth panel shows the combined decision regions of 20 stumps, a staircase that follows the diagonal."
+from sklearn.tree import DecisionTreeClassifier
+
+rng_ab = np.random.default_rng(7)
+X_toy = rng_ab.uniform(0, 1, (40, 2))
+y_toy = np.where(X_toy.sum(axis=1) > 1.0, 1, -1)
+w_toy = np.full(len(y_toy), 1 / len(y_toy))
+stumps_toy, alphas_toy, weights_seen = [], [], []
+for m in range(20):
+    weights_seen.append(w_toy.copy())
+    stump = DecisionTreeClassifier(max_depth=1, random_state=0).fit(X_toy, y_toy, sample_weight=w_toy)
+    pred = stump.predict(X_toy)
+    eps = w_toy[pred != y_toy].sum()
+    alpha = 0.5 * np.log((1 - eps) / eps)
+    w_toy = w_toy * np.exp(-alpha * y_toy * pred)
+    w_toy /= w_toy.sum()
+    stumps_toy.append(stump); alphas_toy.append(alpha)
+
+g1, g2 = np.meshgrid(np.linspace(0, 1, 300), np.linspace(0, 1, 300))
+grid_ab = np.c_[g1.ravel(), g2.ravel()]
+fig, axes = plt.subplots(1, 4, figsize=(7.4, 2.1))
+for ax, m in zip(axes, [0, 1, 2, None]):
+    if m is None:
+        F = sum(a * s.predict(grid_ab) for s, a in zip(stumps_toy, alphas_toy))
+        regions, sizes, wrong, title = np.sign(F), np.full(40, 12.0), np.zeros(40, bool), "vote of 20 stumps"
+    else:
+        regions, sizes = stumps_toy[m].predict(grid_ab), 480 * weights_seen[m]
+        wrong, title = stumps_toy[m].predict(X_toy) != y_toy, f"round {m + 1}"
+    ax.contourf(g1, g2, regions.reshape(g1.shape), levels=[-2, 0, 2], cmap=LIGHT2)
+    for cls, marker, color in [(-1, "o", COLORS[0]), (1, "^", COLORS[1])]:
+        mask = y_toy == cls
+        ax.scatter(*X_toy[mask].T, s=sizes[mask], marker=marker, color=color,
+                   edgecolors=np.where(wrong[mask], "black", "none"), linewidths=0.8)
+    ax.plot([0, 1], [1, 0], ":", color="grey", lw=0.8)
+    ax.set(title=title, xticks=[], yticks=[], aspect="equal", xlim=(0, 1), ylim=(0, 1))
+plt.show()
+```
+
+```{python}
+#| include: false
+F_toy = sum(a * s.predict(X_toy) for s, a in zip(stumps_toy, alphas_toy))
+single_acc = np.mean(stumps_toy[0].predict(X_toy) == y_toy)
+assert np.mean(np.sign(F_toy) == y_toy) > single_acc + 0.1 and np.mean(np.sign(F_toy) == y_toy) >= 0.95
+assert weights_seen[1][stumps_toy[0].predict(X_toy) != y_toy].min() > weights_seen[1].mean()   # mistakes grew
+wrong_3, w_3 = stumps_toy[2].predict(X_toy) != y_toy, weights_seen[2]
+assert (wrong_3 & (y_toy == 1)).sum() == 11 and (y_toy == 1).sum() == 19 and not (wrong_3 & (y_toy == -1)).any()
+assert np.sum(w_3[wrong_3 & (y_toy == 1)] < w_3.mean()) >= 6                  # most of the missed triangles are light
+assert not wrong_3[np.argsort(w_3)[-8:]].any() and np.isclose(w_3[wrong_3].sum(), 0.18, atol=5e-3)
+```
+
+**What the model stores.** A fitted AdaBoost model is $M$ weak learners and their $M$ weights $\alpha_m$. The example weights $w_i$ are scratch work during training. They change every round and are thrown away at the end, so they aren't parameters of the model.
+
+**Its weak spot: label noise.** An example with a wrong label stays "wrong" round after round, so its weight keeps growing, exponentially, and later stumps spend their effort trying to fit it. That makes AdaBoost sensitive to mislabeled examples and outliers, and it's a common interview question. The derivation box below shows where the exponential growth comes from: AdaBoost turns out to minimize an exponential loss.
+
+::: {.callout-note title="Going deeper: two ways to write the update, and SAMME for many classes" collapse="true"}
+Some papers, including the multi-class paper discussed below, write AdaBoost without the $\frac{1}{2}$: they use $\alpha_m = \log\frac{1-\varepsilon_m}{\varepsilon_m}$ and multiply only the *misclassified* weights by $e^{\alpha_m}$, leaving the correct ones alone. After normalizing, the two versions give the same weights. In both, the ratio between a misclassified weight and a correct weight grows by a factor $\frac{1-\varepsilon_m}{\varepsilon_m}$ in each round. Their $\alpha_m$ are all twice as large, which doesn't change the sign of the vote, so the predictions agree too. scikit-learn uses the version without the $\frac{1}{2}$.
+
+With $K$ classes, a weak learner that guesses at random is wrong a fraction $1 - 1/K$ of the time, which is more than $\frac{1}{2}$ once $K > 2$. Requiring $\varepsilon_m < \frac{1}{2}$ would then ask too much of a weak learner. **SAMME** (Stagewise Additive Modeling using a Multi-class Exponential loss) fixes this by adding one term [@zhu2009samme]:
+
+$$
+\alpha_m = \log\frac{1 - \varepsilon_m}{\varepsilon_m} + \log(K - 1).
+$$
+
+Now $\alpha_m$ stays positive as long as $\varepsilon_m < 1 - 1/K$, so the learner only needs to beat random guessing among $K$ classes. At $\varepsilon_m = 1 - 1/K$ the two logarithms cancel and $\alpha_m = 0$. With $K = 2$ the extra term is $\log 1 = 0$, and SAMME is AdaBoost.
+:::
+
+::: {.callout-note title="Derivation: AdaBoost minimizes the exponential loss" collapse="true"}
+Why that particular $\alpha_m$? @friedman2000additive showed that AdaBoost is *forward stagewise additive modeling* with the exponential loss $L(y, F) = e^{-yF}$. "Forward stagewise" means that each round adds one new term $\alpha f$ to the model and never revisits the old ones.
+
+Suppose the model so far is $F_{m-1}$. Adding $\alpha f$ gives a total loss of
+
+$$
+\sum_{i=1}^{n} e^{-y^{(i)}\left(F_{m-1}(\mathbf{x}^{(i)}) + \alpha f(\mathbf{x}^{(i)})\right)}
+= \sum_{i=1}^{n} w_i\, e^{-\alpha\, y^{(i)} f(\mathbf{x}^{(i)})}, \qquad
+w_i = e^{-y^{(i)} F_{m-1}(\mathbf{x}^{(i)})} .
+$$
+
+The weights $w_i$ are large for the examples the current model gets badly wrong. They're AdaBoost's example weights, up to normalization. Split the sum into the examples $f$ gets right, where $y f = 1$, and those it gets wrong, where $y f = -1$. With the weights normalized to sum to 1, the loss is $(1 - \varepsilon)e^{-\alpha} + \varepsilon\, e^{\alpha}$. For any $\alpha > 0$ this is smallest when $\varepsilon$ is smallest, so the best $f$ is the learner with the lowest weighted error. Setting the derivative in $\alpha$ to zero gives $-(1 - \varepsilon)e^{-\alpha} + \varepsilon\, e^{\alpha} = 0$, so $e^{2\alpha} = \frac{1-\varepsilon}{\varepsilon}$, and
+
+$$
+\alpha = \frac{1}{2}\log\frac{1 - \varepsilon}{\varepsilon},
+$$
+
+which is @eq-ensembles-alpha. The next round's weights are $w_i\, e^{-\alpha\, y^{(i)} f(\mathbf{x}^{(i)})}$, which is AdaBoost's update.
+
+This view also explains the weak spot from the main text. An example's weight is its exponential loss, $e^{-yF}$, so it grows exponentially as the model gets the example more and more wrong. The log loss used by gradient boosting grows only linearly for badly wrong examples, which makes it more robust to label noise.
+:::
+
+::: {.callout-note title="Going deeper: how fast the training error falls" collapse="true"}
+@freund1997adaboost proved that AdaBoost's training error is at most
+
+$$
+\prod_{m=1}^{M} 2\sqrt{\varepsilon_m (1 - \varepsilon_m)} \;\leq\; \exp\left(-2 \sum_{m=1}^{M} \gamma_m^2\right),
+\qquad \gamma_m = \tfrac{1}{2} - \varepsilon_m .
+$$
+
+$\gamma_m$ is how much learner $m$ beats a coin flip. If every stump has $\varepsilon_m = 0.4$, so $\gamma_m = 0.1$, each factor is $2\sqrt{0.24} = 0.980$. After 100 rounds the bound is $0.980^{100} = 0.13$, and after 300 rounds it's 0.002. So as long as each weak learner beats chance by some margin, the training error falls exponentially fast. That says nothing about the *test* error, which is why you still need a validation set to choose $M$.
+:::
+
+```{python}
+#| include: false
+np.testing.assert_allclose([2 * np.sqrt(0.24), (2 * np.sqrt(0.24))**100, np.exp(-2 * 100 * 0.01)], [0.980, 0.13, 0.135], atol=5e-3)
+assert (2 * np.sqrt(0.24))**100 <= np.exp(-2 * 100 * 0.01)           # the product is below the exponential bound
+assert (2 * np.sqrt(0.24))**300 < 0.0025
+```
+
+In scikit-learn, `AdaBoostClassifier(estimator=DecisionTreeClassifier(max_depth=1), n_estimators=50)` is the default setup, and SAMME is the only algorithm. There's no `n_jobs`: each round depends on the last, so the rounds can't run in parallel. (Older tutorials use arguments that no longer exist; the last of the common mistakes in @sec-ensembles-mistakes lists them.)
+
+### Gradient boosting {#sec-ensembles-gradient-boosting}
+
+AdaBoost works by reweighting examples. Gradient boosting takes a different route: it keeps every example's weight fixed, and instead changes *what each new tree tries to predict*. Let's see it on a tiny regression problem: four houses, with prices in millions of US dollars (after @raschka-stat451-2020).
+
+| house | rooms | age (years) | price $y$ |
+|---|---|---|---|
+| Boston | 5 | 30 | 1.5 |
+| Madison | 10 | 20 | 0.5 |
+| Lansing | 6 | 20 | 0.25 |
+| Waunakee | 5 | 10 | 0.1 |
+
+**Step 1: start with one number for everyone.** The best single guess under squared error is the mean price: $F_0 = (1.5 + 0.5 + 0.25 + 0.1)/4 = 0.5875$. Think of it as a tree with only a root.
+
+**Step 2: look at the mistakes.** The residuals, $y - F_0$, are what the current model gets wrong:
+
+| house | price $y$ | prediction $F_0$ | residual $y - F_0$ |
+|---|---|---|---|
+| Boston | 1.5 | 0.5875 | 0.9125 |
+| Madison | 0.5 | 0.5875 | $-0.0875$ |
+| Lansing | 0.25 | 0.5875 | $-0.3375$ |
+| Waunakee | 0.1 | 0.5875 | $-0.4875$ |
+
+Now fit a small regression tree to the residuals, not to the prices. The residuals become the new target. A tree of depth 2 asks:
+
+- *Is the house at least 30 years old?* Only Boston is, so that leaf predicts Boston's residual, 0.9125.
+- Otherwise: *does it have at least 10 rooms?* Only Madison does, so that leaf predicts $-0.0875$.
+- Lansing and Waunakee share the last leaf, which predicts the average of their residuals: $(-0.3375 - 0.4875)/2 = -0.4125$.
+
+**Step 3: add the tree to the model, scaled down.** The new model is the old one plus the tree times a *learning rate* $\eta$ between 0 and 1: $F_1(\mathbf{x}) = F_0 + \eta\, f_1(\mathbf{x})$. For Lansing, with $\eta = 0.1$, that's $0.5875 + 0.1 \times (-0.4125) = 0.546$. Then go back to step 2 with the new residuals, and repeat.
+
+Why not take the full step, $\eta = 1$? Lansing's prediction would jump to $0.5875 - 0.4125 = 0.175$, and the training MSE would drop from 0.298 to 0.003 in one round. That's the problem. The first tree's leaves fit these four houses almost perfectly, noise included. Small steps let many trees each contribute a little, so no single tree's quirks dominate. We'll come back to this trade-off below.
+
+Each round adds a tree to the sum, which is why gradient boosting builds an *additive model*: $F_M(\mathbf{x}) = F_0 + \eta \sum_{m=1}^{M} f_m(\mathbf{x})$.
+
+#### Why it's called *gradient* boosting
+
+Take the squared loss for one example, $L(y, F) = \frac{1}{2}(y - F)^2$, where $F$ is the current prediction. (The $\frac{1}{2}$ only makes the derivative tidy.) Its derivative with respect to the prediction is
+
+$$
+\frac{\partial L}{\partial F} = -(y - F), \qquad\text{so}\qquad -\frac{\partial L}{\partial F} = y - F .
+$$
+
+The *negative gradient* of the loss is the residual. So when we fit a tree to the residuals and add a little of it, each prediction moves a small step in the direction that reduces its loss fastest. That's gradient descent, with a difference. In ordinary gradient descent we update parameters. Here we update the *predictions themselves*, which is why people call it *gradient descent in function space*.
+
+Why do we need a tree at all, then? Why not move each training prediction directly? Because we also need predictions for new examples. The gradient is only known at the $n$ training points. The tree generalizes that step to the whole feature space, so a new house that's 35 years old also moves the way Boston did.
+
+Keep two quantities apart here. The residual is the negative gradient of the squared loss, one number per example, and it's what the next tree fits. The MSE is the average of the squared residuals, one number for the whole dataset, and it's what we're trying to shrink.
+
+#### The general algorithm
+
+Seen as gradient descent, the recipe works for any loss $L(y, F)$ we can differentiate with respect to $F$ [@friedman2001gbm]. For other losses, the negative gradients aren't residuals any more, so they're called **pseudo-residuals**. (A note on notation: this section and the next follow the boosting literature, writing the loss as $L(y, F)$ with the label first, and subscripts such as $p_i$ or $g_i$ for example $i$. The rest of the book writes a loss as $\ell(\hat{y}, y)$.)
+
+1. **Start with the best constant:** $F_0 = \arg\min_{c} \sum_{i=1}^{n} L(y^{(i)}, c)$.
+2. **For** $m = 1, \dots, M$:
+    a. Compute the pseudo-residual of every example, the negative gradient at the current prediction. (The vertical bar means "evaluated at".)
+    $$
+    r_{im} = -\left.\frac{\partial L\big(y^{(i)}, F\big)}{\partial F}\right|_{F = F_{m-1}(\mathbf{x}^{(i)})}, \qquad i = 1, \dots, n .
+    $$
+    b. Fit a regression tree to the pairs $(\mathbf{x}^{(i)}, r_{im})$. Call its leaves, or *regions*, $R_{1m}, \dots, R_{J_m m}$.
+    c. For each leaf $j$, find the single value that best fixes the loss of the examples in it:
+    $$
+    c_{jm} = \arg\min_{c} \sum_{\mathbf{x}^{(i)} \in R_{jm}} L\big(y^{(i)},\, F_{m-1}(\mathbf{x}^{(i)}) + c\big) .
+    $$
+    d. Add the tree, scaled by the learning rate:
+    $$
+    F_m(\mathbf{x}) = F_{m-1}(\mathbf{x}) + \eta \sum_{j=1}^{J_m} c_{jm}\, \mathbb{1}\{\mathbf{x} \in R_{jm}\} .
+    $$
+3. **Return** $F_M$.
+
+Two details are easy to get wrong.
+
+- **Step (c) averages residuals, not labels.** For squared loss, the best value for a leaf is the mean of the *residuals* in that leaf, which is what the tree from step (b) already predicts. Only $F_0$ is the mean of the labels. For other losses, step (c) is a small one-dimensional search, and it can differ from the tree's own leaf values.
+- **The sum in step (d) has only one nonzero term.** Each example lands in exactly one leaf, so the indicator picks out that leaf's value. The sum over $j$ is a compact way to write the whole tree as one formula.
+
+The table shows what the steps look like for three common losses. For classification, the model's output $F$ is a score on the log-odds scale, and the predicted probability is $p = \sigma(F) = 1/(1 + e^{-F})$, the sigmoid of the score. Notice that even for classification the trees are *regression* trees: they fit pseudo-residuals, which are real numbers, not class labels.
+
+| Loss | $L(y, F)$ | pseudo-residual | best constant $F_0$ | leaf value $c_{jm}$ |
+|-----|--------|-----|-----|---------|
+| squared error | $\frac{1}{2}(y - F)^2$ | $y - F$ | mean of $y$ | mean of the residuals |
+| absolute error | $\lvert y - F \rvert$ | $\operatorname{sign}(y - F)$ | median of $y$ | median of the residuals $y - F$ |
+| log loss, $y \in \{0, 1\}$ | $-\log p$ if $y = 1$, $-\log(1-p)$ if $y = 0$ | $y - p$ | $\log\frac{\bar{p}}{1 - \bar{p}}$ | one Newton step: $\sum r_{im}$ divided by $\sum p_i (1 - p_i)$ |
+
+Here $\bar{p}$ is the fraction of positive labels. Look at the log-loss row. Its pseudo-residual $y - p$ is "label minus predicted probability", the classification version of a residual. The log loss has no closed-form best value for a leaf, so step (c) takes a *Newton step* instead. Newton's method finds the bottom of a curve by pretending it's a parabola: using the slope and the curvature at the current point, it jumps to where that parabola bottoms out. For a leaf, that's the sum of the pseudo-residuals (the negative gradients) divided by the sum of the second derivatives, which for the log loss are $p(1-p)$. We'll meet the same ratio in XGBoost. With $K > 2$ classes, gradient boosting fits $K$ trees per round, one per class, and turns the $K$ scores into probabilities with the *softmax*, $p_k = e^{F_k} / \sum_{j=1}^{K} e^{F_j}$, which makes them positive and makes them sum to 1.
+
+::: {.callout-note title="Derivation: the log-loss pseudo-residual" collapse="true"}
+With $p = \sigma(F) = 1/(1 + e^{-F})$, the derivative of the sigmoid is $\frac{dp}{dF} = p(1 - p)$. The log loss is $L = -y \log p - (1 - y)\log(1 - p)$, so by the chain rule
+
+$$
+\frac{\partial L}{\partial F} = \left(-\frac{y}{p} + \frac{1 - y}{1 - p}\right) p(1 - p) = -y(1 - p) + (1 - y)p = p - y .
+$$
+
+The negative gradient is $y - p$. Differentiating $p - y$ once more gives the second derivative, $p(1 - p)$. A Newton step for a leaf divides the summed negative gradients (the pseudo-residuals) by the summed second derivatives, $\sum (y_i - p_i) / \sum p_i(1 - p_i)$.
+
+The best constant $F_0$ sets the derivative of $\sum_i L$ to zero: $\sum_i (p - y^{(i)}) = 0$, so $p = \bar{p}$, the fraction of positives, and $F_0 = \log\frac{\bar{p}}{1 - \bar{p}}$, its log-odds.
+:::
+
+#### The learning rate and the number of trees
+
+The learning rate $\eta$ (often 0.1, the default in scikit-learn and LightGBM) shrinks every tree before it's added. Friedman found that small learning rates generalize better, as long as you add enough trees [@friedman2001gbm]. The two settings are linked. Halve the learning rate, and you need roughly twice as many trees to reach the same training fit.
+
+What the learning rate controls, then, is speed. For a *fixed* number of trees, a larger learning rate fits the training data faster and starts overfitting sooner. A smaller one fits more slowly and usually reaches a better test error at its best point. The right number of trees depends on the learning rate, so in practice you fix $\eta$ and choose the number of trees by *early stopping*: watch the loss on a validation set and stop when it hasn't improved for a while. The right-hand panel of @fig-ensembles-n-trees shows all of this.
+
+```{python}
+#| label: fig-ensembles-n-trees
+#| echo: false
+#| fig-cap: "Test error as trees are added, on a synthetic regression problem. Left: a random forest's error falls and then stays flat, apart from small wiggles. Right: gradient boosting with depth-3 trees at three learning rates. Larger learning rates reach their best error sooner and then overfit; the smallest one is slowest but ends lowest. Markers show each curve's minimum."
+#| fig-alt: "Two line plots of test mean squared error against the number of trees from 1 to 500. Left: one curve for a random forest, dropping quickly and leveling off. Right: three curves for learning rates 1.0, 0.3 and 0.1. The curve for 1.0 reaches its minimum within about 5 trees and then rises; the curve for 0.3 bottoms out around 90 trees; the curve for 0.1 falls slowly and reaches the lowest minimum around 200 trees."
+from sklearn.ensemble import GradientBoostingRegressor
+
+X_nt, y_nt = make_friedman1(n_samples=1500, n_features=10, noise=1.0, random_state=1)
+X_nt_tr, X_nt_te, y_nt_tr, y_nt_te = X_nt[:500], X_nt[500:], y_nt[:500], y_nt[500:]
+n_trees_max = 500
+rf_nt = RandomForestRegressor(n_estimators=n_trees_max, max_features=4, random_state=0, n_jobs=-1).fit(X_nt_tr, y_nt_tr)
+rf_running = np.cumsum([t.predict(X_nt_te) for t in rf_nt.estimators_], axis=0) / np.arange(1, n_trees_max + 1)[:, None]
+rf_curve = ((rf_running - y_nt_te)**2).mean(axis=1)
+gb_curves = {}
+for eta in [1.0, 0.3, 0.1]:
+    gb_nt = GradientBoostingRegressor(n_estimators=n_trees_max, learning_rate=eta, max_depth=3,
+                                      random_state=0).fit(X_nt_tr, y_nt_tr)
+    gb_curves[eta] = np.array([((p - y_nt_te)**2).mean() for p in gb_nt.staged_predict(X_nt_te)])
+trees_axis = np.arange(1, n_trees_max + 1)
+fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(7.0, 2.7), sharey=True)
+ax_l.plot(trees_axis, rf_curve, color=COLORS[4])
+ax_l.set(title="random forest", xlabel="number of trees", ylabel="test mean squared error", xscale="log",
+         ylim=(0, 16))
+for k, (eta, curve) in enumerate(gb_curves.items()):
+    ax_r.plot(trees_axis, curve, color=COLORS[k], label=f"learning rate {eta}")
+    best = int(np.argmin(curve))
+    ax_r.scatter([best + 1], [curve[best]], color=COLORS[k], s=14, zorder=3)
+ax_r.set(title="gradient boosting", xlabel="number of trees", xscale="log")
+for ax in (ax_l, ax_r):
+    ax.xaxis.set_major_formatter(PLAIN)
+ax_r.legend(frameon=False, fontsize=7)
+plt.show()
+```
+
+```{python}
+#| include: false
+best_trees = {eta: int(np.argmin(c)) + 1 for eta, c in gb_curves.items()}
+best_err = {eta: c.min() for eta, c in gb_curves.items()}
+assert best_trees[1.0] < best_trees[0.3] < best_trees[0.1]
+assert best_err[0.1] < best_err[0.3] < best_err[1.0]
+assert gb_curves[1.0][-1] > 1.1 * best_err[1.0]                         # eta = 1 overfits
+assert best_trees[1.0] <= 10 and 50 < best_trees[0.3] < 150 and 150 < best_trees[0.1] < 400   # as in the alt text
+assert best_err[1.0] > 2 * best_err[0.1]
+assert rf_curve[-1] <= rf_curve[49] * 1.01 and rf_curve[49] < rf_curve[0]   # the forest only levels off
+assert rf_curve.min() > 2 * best_err[0.1]                                    # boosting wins clearly here
+```
+
+On this dataset, the best boosted model's error is less than half the forest's. The target here is a sum of a few simple effects, one of them an interaction of two features, which shallow trees, added up one at a time, capture well. The gap is usually much smaller on real data, and a forest sometimes comes out ahead, which is why you compare them on your own problem.
+
+#### What else matters
+
+- **Tree size.** Gradient boosting uses small trees, but usually not stumps. The depth controls which *interactions* the model can capture. A stump looks at one feature at a time, so a sum of stumps is an *additive* model: the effect of age can't depend on the number of rooms. A depth-2 tree can capture effects of two features together. @hastie2009esl [Section 10.11] report that trees with 4 to 8 leaves usually work well, and the popular libraries default to depth 3 (scikit-learn's `GradientBoostingClassifier`), depth 6 (XGBoost) or 31 leaves (LightGBM and scikit-learn's `HistGradientBoosting`).
+- **Row subsampling.** Fitting each tree on a random half of the training data, drawn without replacement, makes training faster and often more accurate. Friedman called this *stochastic gradient boosting* [@friedman2002stochastic]. It's the `subsample` argument in scikit-learn and XGBoost.
+- **The difference from AdaBoost.** AdaBoost reweights the examples and gives each learner a weight $\alpha_m$. Gradient boosting keeps the examples' weights fixed and changes their targets to the pseudo-residuals. Its trees have no weights of their own, but the learning rate and the leaf values from step (c) play the same role as $\alpha_m$: they decide how much each tree moves the predictions.
+- **Which losses work.** *Gradient* boosting needs a loss it can differentiate: squared error, log loss, the absolute loss, or the Huber loss, which is squared for small errors and absolute for large ones. (The absolute loss has a kink at zero, but it's differentiable everywhere else, which is enough. The Huber loss is smooth everywhere.) Boosting in general doesn't need derivatives: AdaBoost only counts weighted mistakes, even though it turns out to minimize the exponential loss.
+
+### XGBoost: second-order steps and regularization {#sec-ensembles-xgboost}
+
+Gradient boosting was in wide use long before XGBoost, through R's `gbm` package and scikit-learn, among others. What XGBoost changed was speed, scale and regularization [@chen2016xgboost]. It became famous through Kaggle: of the 29 winning solutions published on Kaggle's blog in 2015, 17 used XGBoost, according to its paper. Three ideas make it work, and the math behind them is a favorite interview topic.
+
+**1. A regularized objective.** XGBoost adds a penalty for complicated trees to the training loss. For a tree with $J$ leaves and leaf values $c_1, \dots, c_J$, the penalty is
+
+$$
+\Omega(f) = \gamma J + \frac{1}{2}\lambda \sum_{j=1}^{J} c_j^2 .
+$$
+
+The first term charges $\gamma$ (*gamma*) for every leaf, much like cost-complexity pruning in @sec-decision-trees-overfitting. The second is an L2 penalty that pulls leaf values toward zero, with strength $\lambda$ (*lambda*). (The XGBoost paper calls the leaf values $w_j$. We use $c_j$ so they aren't confused with example weights.)
+
+**2. A second-order step.** A change of notation first, to match the XGBoost paper. At round $m$, write $\hat{y}_i$ for example $i$'s current prediction, which is $F_{m-1}(\mathbf{x}^{(i)})$, and $f$ for the new tree we're about to add.
+
+Here's the idea in plain words. The loss can be any function of the prediction, which makes finding the best leaf values hard in general. But near the current prediction, any smooth curve looks like a parabola: one with the same height, the same slope and the same curvature at that point. That's a *second-order Taylor approximation*. A parabola is easy to minimize, so XGBoost swaps the loss for it:
+
+$$
+L\big(y^{(i)}, \hat{y}_i + f(\mathbf{x}^{(i)})\big) \approx L\big(y^{(i)}, \hat{y}_i\big) + g_i\, f(\mathbf{x}^{(i)}) + \frac{1}{2} h_i\, f(\mathbf{x}^{(i)})^2 .
+$$
+
+Here $g_i$ is the slope, the first derivative of the loss with respect to the prediction, and $h_i$ is the curvature, the second derivative, both at $\hat{y}_i$. They're computed once per round, for every example. Minimizing this parabola is a Newton step. Plain gradient boosting already takes Newton steps for its *leaf values* with the log loss, as the table above showed, but it chooses the tree's *splits* by fitting the gradients alone. XGBoost uses $g_i$ and $h_i$, together with its penalties, to choose the splits as well, and it works the same way for every loss with two derivatives.
+
+Now look at one leaf $j$ of the new tree. Every example in it gets the same value $c_j$, so $f(\mathbf{x}^{(i)}) = c_j$ for all of them. Add up their approximate losses, and add the penalty for this one leaf, $\gamma + \frac{1}{2}\lambda c_j^2$. Write $G_j = \sum g_i$ and $H_j = \sum h_i$ for the sums over the leaf's examples. The terms $L(y^{(i)}, \hat{y}_i)$ and $\gamma$ don't depend on $c_j$, so set them aside. What's left is
+
+$$
+G_j\, c_j + \frac{1}{2}H_j\, c_j^2 + \frac{1}{2}\lambda\, c_j^2 = G_j\, c_j + \frac{1}{2}(H_j + \lambda)\, c_j^2 .
+$$
+
+The penalty belongs to the leaf, not to each example, which is why $\lambda$ is added to $H_j$ only once. This is a parabola in $c_j$. Its minimum is where its derivative, $G_j + (H_j + \lambda)c_j$, is zero:
+
+$$
+c_j^\ast = -\frac{G_j}{H_j + \lambda} .
+$$ {#eq-ensembles-xgb-leaf}
+
+Plugging $c_j^\ast$ back into the parabola gives the lowest loss the leaf can reach:
+
+$$
+\begin{aligned}
+G_j c_j^\ast + \tfrac{1}{2}(H_j + \lambda)(c_j^\ast)^2
+&= -\frac{G_j^2}{H_j + \lambda} + \frac{1}{2}\,\frac{G_j^2}{H_j + \lambda} \\
+&= -\frac{1}{2}\,\frac{G_j^2}{H_j + \lambda} .
+\end{aligned}
+$$
+
+The leaf value in @eq-ensembles-xgb-leaf is the log-loss Newton step from the table above, with $\lambda$ added to the denominator. (The minus sign is there because $G_j$ sums gradients, and the pseudo-residuals are their negatives.) For squared loss, $g_i = \hat{y}_i - y^{(i)}$, the negative residual, and $h_i = 1$. So $c_j^\ast$ is the sum of the residuals in the leaf divided by (the number of examples $+ \lambda$). With $\lambda = 0$, that's the mean residual, as in plain gradient boosting. With $\lambda > 0$, it's the mean residual shrunk toward zero, and small leaves get shrunk the most.
+
+**3. A gain formula for splits.** The value $-\frac{1}{2}G_j^2/(H_j + \lambda)$ is the lowest loss a leaf can reach, so lower (more negative) is better. Splitting a leaf into a left part $L$ and a right part $R$ replaces one such value with two. The gain is how much the best achievable loss drops: the parent's value, minus the two children's values, minus $\gamma$ for the extra leaf. The two minus signs turn the $-\frac{1}{2}$ into $+\frac{1}{2}$:
+
+$$
+\text{Gain} = \frac{1}{2}\left[\frac{G_L^2}{H_L + \lambda} + \frac{G_R^2}{H_R + \lambda} - \frac{(G_L + G_R)^2}{H_L + H_R + \lambda}\right] - \gamma .
+$$ {#eq-ensembles-xgb-gain}
+
+XGBoost grows each tree greedily, as in @sec-decision-trees-growing, but uses this gain instead of an impurity, and only keeps splits with a positive gain. For squared loss with $\lambda = 0$ and $\gamma = 0$, the gain is half the drop in the sum of squared residuals, which is variance reduction again. @sec-ensembles-example works through both formulas on the four houses.
+
+The same two numbers per example also make XGBoost easy to extend. To train it with your own loss, you write a function that returns $g_i$ and $h_i$ for every example, and the library does the rest.
+
+The same math explains what `gamma` and `min_child_weight` do:
+
+- **`gamma`** (also called `min_split_loss`) is the smallest gain worth a split. Larger values give smaller trees.
+- **`min_child_weight`** is the smallest $H$ a child may have. For squared loss $h_i = 1$, so it's a minimum number of examples per leaf. For log loss $h_i = p_i(1 - p_i)$, which is tiny for examples the model is already sure about, so it also stops splits that only isolate a few near-certain examples.
+
+#### Parallelism and missing values
+
+Most of the XGBoost paper is about making split finding fast. You'll want to know two of its ideas even if you never read it.
+
+- **Parallelism inside each tree.** Boosting is still sequential: tree $m$ needs the predictions of trees 1 to $m-1$. What XGBoost parallelizes is the work *within* a tree: gathering gradient statistics and searching for the best split, spread across features and CPU threads.
+- **Missing values.** XGBoost's *sparsity-aware* split finding learns a *default direction* at every split. It tries sending the examples with a missing value left, then right, and keeps whichever gives the larger gain.
+
+::: {.callout-note title="Going deeper: how XGBoost finds splits at scale" collapse="true"}
+XGBoost offers three ways to find splits.
+
+- The *exact* method sorts every feature and tries every distinct value, as a regular tree does. It keeps the data in pre-sorted, compressed column blocks, so the sorting happens only once.
+- The *approximate* method only tries candidate thresholds at quantiles of each feature. Why weight the quantiles by $h_i$ (the *weighted quantile sketch*)? Because the second-order objective treats each example as a squared error with weight $h_i$, so the candidates should split the total $h$, not the number of examples, into equal parts. Candidates can be proposed once per tree (*global*) or again after each split (*local*). Quantile sketches computed on different machines can be merged, which is what makes distributed training possible.
+- The *histogram* method (`tree_method="hist"`) bins every feature once, before training. It has been the default since XGBoost 2.0, and the next section explains how it works.
+
+XGBoost can also train *out of core*, on data that doesn't fit in memory, and on GPUs with `device="cuda"`. For row and column sampling, `subsample` samples rows for each tree, and columns can be sampled per tree (`colsample_bytree`), per depth level (`colsample_bylevel`) or per split (`colsample_bynode`, the random-forest style). The three multiply: 0.5 each, with 64 features, leaves 8 features for each split.
+
+How much faster was it? On a dataset of a million rows (Higgs-1M), with 500 trees and the exact method, the paper reports 0.68 seconds per tree for XGBoost against 28.5 for scikit-learn's implementation of the time, about 40 times faster, with the same test AUC of 0.830 [@chen2016xgboost]. scikit-learn's newer `HistGradientBoosting` models use the histogram method and close most of that gap.
+:::
+
+```{python}
+#| include: false
+np.testing.assert_allclose([28.51 / 0.6841, 0.8304, 0.8302], [40, 0.830, 0.830], atol=2)    # Table 3 of the paper
+assert round(0.8304, 3) == round(0.8302, 3) == 0.830
+```
+
+### Histogram-based boosting and LightGBM {#sec-ensembles-histograms}
+
+The exact way to find a split sorts each feature's values at a node and tries every gap between them (@sec-decision-trees-thresholds). With millions of rows, that's slow, and gradient boosting has to do it for every node of hundreds of trees. Histogram-based boosting makes it much cheaper with three tricks.
+
+**Trick 1: bin each feature once.** Before training, cut each feature's range into a fixed number of bins, typically 255, using its quantiles, so each bin holds about the same number of examples. Replace every value by its bin number, a small integer that fits in one byte. This happens once, before the first tree, and every tree reuses it.
+
+**Trick 2: build a histogram instead of sorting.** At a node, make one pass over its examples. For each feature, add each example's gradient $g_i$ and second derivative $h_i$ to the bin its value falls in. The result is a histogram: for every bin, the sums $G$ and $H$ of the examples in it. Every candidate split is now a cut between two bins, and scanning the bins left to right gives $G_L$, $H_L$, $G_R$ and $H_R$ for each cut, ready for @eq-ensembles-xgb-gain. Building the histograms costs one pass over the node's examples for each feature, with no sorting: that happened once, when the bin edges were computed. Scanning them costs only $O(\text{bins})$ per feature, however many examples the node has.
+
+**Trick 3: get one child by subtraction.** When a node splits, both children need their own histograms, because the next step is to find each child's best split. But the parent's histogram is the bin-by-bin sum of its children's. So build the histogram only for the *smaller* child, by passing over its examples, and get the larger child's by subtracting: larger child = parent $-$ smaller child. That subtraction costs $O(\text{bins})$ per feature. Each split therefore passes over at most half of the node's examples. @fig-ensembles-histogram shows the subtraction.
+
+```{python}
+#| label: fig-ensembles-histogram
+#| echo: false
+#| fig-cap: "Histogram subtraction. A node's examples are binned by one feature (8 bins here; libraries typically use 255), and each bar is the sum of the gradients in its bin. The node was split on a different feature, so both children have examples in every bin, and each child needs this histogram to search for its own best split. Only the smaller child's histogram is built from its examples; the larger child's is the parent's minus the smaller child's, bin by bin."
+#| fig-alt: "Three bar charts with 8 bins each. Left: the parent node's gradient sums, some positive and some negative. Middle: the smaller child's gradient sums, built directly from its 119 examples. Right: the larger child's gradient sums, computed as the parent minus the smaller child, which match the larger child's examples exactly."
+rng_h = np.random.default_rng(0)
+n_node = 400
+x_h = rng_h.normal(size=n_node)                       # the feature being histogrammed
+goes_left = rng_h.uniform(size=n_node) < 0.3          # the node splits on some other feature
+g_h = -(np.sin(2 * x_h) + rng_h.normal(0, 0.5, n_node))          # each example's gradient
+inner_edges = np.quantile(x_h, np.linspace(0, 1, 9)[1:-1])
+bin_h = np.searchsorted(inner_edges, x_h)              # bin number 0..7
+parent_hist = np.bincount(bin_h, weights=g_h, minlength=8)
+small_hist = np.bincount(bin_h[goes_left], weights=g_h[goes_left], minlength=8)
+large_hist = parent_hist - small_hist
+fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.2), sharey=True)
+titles = [f"parent\n{n_node} examples", f"smaller child\n{goes_left.sum()} examples, built",
+          f"larger child\nparent $-$ smaller child"]
+for ax, hist, title, color in zip(axes, [parent_hist, small_hist, large_hist], titles, [COLORS[0], COLORS[2], COLORS[1]]):
+    ax.bar(np.arange(8), hist, color=color, width=0.8)
+    ax.axhline(0, color="black", lw=0.6)
+    ax.set(title=title, xlabel="bin", xticks=range(8))
+axes[0].set_ylabel("sum of gradients $G$")
+plt.show()
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(large_hist, np.bincount(bin_h[~goes_left], weights=g_h[~goes_left], minlength=8))
+assert goes_left.sum() == 119 and np.bincount(bin_h).min() == np.bincount(bin_h).max() == 50   # equal-count bins
+```
+
+Binning is also a mild regularizer. With 255 bins, a feature offers at most 254 thresholds, so the trees can't split between every pair of training values. LightGBM's tuning guide suggests fewer bins to fight overfitting, and more bins when you want the last bit of accuracy.
+
+All three major libraries work this way now. scikit-learn's `HistGradientBoostingClassifier` and `HistGradientBoostingRegressor` use up to 255 bins (`max_bins=255`) plus one extra bin reserved for missing values. LightGBM's default is also `max_bin=255`, and XGBoost's is `max_bin=256`.
+
+#### What LightGBM added
+
+LightGBM, from Microsoft, combined histogram-based boosting with three more ideas [@ke2017lightgbm].
+
+- **Leaf-wise growth.** Most tree learners grow *level by level*, splitting every node at one depth before moving to the next. LightGBM grows *leaf-wise*, also called *best-first*: it always splits the leaf with the largest gain, wherever it is, until it reaches a maximum number of leaves (@fig-ensembles-growth). For the same number of leaves, that tends to reach a lower training loss. But the trees can get deep and lopsided, which overfits small datasets. So LightGBM limits the number of leaves, `num_leaves`, and the smallest leaf size, `min_data_in_leaf`, rather than the depth. scikit-learn's `HistGradientBoosting` models also grow best-first, and XGBoost grows level by level unless you ask otherwise.
+- **GOSS (gradient-based one-side sampling).** Examples with small gradients are already fit well, so they carry less information about where to split. GOSS keeps the examples with the largest gradients (the top 20% by default) and a random sample of the rest (10% of the data by default). It up-weights the sampled small-gradient examples, so the gradient sums stay about right. In LightGBM 4.x you turn it on with `data_sample_strategy="goss"`.
+- **EFB (exclusive feature bundling).** Sparse features are often *mutually exclusive*: they're rarely nonzero at the same time, like the columns of a one-hot encoding. EFB packs such features into a single feature with more bins, which cuts the number of histograms to build. It's on by default (`enable_bundle=true`).
+
+The LightGBM paper reports training up to 20 times faster than earlier gradient boosting, with almost the same accuracy. Speed is the reliable gain. Accuracy depends on the dataset and on tuning, and on small datasets leaf-wise trees need their limits set with care. Small benchmarks can't settle which library is more accurate: on a test set of 38 examples, a single prediction moves the accuracy by 2.6 points.
+
+```{python}
+#| label: fig-ensembles-growth
+#| echo: false
+#| fig-cap: "Two trees with four leaves each, grown with three splits. Level-wise growth (left) splits every node at one depth before going deeper. Leaf-wise growth (right) always splits the leaf with the largest gain, so it can go deep where the data rewards it. Numbers give the order of the splits."
+#| fig-alt: "Two tree diagrams. Left: a balanced tree of depth 2 whose root is split 1 and whose two children are splits 2 and 3, with four leaves on the bottom level. Right: a lopsided tree of depth 3, where split 1 at the root has a leaf on the left, split 2 on the right, and split 3 below split 2, ending in four leaves at different depths."
+def draw_tree(ax, nodes, links, title):
+    """Draw boxes at (x, y) with labels, joined by lines."""
+    for a, b in links:
+        ax.plot([nodes[a][0], nodes[b][0]], [nodes[a][1], nodes[b][1]], color="grey", lw=1, zorder=1)
+    for x, y, label in nodes.values():
+        is_split = label != "leaf"
+        ax.text(x, y, label, ha="center", va="center", fontsize=7, zorder=2,
+                bbox=dict(boxstyle="round,pad=0.3", fc=COLORS[0] if is_split else "#DDDDDD",
+                          ec="none"), color="white" if is_split else "black")
+    ax.set(title=title, xlim=(-0.1, 1.1), ylim=(-0.15, 1.1))
+    ax.axis("off")
+
+fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(6.6, 2.4))
+draw_tree(ax_l, {"r": (0.5, 1.0, "split 1"), "a": (0.25, 0.6, "split 2"), "b": (0.75, 0.6, "split 3"),
+                 "a1": (0.12, 0.2, "leaf"), "a2": (0.38, 0.2, "leaf"), "b1": (0.62, 0.2, "leaf"),
+                 "b2": (0.88, 0.2, "leaf")},
+          [("r", "a"), ("r", "b"), ("a", "a1"), ("a", "a2"), ("b", "b1"), ("b", "b2")], "level-wise (depth 2)")
+draw_tree(ax_r, {"r": (0.35, 1.0, "split 1"), "l": (0.12, 0.68, "leaf"), "s2": (0.58, 0.68, "split 2"),
+                 "l2": (0.38, 0.36, "leaf"), "s3": (0.78, 0.36, "split 3"), "l3": (0.62, 0.04, "leaf"),
+                 "l4": (0.94, 0.04, "leaf")},
+          [("r", "l"), ("r", "s2"), ("s2", "l2"), ("s2", "s3"), ("s3", "l3"), ("s3", "l4")], "leaf-wise (depth 3)")
+plt.show()
+```
+
+The three libraries use different names for the same ideas, and the box below translates between them. Two of their defaults trip people up. XGBoost's native `xgb.train` builds only 10 trees unless you ask for more, and XGBoost's learning rate defaults to 0.3 rather than 0.1.
+
+::: {.callout-note title="Going deeper: translating between the libraries" collapse="true"}
+Here are the settings you'll tune most, with their defaults in parentheses. The scikit-learn column is for its `HistGradientBoosting*` models.
+
+| What it controls | scikit-learn | XGBoost | LightGBM |
+|------|---------|---------|---------|
+| number of trees | `max_iter` (100) | `n_estimators`, or `num_boost_round` (10) in `xgb.train` | `n_estimators` (100) |
+| learning rate | `learning_rate` (0.1) | `learning_rate`, or `eta` (0.3) | `learning_rate` (0.1) |
+| tree size | `max_leaf_nodes` (31) | `max_depth` (6) | `num_leaves` (31) |
+| how trees grow | best-first | level by level, set by `grow_policy` | leaf-wise |
+| smallest leaf | `min_samples_leaf` (20) | `min_child_weight` (1), a sum of $h_i$ | `min_data_in_leaf` (20) |
+| L2 penalty on leaf values | `l2_regularization` (0) | `reg_lambda` (1) | `lambda_l2` (0) |
+| smallest gain for a split | none | `gamma` (0) | `min_gain_to_split` (0) |
+| number of bins | `max_bins` (255) | `max_bin` (256) | `max_bin` (255) |
+| row sampling per tree | none | `subsample` (1) | `bagging_fraction` (1), with `bagging_freq` |
+| feature sampling | `max_features` (1.0), per split | `colsample_bytree` (1), also per level or per split | `feature_fraction` (1), per tree |
+
+Early stopping is `early_stopping="auto"` in scikit-learn, which switches it on above 10,000 examples, `early_stopping_rounds` in XGBoost and `early_stopping_round` in LightGBM. XGBoost's leaf-wise mode is `grow_policy="lossguide"`. LightGBM's `max_depth` defaults to no limit. If you set it to some depth $D$, its tuning guide suggests setting `num_leaves` no higher than $2^D$, the number of leaves of a full tree of that depth, and warns that going all the way to $2^D$ tends to overfit. These defaults were checked against scikit-learn 1.9.1, the XGBoost 3.x documentation and LightGBM 4.7.0 in October 2026.
+:::
+
+### Stacking {#sec-ensembles-stacking}
+
+With voting, you choose the weights yourself, usually equal ones. But some models deserve more trust than others, and the best weights depend on how the models' mistakes overlap. Could we *learn* how to combine them, from data?
+
+**Stacking**, or *stacked generalization*, does that [@wolpert1992stacking]. Train several different *base models*, also called first-level models. Then use their predictions as the input features of a second-level model, the *meta-learner*, which learns to turn them into a final prediction. With $n$ training examples and $M$ base models, the meta-learner trains on an $n \times M$ table: one row per example, one column per base model. If the base models output class probabilities instead of labels, each contributes one column per class, or one column in total for a two-class problem. A simple meta-learner such as logistic regression is the usual choice. It learns one weight per base model. To trust a model more in some regions of the data than in others, the meta-learner needs more to go on: the original features as well (`passthrough=True` in scikit-learn), or a non-linear meta-learner such as a small boosted model.
+
+#### The trap: training the meta-learner on in-sample predictions
+
+The obvious way to build that table is wrong. Fit the base models on the training data, predict the same training data, and fit the meta-learner on those predictions. What goes wrong?
+
+Suppose one base model is an unpruned decision tree. On its own training data it's perfect: it reproduces every label, noise included. So in the table, its column matches the labels, and the meta-learner learns the obvious lesson: trust the tree. On new data the tree is no better than it ever was, and the stacked model inherits its mistakes. The real trouble is a *leak*: the meta-learner was trained on predictions that already contain the labels.
+
+The code in @sec-ensembles-code shows this happening. The naive stack gives the unpruned tree a weight about four times larger than any other model's, and it ends up as accurate as the tree alone, 0.780, below both of the other base models.
+
+#### The fix: out-of-fold predictions
+
+The meta-learner must learn from predictions on examples the base models *didn't* train on. Cross-validation gives us those (@fig-ensembles-stacking):
+
+1. Split the training data into $k$ folds, say 5.
+2. For each fold in turn, fit every base model on the other $k - 1$ folds, and predict the held-out fold. After all $k$ rounds, every training example has a prediction from models that never saw it. These *out-of-fold* predictions fill the $n \times M$ table.
+3. Fit the meta-learner on the out-of-fold table and the true labels.
+4. Refit every base model on *all* the training data. At prediction time, these models feed the meta-learner.
+
+Each base model gets fit $k + 1$ times in total. Why refit in step 4? Otherwise we'd have $k$ versions of every base model, one per fold, and we'd have to decide which to use, or average them, at prediction time. The refit models have seen all the data, and their predictions look much like the out-of-fold ones the meta-learner trained on.
+
+Wolpert's original paper built the second-level data this way from the start, from models trained on part of the data and asked to predict the rest.
+
+```{python}
+#| label: fig-ensembles-stacking
+#| echo: false
+#| fig-cap: "Building the meta-learner's training table with 5-fold cross-validation. In round $k$ the base models train on four folds (grey) and predict the held-out fold (color). The held-out predictions from the five rounds fill the out-of-fold table, one block of rows per fold."
+#| fig-alt: "Left: five rows labeled round 1 to round 5, each a bar of five cells; in round k the k-th cell is colored and labeled predict while the others are grey and used for training. Right: a single tall table whose five blocks of rows are colored to match the fold predicted in each round, labeled out-of-fold predictions, n rows by M columns."
+from matplotlib.patches import Rectangle
+
+fold_colors = [COLORS[0], COLORS[1], COLORS[2], COLORS[3], COLORS[4]]
+fig, ax = plt.subplots(figsize=(6.4, 2.6))
+for k in range(5):
+    y0 = 4 - k
+    ax.text(-0.15, y0 + 0.4, f"round {k + 1}", ha="right", va="center", fontsize=7)
+    for j in range(5):
+        held_out = j == k
+        ax.add_patch(Rectangle((j, y0), 0.95, 0.8, color=fold_colors[k] if held_out else "#DDDDDD"))
+        if held_out:
+            ax.text(j + 0.475, y0 + 0.4, "predict", ha="center", va="center", fontsize=6, color="white")
+    ax.add_patch(Rectangle((7.2, 4 - k), 1.6, 0.95, color=fold_colors[k]))
+    ax.text(9.0, 4 - k + 0.47, f"fold {k + 1}'s rows", va="center", fontsize=7)
+ax.annotate("", xy=(7.1, 2.5), xytext=(5.1, 2.5), arrowprops=dict(arrowstyle="->", color="grey"))
+ax.text(2.5, 5.15, "folds of the training data", ha="center", fontsize=7)
+ax.text(8.0, 5.15, "out-of-fold table ($n \\times M$)", ha="center", fontsize=7)
+ax.set(xlim=(-1.6, 10.8), ylim=(-0.2, 5.5))
+ax.axis("off")
+plt.show()
+```
+
+#### Making stacking work
+
+- **Use diverse base models.** Stacking several copies of nearly the same model gains little, for the same reason correlated voters do. Different algorithms are the usual choice: say, a gradient-boosted model, a random forest, a $k$-nearest-neighbors model and a logistic regression. The same algorithm with different settings or feature sets can work too, as long as the models make different mistakes.
+- **Feed probabilities, not labels.** Predicted probabilities tell the meta-learner how sure each model is, and stacking usually works better with them than with hard labels [@ting1999issues].
+- **Keep the meta-learner simple.** It's trained on only $M$ or so columns, but those columns are highly correlated, so a regularized logistic or linear regression is usually best.
+- **Majority voting is a special case.** If you replace the learned meta-learner with a fixed rule, "take the most common label", you get hard voting back. The whole point of stacking is that the combiner is learned.
+- **Evaluate it honestly.** The inner cross-validation is part of *training* the stack. To estimate how well the whole stack generalizes, you need a separate test set or an outer cross-validation loop (@sec-model-evaluation).
+
+A cheaper variant, often called **blending**, skips the cross-validation: fit the base models on one part of the training data and the meta-learner on their predictions for a held-out part. It's simpler, but each model learns from less data.
+
+In scikit-learn, `StackingClassifier(estimators, final_estimator=LogisticRegression(), cv=5)` follows the four steps above, feeding the meta-learner predicted probabilities by default. Watch out for libraries that don't: in mlxtend, `StackingClassifier` fits the meta-learner on in-sample predictions, and `StackingCVClassifier` is the cross-validated version.
+
+## Worked example {#sec-ensembles-example}
+
+Let's do two calculations by hand on the four houses from @sec-ensembles-gradient-boosting, then check them with code.
+
+**1. Two rounds of gradient boosting, with $\eta = 0.1$.** Round 1 is the one we did. $F_0 = 0.5875$, and the first tree's leaves are 0.9125 (Boston), $-0.0875$ (Madison) and $-0.4125$ (Lansing and Waunakee). Adding a tenth of the tree gives
+
+| house | $y$ | $F_1$ | new residual $y - F_1$ |
+|---|---|---|---|
+| Boston | 1.5 | $0.5875 + 0.09125 = 0.67875$ | 0.82125 |
+| Madison | 0.5 | $0.5875 - 0.00875 = 0.57875$ | $-0.07875$ |
+| Lansing | 0.25 | $0.5875 - 0.04125 = 0.54625$ | $-0.29625$ |
+| Waunakee | 0.1 | $0.5875 - 0.04125 = 0.54625$ | $-0.44625$ |
+
+The training MSE falls from 0.298 to 0.242. Now round 2 fits a tree to the new residuals. Boston still has by far the largest residual, and Madison is still the odd one out among the rest, so the second tree makes the same two splits. Its leaves are 0.82125, $-0.07875$ and the average of Lansing's and Waunakee's residuals, $-0.37125$. Each is $0.9$ times the first tree's leaf, because round 1 moved every residual in a leaf by a tenth of the leaf's average, so the average shrank by 10%. Adding a tenth of the second tree gives $F_2 = 0.761$ for Boston, $0.571$ for Madison and $0.509$ for the other two, and the training MSE falls to 0.196.
+
+This is what a small learning rate does. Instead of one big step, which here would have nearly memorized the data, each round closes a tenth of the remaining gap. The trees change as the residuals do, though. With these numbers, by the fifth round it pays more to separate Waunakee from Madison and Lansing.
+
+**2. XGBoost's leaf values and gain for the first tree.** For squared loss, $g_i = \hat{y}_i - y^{(i)}$, the negative residual, and $h_i = 1$. In the first round every $\hat{y}_i = 0.5875$, so the gradients are $-0.9125$, $0.0875$, $0.3375$ and $0.4875$.
+
+- **The shared leaf**, Lansing and Waunakee, has $G = 0.3375 + 0.4875 = 0.825$ and $H = 2$. By @eq-ensembles-xgb-leaf its value is $-0.825/(2 + \lambda)$. With $\lambda = 0$ that's $-0.4125$, the mean residual, as in plain gradient boosting. With $\lambda = 1$ it's $-0.825/3 = -0.275$, pulled a third of the way toward zero. Boston's and Madison's one-example leaves are halved, to $0.456$ and $-0.044$, because $H + \lambda = 2$.
+- **The root split**, Boston against the rest, has $G_L = -0.9125$, $H_L = 1$, $G_R = 0.9125$ and $H_R = 3$. The parent's $G$ is 0, since residuals around the mean add up to zero. By @eq-ensembles-xgb-gain with $\lambda = 0$:
+$$
+\text{Gain} = \frac{1}{2}\left[\frac{0.9125^2}{1} + \frac{0.9125^2}{3} - 0\right] = \frac{1}{2}\,(0.8327 + 0.2776) = 0.555 .
+$$
+The sum of squared residuals drops from 1.192 to 0.082 with this split, by 1.110, and the gain is half of that, as promised. With $\lambda = 1$ the denominators become 2 and 4, and the gain shrinks to $\frac{1}{2}(0.4163 + 0.2082) = 0.312$. With $\gamma = 0.5$ as well, the gain would be negative, and XGBoost wouldn't split the root at all.
+
+The code below checks both calculations. It runs two rounds of scikit-learn's `GradientBoostingRegressor`, and implements the two XGBoost formulas in a few lines of NumPy:
+
+```{python}
+#| label: ensembles-example
+from sklearn.ensemble import GradientBoostingRegressor
+
+# The four houses: rooms and age as features, price in $ millions
+X_h = np.array([[5, 30], [10, 20], [6, 20], [5, 10]], dtype=float)
+y_h = np.array([1.5, 0.5, 0.25, 0.1])
+
+# Two rounds of gradient boosting: depth-2 trees, learning rate 0.1
+gb_h = GradientBoostingRegressor(n_estimators=2, learning_rate=0.1,
+                                 max_depth=2, random_state=0)
+gb_h.fit(X_h, y_h)
+for m, F_m in enumerate(gb_h.staged_predict(X_h), start=1):
+    mse = np.mean((y_h - F_m) ** 2)
+    print(f"after round {m}: {np.round(F_m, 5)}  MSE {mse:.3f}")
+
+def xgb_leaf(g, h, lam):
+    """XGBoost's best leaf value: -G / (H + lambda)."""
+    return -np.sum(g) / (np.sum(h) + lam)
+
+def xgb_gain(g_left, g_right, lam, gamma=0.0):
+    """XGBoost's split gain, for squared loss (every h_i is 1)."""
+    def score(g):
+        return np.sum(g) ** 2 / (len(g) + lam)
+    g_all = np.concatenate([g_left, g_right])
+    return 0.5 * (score(g_left) + score(g_right)
+                  - score(g_all)) - gamma
+
+g_h = y_h.mean() - y_h        # gradients: prediction minus label
+for lam in [0.0, 1.0]:
+    # g_h[[0]] is a one-element array: the leaf holding only Boston
+    leaves = [xgb_leaf(g_h[[0]], [1], lam),          # Boston
+              xgb_leaf(g_h[[1]], [1], lam),          # Madison
+              xgb_leaf(g_h[2:], [1, 1], lam)]        # the other two
+    root_gain = xgb_gain(g_h[:1], g_h[1:], lam)
+    print(f"lambda = {lam:.0f}: leaves {np.round(leaves, 4)}, "
+          f"root gain {root_gain:.3f}")
+```
+
+```{python}
+#| include: false
+F1_h, F2_h = list(gb_h.staged_predict(X_h))
+np.testing.assert_allclose(F1_h, [0.67875, 0.57875, 0.54625, 0.54625])
+np.testing.assert_allclose(F2_h, [0.760875, 0.570875, 0.509125, 0.509125])
+np.testing.assert_allclose([np.mean((y_h - y_h.mean())**2), np.mean((y_h - F1_h)**2), np.mean((y_h - F2_h)**2)],
+                           [0.298, 0.242, 0.196], atol=5e-4)
+np.testing.assert_allclose(np.mean((y_h - (y_h.mean() + gb_h.estimators_[0, 0].predict(X_h)))**2), 0.003, atol=5e-4)
+leaves_1, leaves_2 = gb_h.estimators_[0, 0].predict(X_h), gb_h.estimators_[1, 0].predict(X_h)
+np.testing.assert_allclose(leaves_1, [0.9125, -0.0875, -0.4125, -0.4125])
+np.testing.assert_allclose(leaves_2, 0.9 * leaves_1)                        # same leaves, 0.9 times the values
+assert gb_h.estimators_[0, 0].tree_.feature[0] == 1                         # the first question is about age
+np.testing.assert_allclose([0.5875 - 0.4125, 0.5875 - 0.04125], [0.175, 0.546], atol=5e-4)
+# By the fifth round the second split changes: Waunakee goes off on its own.
+gb_h5 = GradientBoostingRegressor(n_estimators=5, learning_rate=0.1, max_depth=2, random_state=0).fit(X_h, y_h)
+parts = [tuple(np.unique(t[0].apply(X_h), return_inverse=True)[1]) for t in gb_h5.estimators_]
+assert parts[0] == parts[1] == parts[2] == parts[3] and parts[4] != parts[0]
+assert len(set(parts[4])) == 3 and parts[4][1] == parts[4][2] != parts[4][3]   # Madison with Lansing
+# XGBoost's numbers
+np.testing.assert_allclose([xgb_leaf(g_h[2:], [1, 1], 0), xgb_leaf(g_h[2:], [1, 1], 1)], [-0.4125, -0.275])
+np.testing.assert_allclose([xgb_leaf(g_h[[0]], [1], 1), xgb_leaf(g_h[[1]], [1], 1)], [0.456, -0.044], atol=5e-4)
+np.testing.assert_allclose([xgb_gain(g_h[:1], g_h[1:], 0), xgb_gain(g_h[:1], g_h[1:], 1)], [0.555, 0.312], atol=5e-4)
+sse = lambda v: np.sum((v - v.mean())**2)
+r_h = y_h - y_h.mean()
+np.testing.assert_allclose([sse(r_h), sse(r_h[1:]), sse(r_h) - sse(r_h[1:])], [1.192, 0.082, 1.110], atol=5e-4)
+np.testing.assert_allclose(xgb_gain(g_h[:1], g_h[1:], 0), 0.5 * (sse(r_h) - sse(r_h[1:])))   # half the SSE drop
+np.testing.assert_allclose([0.9125**2, 0.9125**2 / 3, 0.9125**2 / 2, 0.9125**2 / 4], [0.8327, 0.2776, 0.4163, 0.2082],
+                           atol=5e-5)
+assert xgb_gain(g_h[:1], g_h[1:], 1, gamma=0.5) < 0
+```
+
+## In code {#sec-ensembles-code}
+
+### From scratch
+
+Interviewers like to ask candidates to write bagging, AdaBoost or gradient boosting on the spot. Each fits in about 20 lines if you take the trees from scikit-learn, and we'll do all three. (@sec-decision-trees-code builds a tree from scratch, if you want to go all the way down.)
+
+**Bagging, with an out-of-bag score.** `bagging_fit` draws the bootstrap samples and remembers which examples each one contained, so that `oob_accuracy` can score every training example with only the trees that never saw it:
+
+```{python}
+#| label: ensembles-bagging-scratch
+from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeClassifier
+
+def bagging_fit(X, y, M=100, seed=0):
+    """Fit M unpruned trees on bootstrap samples.
+
+    Returns the trees and an (M, n) mask of who was in each sample.
+    """
+    rng = np.random.default_rng(seed)
+    n = len(y)
+    trees, in_bag = [], np.zeros((M, n), dtype=bool)
+    for m in range(M):
+        rows = rng.integers(0, n, size=n)   # n draws with replacement
+        in_bag[m, rows] = True              # drawn at least once
+        tree = DecisionTreeClassifier(random_state=m)
+        trees.append(tree.fit(X[rows], y[rows]))
+    return trees, in_bag
+
+def vote(labels):
+    """The most common label in each column (labels are 0, 1, ...)."""
+    return np.array([np.bincount(col).argmax() for col in labels.T])
+
+def oob_accuracy(trees, in_bag, X, y):
+    """Score each example using only the trees that never saw it."""
+    votes = np.array([tree.predict(X) for tree in trees])  # (M, n)
+    hits = []
+    for i in range(len(y)):
+        oob_votes = votes[~in_bag[:, i], i]   # trees that skipped i
+        if len(oob_votes) > 0:                # skip i if always drawn
+            hits.append(np.bincount(oob_votes).argmax() == y[i])
+    return np.mean(hits)
+```
+
+Let's try it on the breast-cancer data that ships with scikit-learn: 569 tumors, 30 features each.
+
+```{python}
+#| label: ensembles-bagging-run
+X_bc, y_bc = load_breast_cancer(return_X_y=True)
+X_bc_tr, X_bc_te, y_bc_tr, y_bc_te = train_test_split(
+    X_bc, y_bc, test_size=0.3, random_state=2, stratify=y_bc)
+
+trees, in_bag = bagging_fit(X_bc_tr, y_bc_tr, M=100)
+test_votes = np.array([tree.predict(X_bc_te) for tree in trees])
+one_tree = np.mean(test_votes[0] == y_bc_te)
+bagged = np.mean(vote(test_votes) == y_bc_te)
+oob = oob_accuracy(trees, in_bag, X_bc_tr, y_bc_tr)
+print(f"one tree, test accuracy:    {one_tree:.3f}")
+print(f"100 bagged trees, test:     {bagged:.3f}")
+print(f"100 bagged trees, OOB:      {oob:.3f}")
+print(f"share of examples per bag:  {in_bag.mean():.3f}")
+```
+
+```{python}
+#| include: false
+assert bagged > one_tree + 0.02 and abs(oob - bagged) < 0.015
+np.testing.assert_allclose(in_bag.mean(), 0.632, atol=0.01)
+n_bc_test = len(y_bc_te)
+# On other random splits the out-of-bag estimate and the test accuracy differ by a few points either way.
+oob_gaps = []
+for rs in range(4):
+    a_tr, a_te, b_tr, b_te = train_test_split(X_bc, y_bc, test_size=0.3, random_state=rs, stratify=y_bc)
+    t_rs, ib_rs = bagging_fit(a_tr, b_tr, M=100)
+    oob_gaps.append(oob_accuracy(t_rs, ib_rs, a_tr, b_tr) - np.mean(vote(np.array([t.predict(a_te) for t in t_rs])) == b_te))
+assert max(abs(gap) for gap in oob_gaps) < 0.06 and min(oob_gaps) < 0 < max(oob_gaps)
+```
+
+Bagging beats the single tree on the held-out tumors, and the out-of-bag estimate lands within a percentage point of the test accuracy, without touching the test set. Don't expect that much agreement every time, though. With only `{python} n_bc_test` test tumors, both numbers are noisy, and on other random splits they differ by a few points in either direction. Each bootstrap sample contained `{python} f"{in_bag.mean():.1%}"` of the training examples, as @eq-ensembles-oob predicts.
+
+Turning this into a random forest is a one-line change: build each tree as `DecisionTreeClassifier(max_features="sqrt", random_state=m)`, so that every split considers only a random subset of the features.
+
+**AdaBoost with stumps.** The code follows the pseudocode in @sec-ensembles-adaboost line by line. We test it on a classic boosting benchmark from @hastie2009esl [Section 10.1]: ten standard normal features, and a label of $+1$ when their squared sum exceeds 9.34, its median. No single axis-aligned cut separates a sphere from its outside, so one stump is nearly useless here.
+
+```{python}
+#| label: ensembles-adaboost-scratch
+from sklearn.datasets import make_hastie_10_2
+from sklearn.ensemble import AdaBoostClassifier
+
+def adaboost_fit(X, y, M=200):
+    """AdaBoost with decision stumps. y holds -1 and +1."""
+    n = len(y)
+    w = np.full(n, 1 / n)                  # equal weights to start
+    stumps, alphas = [], []
+    for m in range(M):
+        stump = DecisionTreeClassifier(max_depth=1, random_state=0)
+        pred = stump.fit(X, y, sample_weight=w).predict(X)
+        eps = w[pred != y].sum()           # weighted error
+        if eps >= 0.5:                     # no better than a coin flip
+            break
+        # A perfect stump would get an infinite alpha, so cap it
+        alpha = 0.5 * np.log((1 - eps) / max(eps, 1e-10))
+        stumps.append(stump)
+        alphas.append(alpha)
+        if eps == 0:                       # nothing left to fix
+            break
+        w = w * np.exp(-alpha * y * pred)  # mistakes up, hits down
+        w = w / w.sum()                    # weights add up to 1 again
+    return stumps, np.array(alphas)
+
+def adaboost_predict(stumps, alphas, X):
+    """The sign of the alpha-weighted vote of the stumps."""
+    F = sum(a * s.predict(X) for s, a in zip(stumps, alphas))
+    return np.sign(F)                      # 0 only on an exact tie
+
+X_hs, y_hs = make_hastie_10_2(n_samples=4000, random_state=0)
+X_hs_tr, X_hs_te = X_hs[:2000], X_hs[2000:]
+y_hs_tr, y_hs_te = y_hs[:2000], y_hs[2000:]
+stumps, alphas = adaboost_fit(X_hs_tr, y_hs_tr)
+ours = adaboost_predict(stumps, alphas, X_hs_te)
+theirs = AdaBoostClassifier(n_estimators=200, random_state=0)
+theirs.fit(X_hs_tr, y_hs_tr)
+stump_acc = np.mean(stumps[0].predict(X_hs_te) == y_hs_te)
+same = np.array_equal(ours, theirs.predict(X_hs_te))
+print(f"one stump:              {stump_acc:.3f}")
+print(f"AdaBoost, ours:         {np.mean(ours == y_hs_te):.3f}")
+print(f"AdaBoost, scikit-learn: {theirs.score(X_hs_te, y_hs_te):.3f}")
+print(f"same predictions:       {same}")
+```
+
+```{python}
+#| include: false
+assert np.array_equal(ours, theirs.predict(X_hs_te)) and len(stumps) == 200
+np.testing.assert_allclose(theirs.estimator_weights_, 2 * alphas)     # scikit-learn's alphas are twice ours
+assert stump_acc < 0.56 and np.mean(ours == y_hs_te) > 0.84
+# A problem one stump separates perfectly: the stump is kept, not thrown away
+X_easy, y_easy = np.array([[0.0], [1.0], [2.0], [3.0]]), np.array([-1, -1, 1, 1])
+easy_stumps, easy_alphas = adaboost_fit(X_easy, y_easy)
+assert len(easy_stumps) == 1 and np.array_equal(adaboost_predict(easy_stumps, easy_alphas, X_easy), y_easy)
+```
+
+Our 20 lines make the same predictions as scikit-learn, even though scikit-learn writes the update without the $\frac{1}{2}$ (its `estimator_weights_` are twice our $\alpha_m$). A single stump is barely better than a coin flip on this problem, and 200 of them reach about 86% accuracy.
+
+**Gradient boosting for regression.** The algorithm in @sec-ensembles-gradient-boosting takes a dozen lines, and the comments give its step numbers. For squared loss, the tree's own leaf values are already the mean residuals, so step 2c needs no extra code:
+
+```{python}
+#| label: ensembles-gb-scratch
+from sklearn.datasets import make_friedman1
+from sklearn.tree import DecisionTreeRegressor
+
+def gb_fit(X, y, M=100, eta=0.1, max_depth=3, seed=0):
+    """Gradient boosting, squared loss. Returns the model as a dict."""
+    # Trees break ties between equally good splits at random. Sharing
+    # one random stream, as scikit-learn does, lets us match it exactly.
+    rng = np.random.RandomState(seed)
+    F0 = y.mean()                        # step 1: the best constant
+    F = np.full(len(y), F0)              # current predictions
+    trees = []
+    for m in range(M):
+        residuals = y - F                # step 2a: negative gradient
+        tree = DecisionTreeRegressor(max_depth=max_depth,
+                                     random_state=rng)
+        tree.fit(X, residuals)           # 2b-c: leaf = mean residual
+        F += eta * tree.predict(X)       # 2d: a small step
+        trees.append(tree)
+    return {"F0": F0, "trees": trees, "eta": eta}
+
+def gb_predict(model, X):
+    """The starting constant plus the scaled sum of all the trees."""
+    steps = sum(tree.predict(X) for tree in model["trees"])
+    return model["F0"] + model["eta"] * steps
+
+def mse(pred, y):
+    """Mean squared error of predictions against targets."""
+    return np.mean((pred - y) ** 2)
+
+X_gb, y_gb = make_friedman1(n_samples=1200, noise=1.0, random_state=0)
+X_gb_tr, X_gb_te = X_gb[:800], X_gb[800:]
+y_gb_tr, y_gb_te = y_gb[:800], y_gb[800:]
+ours = gb_predict(gb_fit(X_gb_tr, y_gb_tr), X_gb_te)
+theirs = GradientBoostingRegressor(n_estimators=100, learning_rate=0.1,
+                                   max_depth=3, random_state=0)
+theirs_pred = theirs.fit(X_gb_tr, y_gb_tr).predict(X_gb_te)
+print(f"test MSE, ours:         {mse(ours, y_gb_te):.3f}")
+print(f"test MSE, scikit-learn: {mse(theirs_pred, y_gb_te):.3f}")
+print(f"largest difference:     {np.abs(ours - theirs_pred).max():.1e}")
+```
+
+```{python}
+#| include: false
+assert np.abs(ours - theirs_pred).max() < 1e-10
+```
+
+Again the two agree, to rounding error. The shared random stream in `gb_fit` is only there to match scikit-learn exactly: with a separate seed per tree, our version would break a few ties between equally good splits differently, and drift slightly away from scikit-learn's.
+
+**Histogram split finding.** A natural follow-up is "how do LightGBM-style libraries make this fast?" Here's the heart of it for one feature: bin the values at their quantiles, add up the gradients and second derivatives per bin, and scan the cuts between bins with XGBoost's gain:
+
+```{python}
+#| label: ensembles-hist-scratch
+def make_bins(x, n_bins=255):
+    """Each value's bin number, with bin edges at quantiles of x."""
+    # Quantiles at 1/n_bins, 2/n_bins, ...: [1:-1] drops the minimum
+    # and the maximum, leaving the n_bins - 1 inner edges
+    edges = np.quantile(x, np.linspace(0, 1, n_bins + 1)[1:-1])
+    # A value's bin number is how many edges are <= it: 0..n_bins-1
+    return np.searchsorted(edges, x, side="right")
+
+def best_hist_split(bins, g, h, n_bins, lam=1.0):  # XGBoost's lambda
+    """Best cut between bins for one feature, by XGBoost's gain."""
+    G = np.bincount(bins, weights=g, minlength=n_bins)   # per bin
+    H = np.bincount(bins, weights=h, minlength=n_bins)
+    GL, HL = np.cumsum(G)[:-1], np.cumsum(H)[:-1]  # left of each cut
+    GR, HR = G.sum() - GL, H.sum() - HL            # right of each cut
+    gain = 0.5 * (GL ** 2 / (HL + lam) + GR ** 2 / (HR + lam)
+                  - G.sum() ** 2 / (H.sum() + lam))
+    best = int(np.argmax(gain))
+    return best, gain[best]           # the cut goes after bin `best`
+
+# One feature, 10,000 examples, squared loss
+rng_hs = np.random.default_rng(0)
+x_hs = rng_hs.normal(size=10_000)
+y_x = np.sin(2 * x_hs) + rng_hs.normal(0, 0.5, size=10_000)
+# Gradients at the starting prediction (the mean); h = 1 for this loss
+g_x, h_x = y_x.mean() - y_x, np.ones_like(y_x)
+
+for n_bins in [255, 16]:
+    bins = make_bins(x_hs, n_bins)
+    _, gain = best_hist_split(bins, g_x, h_x, n_bins)
+    print(f"{n_bins:3d} bins: best gain {gain:.1f}")
+# The exact search puts every sorted value in its own bin, so every
+# gap between neighboring values is a candidate cut
+order = np.argsort(x_hs)
+_, exact = best_hist_split(np.arange(len(x_hs)), g_x[order],
+                           h_x[order], len(x_hs))
+print(f"exact search: best gain {exact:.1f}")
+```
+
+```{python}
+#| include: false
+gain_255 = best_hist_split(make_bins(x_hs, 255), g_x, h_x, 255)[1]
+gain_16 = best_hist_split(make_bins(x_hs, 16), g_x, h_x, 16)[1]
+assert gain_16 <= gain_255 <= exact and gain_255 > 0.999 * exact and gain_16 < gain_255
+# Histogram subtraction, for the record: the larger child's histogram is the parent's minus the smaller one's.
+bins_255 = make_bins(x_hs, 255)
+small = rng_hs.uniform(size=len(x_hs)) < 0.3
+parent_G = np.bincount(bins_255, weights=g_x, minlength=255)
+small_G = np.bincount(bins_255[small], weights=g_x[small], minlength=255)
+np.testing.assert_allclose(parent_G - small_G, np.bincount(bins_255[~small], weights=g_x[~small], minlength=255),
+                           atol=1e-9)
+```
+
+With 255 bins, the best cut is within a hair of the exact one, at a fraction of the work: no sorting at each node, and 254 candidate cuts instead of 9,999. Even 16 bins come close. In a real library this function runs for every feature at every node, and for one of the two children the histogram comes from subtraction.
+
+### With scikit-learn
+
+In practice you'd use the library versions. Here are seven tree models side by side on a synthetic problem with 3,000 examples and 20 features. Its `flip_y=0.05` reassigns 5% of the labels at random, so about 2.5% end up wrong:
+
+```{python}
+#| label: ensembles-sklearn
+from sklearn.datasets import make_classification
+from sklearn.ensemble import (
+    BaggingClassifier, ExtraTreesClassifier, GradientBoostingClassifier,
+    HistGradientBoostingClassifier, RandomForestClassifier)
+
+X_c, y_c = make_classification(n_samples=3000, n_features=20,
+                               n_informative=8, flip_y=0.05,
+                               random_state=0)
+X_c_tr, X_c_te, y_c_tr, y_c_te = train_test_split(
+    X_c, y_c, test_size=0.3, random_state=0)
+deep_tree = DecisionTreeClassifier(random_state=0)
+# n_jobs=-1 trains a forest's trees on every CPU core at once
+models = {
+    "one deep tree": deep_tree,
+    "bagged trees": BaggingClassifier(
+        deep_tree, n_estimators=100, oob_score=True, random_state=0),
+    "random forest": RandomForestClassifier(
+        n_estimators=200, oob_score=True, n_jobs=-1, random_state=0),
+    "extra trees": ExtraTreesClassifier(
+        n_estimators=200, n_jobs=-1, random_state=0),
+    "AdaBoost, stumps": AdaBoostClassifier(
+        n_estimators=200, random_state=0),
+    "gradient boosting": GradientBoostingClassifier(random_state=0),
+    "histogram boosting": HistGradientBoostingClassifier(
+        random_state=0),
+}
+for name, model in models.items():
+    model.fit(X_c_tr, y_c_tr)
+    acc = model.score(X_c_te, y_c_te)
+    line = f"{name:19s} test accuracy {acc:.3f}"
+    if hasattr(model, "oob_score_"):     # bagging-style models only
+        line += f"   OOB {model.oob_score_:.3f}"
+    print(line)
+```
+
+```{python}
+#| include: false
+acc = {name: model.score(X_c_te, y_c_te) for name, model in models.items()}
+others = [k for k in acc if k not in ("one deep tree", "AdaBoost, stumps")]
+gains = [acc[k] - acc["one deep tree"] for k in others]
+assert min(gains) > 0.04 and max(gains) < 0.07                          # "4 to 6 points"
+assert 0 < acc["AdaBoost, stumps"] - acc["one deep tree"] < min(gains)  # AdaBoost gains least
+assert acc["random forest"] >= acc["bagged trees"]
+assert abs(models["random forest"].oob_score_ - acc["random forest"]) < 0.015
+assert len(y_c_te) == 900
+```
+
+Every ensemble beats the single tree, which scores `{python} f"{acc['one deep tree']:.3f}"`. The bagging-style models and the two gradient-boosted models gain 4 to 6 percentage points. AdaBoost with stumps gains the least, `{python} f"{acc['AdaBoost, stumps']:.3f}"`: a sum of stumps is an additive model, which can't capture effects of several features acting together, and this problem has them. The random forest, at `{python} f"{acc['random forest']:.3f}"`, does at least as well as plain bagging, `{python} f"{acc['bagged trees']:.3f}"`, and its out-of-bag estimate, `{python} f"{models['random forest'].oob_score_:.3f}"`, is within a point of its test accuracy.
+
+Don't read much into differences in the third decimal place. With 900 test examples, one percentage point is 9 predictions, and a different random split could reorder the leaders. A fair comparison tunes each model and repeats the split (@sec-model-evaluation).
+
+**Stacking, done wrong and done right.** This example makes the leak from @sec-ensembles-stacking visible. One base model is an unpruned tree, which memorizes its training labels, and 15% of the labels are reassigned at random, so about 7.5% are wrong:
+
+```{python}
+#| label: ensembles-stacking
+from sklearn.ensemble import StackingClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
+
+X_s, y_s = make_classification(n_samples=1000, n_features=20,
+                               n_informative=5, flip_y=0.15,
+                               random_state=0)
+X_s_tr, X_s_te, y_s_tr, y_s_te = train_test_split(
+    X_s, y_s, test_size=0.5, random_state=0, stratify=y_s)
+base = [("tree", DecisionTreeClassifier(random_state=0)),
+        ("knn", KNeighborsClassifier(n_neighbors=15)),
+        ("logreg", LogisticRegression(max_iter=1000))]
+
+# Naive: the meta-features are predictions on the training data itself
+fitted = [model.fit(X_s_tr, y_s_tr) for _, model in base]
+
+def meta_features(models, X):
+    """One column per model: its probability of class 1 for each row."""
+    return np.column_stack([m.predict_proba(X)[:, 1] for m in models])
+
+naive = LogisticRegression().fit(meta_features(fitted, X_s_tr), y_s_tr)
+
+# Right: out-of-fold predictions from 5-fold cross-validation. The
+# StackingClassifier fits fresh copies of the models in `base`, so
+# fitting them above doesn't leak anything into it.
+stack = StackingClassifier(base, final_estimator=LogisticRegression(),
+                           cv=5).fit(X_s_tr, y_s_tr)
+
+for (name, _), model in zip(base, fitted):
+    print(f"{name:6s} alone          {model.score(X_s_te, y_s_te):.3f}")
+naive_acc = naive.score(meta_features(fitted, X_s_te), y_s_te)
+print(f"naive stack           {naive_acc:.3f}   "
+      f"weights {np.round(naive.coef_[0], 1)}")
+print(f"out-of-fold stack     {stack.score(X_s_te, y_s_te):.3f}   "
+      f"weights {np.round(stack.final_estimator_.coef_[0], 1)}")
+```
+
+```{python}
+#| include: false
+tree_acc = fitted[0].score(X_s_te, y_s_te)
+assert naive_acc == tree_acc and np.isclose(naive_acc, 0.780)
+assert naive.coef_[0][0] > 3.5 * naive.coef_[0][1:].max()                  # "about four times larger"
+assert np.isclose(stack.score(X_s_te, y_s_te), 0.844) and stack.final_estimator_.coef_[0][0] < stack.final_estimator_.coef_[0][1:].max()
+assert sum(m.score(X_s_te, y_s_te) > tree_acc for m in fitted[1:]) == 2
+```
+
+The naive meta-learner gives the tree by far the largest weight, because on the training data the tree's column is the label. On test data it scores what the tree scores alone. With out-of-fold predictions, the meta-learner sees how the tree does on data it hasn't seen, trusts the $k$-nearest-neighbors model most instead, and lands level with the best base model. Here it's ahead by 5 test examples out of 500, which is within the noise: on six other random datasets it finished within a point of the best base model, sometimes ahead and sometimes behind. The lesson of the demo is the leak, not the gain.
+
+```{python}
+#| include: false
+# The same demo on six other datasets: the naive stack always copies the tree, and the
+# out-of-fold stack lands within a point of the best base model, on either side.
+stack_gaps = []
+for s in range(1, 7):
+    Xa, ya = make_classification(n_samples=1000, n_features=20, n_informative=5, flip_y=0.15, random_state=s)
+    Xa_tr, Xa_te, ya_tr, ya_te = train_test_split(Xa, ya, test_size=0.5, random_state=s, stratify=ya)
+    base_s = [("tree", DecisionTreeClassifier(random_state=0)), ("knn", KNeighborsClassifier(n_neighbors=15)),
+              ("logreg", LogisticRegression(max_iter=1000))]
+    fit_s = [m.fit(Xa_tr, ya_tr) for _, m in base_s]
+    naive_s = LogisticRegression().fit(meta_features(fit_s, Xa_tr), ya_tr).score(meta_features(fit_s, Xa_te), ya_te)
+    assert naive_s == fit_s[0].score(Xa_te, ya_te)
+    stack_s = StackingClassifier(base_s, final_estimator=LogisticRegression(), cv=5).fit(Xa_tr, ya_tr)
+    stack_gaps.append(stack_s.score(Xa_te, ya_te) - max(m.score(Xa_te, ya_te) for m in fit_s))
+assert max(abs(g) for g in stack_gaps) <= 0.012 and min(stack_gaps) < 0 < max(stack_gaps)
+np.testing.assert_allclose(stack.score(X_s_te, y_s_te) - max(m.score(X_s_te, y_s_te) for m in fitted), 5 / 500)
+```
+
+## Practical notes {#sec-ensembles-practical}
+
+### Which ensemble to reach for {#sec-ensembles-choosing}
+
+A sensible order for a new tabular problem:
+
+1. **A random forest as the baseline.** It needs almost no tuning, it's hard to break, and its out-of-bag score gives a quick estimate of how well it does.
+2. **A histogram-based gradient-boosted model** (scikit-learn's `HistGradientBoosting*`, LightGBM or XGBoost) with early stopping. This is usually among the most accurate single models on tabular data, at the cost of more tuning. On small datasets, also try a tabular foundation model (@sec-ensembles-compare).
+3. **Voting or stacking** a few strong, different models, when the last fraction of a percent matters, as in a competition. In production, weigh that against the cost of training, serving and monitoring several models.
+
+AdaBoost and the older `GradientBoostingClassifier` are worth knowing for interviews, and AdaBoost for its history. For new work, histogram-based gradient boosting is faster and usually at least as accurate.
+
+For ranking, as in search and recommendations, the same libraries boost trees with a ranking loss instead: LambdaMART is the classic [@burges2010lambdamart], available as `rank:ndcg` in XGBoost and `lambdarank` in LightGBM. @sec-recsys-ranking covers it.
+
+### Tuning {#sec-ensembles-tuning}
+
+For a **random forest**, roughly in order of importance:
+
+- `n_estimators`: enough trees that the error has leveled off, often a few hundred. More only costs time.
+- `max_features`: the decorrelation knob from @fig-ensembles-max-features. Try a few values around the default.
+- `min_samples_leaf` (or `max_depth`): bigger leaves give smoother, less overconfident trees, which helps with noisy labels and with probabilities.
+- `max_samples`: the size of each bootstrap sample. Smaller samples train faster and decorrelate the trees further.
+
+For **gradient boosting**:
+
+- **The learning rate and the number of trees, together.** Fix the learning rate at 0.1, or lower if you can afford more trees, and pick the number of trees by early stopping on a validation set.
+- **Tree size:** `max_leaf_nodes` or `num_leaves` (around 15 to 255), or `max_depth` (3 to 8).
+- **Leaf size:** `min_samples_leaf`, `min_data_in_leaf` or `min_child_weight`. Larger values regularize.
+- **Randomness:** row subsampling (0.5 to 0.9) and feature subsampling.
+- **Penalties:** L2 on the leaf values, and a minimum gain per split.
+
+Tune with random search or Bayesian optimization and cross-validation (@sec-model-evaluation). Don't tune on the test set, and don't use the same validation data both for early stopping and for the final estimate of performance.
+
+### Getting usable probabilities {#sec-ensembles-probabilities}
+
+A model's probabilities are *calibrated* if, among all the examples it gives a probability of 0.8, about 80% turn out positive. You need calibrated probabilities whenever the number itself matters: to set a decision threshold from costs, to compute an expected value, or to feed another model, as in soft voting and stacking. Tree ensembles differ a lot here.
+
+- **A single deep tree** gives the class fractions in its leaf. Most leaves of an unpruned tree are pure, so it says 0 or 1 for almost everything (@sec-decision-trees-practical).
+- **A random forest** averages many trees' leaf fractions. That gives smooth scores, but averaging pulls them toward the middle. For a forest to say 0.99, nearly every tree must agree, and the randomness in the trees makes that rare. So forests seldom predict close to 0 or 1, even when they should [@niculescu2005predicting].
+- **Gradient boosting with the log loss** turns its score into a probability with the sigmoid, and the log loss rewards honest probabilities. Its probabilities are often reasonably calibrated, but heavy regularization, class weights or too many trees can still distort them.
+- **AdaBoost's** score is a weighted vote, not a probability. Boosted stumps and trees push their scores away from 0 and 1, and need recalibrating [@niculescu2005predicting]. For two classes, scikit-learn converts the vote with a fixed formula. It takes $v$, the share of the total $\alpha$ that voted for the positive class minus the share that voted against it, a number between $-1$ and 1, and returns $\sigma(2v)$. That can't leave the range from $\sigma(-2) = 0.12$ to $\sigma(2) = 0.88$, and in practice it stays much closer to 0.5.
+
+The fix is to **calibrate on data the model didn't train on**. Fit a one-dimensional map from the model's scores to probabilities: either a sigmoid (*Platt scaling*), which has two parameters and suits small datasets, or a non-decreasing step function (*isotonic regression*), which is more flexible but needs more data. In scikit-learn, `CalibratedClassifierCV` does this with cross-validation. Check the result with a *reliability diagram*, which plots the predicted probability against the observed fraction of positives, and with the *Brier score*: the mean squared difference between the predicted probability and the 0/1 label, so lower is better (@sec-metrics-imbalance).
+
+```{python}
+#| label: ensembles-calibration
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.metrics import brier_score_loss
+
+X_p, y_p = make_classification(n_samples=6000, n_features=20,
+                               n_informative=6, flip_y=0.05,
+                               random_state=0)
+X_p_tr, X_p_te, y_p_tr, y_p_te = train_test_split(
+    X_p, y_p, test_size=0.5, random_state=0)
+models = {
+    "random forest": RandomForestClassifier(
+        n_estimators=200, n_jobs=-1, random_state=0),
+    "hist. boosting": HistGradientBoostingClassifier(random_state=0),
+    "AdaBoost": AdaBoostClassifier(n_estimators=200, random_state=0),
+}
+probs = {}
+for name, model in models.items():
+    raw = model.fit(X_p_tr, y_p_tr).predict_proba(X_p_te)[:, 1]
+    # Isotonic calibration, fit on held-out folds of the training set
+    calibrated = CalibratedClassifierCV(model, method="isotonic", cv=5)
+    cal = calibrated.fit(X_p_tr, y_p_tr).predict_proba(X_p_te)[:, 1]
+    probs[name] = raw, cal
+    print(f"{name:15s} Brier {brier_score_loss(y_p_te, raw):.3f} -> "
+          f"{brier_score_loss(y_p_te, cal):.3f}   raw range "
+          f"{raw.min():.2f} to {raw.max():.2f}")
+```
+
+```{python}
+#| include: false
+from sklearn.calibration import calibration_curve
+
+def share_extreme(p):
+    """Fraction of probabilities below 0.05 or above 0.95."""
+    return np.mean((p < 0.05) | (p > 0.95))
+rf_extreme, hgb_extreme = share_extreme(probs["random forest"][0]), share_extreme(probs["hist. boosting"][0])
+# One concrete reading of the forest's reliability curve: the bin of predictions nearest 0.15
+rf_frac, rf_mean = calibration_curve(y_p_te, probs["random forest"][0], n_bins=10, strategy="quantile")
+k_15 = int(np.argmin(np.abs(rf_mean - 0.15)))
+rf_says, rf_true = rf_mean[k_15], rf_frac[k_15]
+assert abs(rf_says - 0.15) < 0.04 and rf_true < 0.6 * rf_says
+```
+
+Calibration barely changes the boosted model, helps the forest a little, and transforms AdaBoost, whose raw probabilities never leave a narrow band around 0.5. The forest does reach 0 and 1 for examples on which every tree agrees, but such confident predictions are much less common than for the boosted model: `{python} f"{rf_extreme:.0%}"` of the forest's probabilities are below 0.05 or above 0.95, against `{python} f"{hgb_extreme:.0%}"` of the boosted model's. And the forest is too cautious: where it says about `{python} f"{rf_says:.2f}"`, only `{python} f"{rf_true:.0%}"` of the examples are positive. @fig-ensembles-calibration shows the same thing as a picture.
+
+```{python}
+#| label: fig-ensembles-calibration
+#| echo: false
+#| fig-cap: "Reliability diagram on 3,000 test examples: for each bin of predicted probability, the fraction of examples that were really positive. A calibrated model follows the diagonal. Histogram boosting is close to it; the random forest's curve is S-shaped, too cautious near 0 and 1; AdaBoost's raw probabilities are squeezed into a narrow band, and isotonic calibration fixes them."
+#| fig-alt: "Line plot of the observed fraction of positives against the mean predicted probability, both from 0 to 1, with a dashed diagonal. The histogram boosting curve follows the diagonal. The random forest curve is slightly S-shaped. The raw AdaBoost curve rises steeply over predicted probabilities between about 0.3 and 0.7. The calibrated AdaBoost curve lies close to the diagonal."
+fig, ax = plt.subplots(figsize=(4.0, 3.2))
+ax.plot([0, 1], [0, 1], "--", color="grey", lw=1)
+curves = [("random forest", 0, COLORS[2], "random forest"), ("hist. boosting", 0, COLORS[0], "histogram boosting"),
+          ("AdaBoost", 0, COLORS[1], "AdaBoost, raw"), ("AdaBoost", 1, COLORS[4], "AdaBoost, calibrated")]
+for name, which, color, label in curves:
+    frac_pos, mean_pred = calibration_curve(y_p_te, probs[name][which], n_bins=10, strategy="quantile")
+    ax.plot(mean_pred, frac_pos, "o-", ms=3, color=color, label=label)
+ax.set(xlabel="mean predicted probability", ylabel="fraction of positives", xlim=(0, 1), ylim=(0, 1),
+       aspect="equal")
+ax.legend(frameon=False, fontsize=7, loc="lower right")
+plt.show()
+```
+
+```{python}
+#| include: false
+brier = {name: (brier_score_loss(y_p_te, r), brier_score_loss(y_p_te, c)) for name, (r, c) in probs.items()}
+assert brier["AdaBoost"][1] < 0.65 * brier["AdaBoost"][0]                  # calibration transforms AdaBoost
+assert brier["random forest"][1] < brier["random forest"][0]               # helps the forest a little
+assert abs(brier["hist. boosting"][1] - brier["hist. boosting"][0]) < 0.003 # barely changes boosting
+assert brier["hist. boosting"][0] < brier["random forest"][0] < brier["AdaBoost"][0]
+ada_raw = probs["AdaBoost"][0]
+assert 0.25 < ada_raw.min() and ada_raw.max() < 0.75
+rf_raw = probs["random forest"][0]
+assert np.mean((rf_raw < 0.05) | (rf_raw > 0.95)) < 0.5 * np.mean((probs["hist. boosting"][0] < 0.05) | (probs["hist. boosting"][0] > 0.95))
+# AdaBoost's probabilities can never leave [sigmoid(-2), sigmoid(2)] for two classes
+X_line = np.r_[np.linspace(-3, -1, 20), np.linspace(1, 3, 20)][:, None]
+ada_line = AdaBoostClassifier(n_estimators=10, random_state=0).fit(X_line, np.r_[np.zeros(20), np.ones(20)])
+np.testing.assert_allclose(ada_line.predict_proba([[-10.0], [10.0]])[:, 1], [1 / (1 + np.e**2), 1 / (1 + np.e**-2)])
+np.testing.assert_allclose([1 / (1 + np.e**2), 1 / (1 + np.e**-2)], [0.12, 0.88], atol=5e-3)
+```
+
+::: {.callout-warning title="Mistake: calibrating on the training data"}
+It's tempting because the training data is right there. But a model's scores on its own training data are too confident, so a calibrator fit on them learns the wrong map. Calibrate on held-out data, as `CalibratedClassifierCV` does with its folds. Recalibrate too whenever you change the class balance, with class weights or resampling, because that shifts every probability.
+:::
+
+### Categorical features and missing values {#sec-ensembles-categorical}
+
+@sec-decision-trees-data showed why trees struggle with encoded categories. One-hot encoding lets a split peel off only one category at a time. Ordinal encoding imposes an arbitrary order, so a group of categories that belong together may be scattered across the codes. Gradient-boosting libraries can split on categories *natively* instead.
+
+The trick generalizes the shortcut for binary splits from @sec-decision-trees-thresholds. At each node, sort the categories by the average gradient of their examples, more precisely by $G/H$ for each category, which is close to the leaf value each would get on its own. Then scan the sorted categories as if they were numbers. With $q$ categories, that leaves only $q - 1$ cuts to try instead of $2^{q-1} - 1$ groupings. For squared loss, this finds the best grouping exactly, a result that goes back to @fisher1958grouping. For other losses it's a good heuristic. scikit-learn and LightGBM add a little smoothing, so categories with only a handful of examples don't get sorted on noise.
+
+In practice:
+
+- **scikit-learn** `HistGradientBoosting*`: with the default `categorical_features="from_dtype"`, columns of a pandas or polars DataFrame with a categorical dtype are treated as categories. Each may have at most 255 categories (`max_bins`).
+- **LightGBM**: pass `categorical_feature`. Features with up to 4 categories (`max_cat_to_onehot`) get one-vs-rest splits, and larger ones use the sorted scan.
+- **XGBoost**: pass `enable_categorical=True` with a categorical DataFrame, using the `hist` or `approx` method.
+
+Here's the difference in one split. Twenty categories, say cities, and the label depends only on whether a city belongs to a random half of them, with 10% of the labels flipped:
+
+```{python}
+#| label: ensembles-categorical
+import pandas as pd
+
+rng_c = np.random.default_rng(0)
+city = rng_c.integers(0, 20, size=4000)     # 20 categories
+good = rng_c.permutation(20)[:10]           # a random half are "good"
+y_city = np.isin(city, good).astype(int)
+flip = rng_c.random(4000) < 0.1             # 10% label noise
+y_city[flip] = 1 - y_city[flip]
+
+# A pandas "category" column: with the default
+# categorical_features="from_dtype", scikit-learn treats it natively
+as_category = pd.DataFrame({"city": pd.Categorical(city)})
+# The same cities as numbers 0 to 19, in an arbitrary order
+as_codes = city.reshape(-1, 1).astype(float)
+for name, X_in, leaves in [("native categories", as_category, 2),
+                           ("ordinal codes", as_codes, 2),
+                           ("ordinal codes", as_codes, 10)]:
+    # A single tree; with 2 leaves it makes a single split
+    tree = HistGradientBoostingClassifier(
+        max_iter=1, max_leaf_nodes=leaves, learning_rate=1.0)
+    tree.fit(X_in[:3000], y_city[:3000])
+    acc = tree.score(X_in[3000:], y_city[3000:])
+    print(f"{name:18s} {leaves:2d} leaves: test accuracy {acc:.3f}")
+```
+
+```{python}
+#| include: false
+acc_native = HistGradientBoostingClassifier(max_iter=1, max_leaf_nodes=2, learning_rate=1.0).fit(
+    as_category[:3000], y_city[:3000]).score(as_category[3000:], y_city[3000:])
+acc_codes = {leaves: HistGradientBoostingClassifier(max_iter=1, max_leaf_nodes=leaves, learning_rate=1.0).fit(
+    as_codes[:3000], y_city[:3000]).score(as_codes[3000:], y_city[3000:]) for leaves in (2, 9, 10)}
+assert abs(acc_native - 0.9) < 0.02 and acc_codes[2] < 0.7 and acc_codes[9] < acc_native - 0.02
+assert abs(acc_codes[10] - acc_native) < 0.005
+# The good cities form 10 runs of consecutive codes (good or bad), so 10 leaves are needed
+is_good = np.isin(np.arange(20), good)
+assert 1 + np.sum(is_good[1:] != is_good[:-1]) == 10
+```
+
+With native categories, one split puts the "good" cities on one side and reaches the best accuracy possible with 10% noise, about 0.9. With ordinal codes, one split can only cut the arbitrary order of the codes once. In code order, the 20 cities form 10 runs of consecutive codes that are all good or all bad, so the tree needs 10 leaves, one per run, to catch up.
+
+::: {.callout-note title="Going deeper: target statistics, and how CatBoost avoids leaking the label" collapse="true"}
+Another way to handle a category with many values is *target encoding*: replace each category by the average label of its training examples. It's compact and often works well, but done naively it leaks the label. A category with one training example gets encoded as that example's own label, and the model learns to trust a feature that won't hold up on new data. This is the same leak as in naive stacking.
+
+CatBoost, a third gradient-boosting library, avoids it with *ordered target statistics* [@prokhorenkova2018catboost]. It shuffles the training examples and encodes each one using only the labels of the examples *before* it in that order, so an example's own label never enters its encoding. It can apply the same idea to the boosting itself (*ordered boosting*, `boosting_type="Ordered"`), and by default it grows *symmetric* trees, which ask the same question of every node at one depth. If you target-encode by hand for another library, compute the encodings out of fold, as for stacking.
+:::
+
+**Missing values** need no imputation in the histogram-based libraries:
+
+| Library | What happens to a missing value |
+|---------|-------------------|
+| scikit-learn's histogram boosting | it gets its own bin, and each split learns whether it goes left or right; if a feature had no missing values in training, a missing value at prediction time goes to the child with more training examples |
+| XGBoost | each split learns a default direction (@sec-ensembles-xgboost) |
+| LightGBM | the same, unless you set `use_missing=false` |
+| scikit-learn random forests | accepted in recent versions, though not with every tree option |
+
+```{python}
+#| include: false
+# Missing values, checked on scikit-learn 1.9.1
+X_nan = np.array([[np.nan], [1.0], [2.0], [3.0], [4.0], [5.0]])
+RandomForestClassifier(n_estimators=5, random_state=0).fit(X_nan, [0, 0, 1, 1, 1, 1])   # forests accept NaN
+X_bin, y_bin = np.r_[np.zeros(30), np.ones(70)][:, None], np.r_[np.zeros(30), np.ones(70)].astype(int)
+hgb_nan = HistGradientBoostingClassifier(max_iter=1, max_leaf_nodes=2, learning_rate=1.0).fit(X_bin, y_bin)
+assert hgb_nan.predict([[np.nan]])[0] == 1          # unseen NaN goes to the child with more training examples
+```
+
+### How much it costs {#sec-ensembles-cost}
+
+Write $n$ for the training examples, $d$ for the features and $M$ for the number of trees.
+
+| | Training | Runs in parallel across | Prediction, per example |
+|-----|---------|------|------|
+| bagging, random forest | $M$ trees, each on $n$ bootstrap examples; a forest searches only `max_features` features per split | trees | $O(M \times \text{depth})$ |
+| AdaBoost, exact gradient boosting | $M$ trees, one after another, each searching all $d$ features | features within each tree, in libraries that support it (not scikit-learn's) | $O(M \times \text{depth})$ |
+| histogram boosting | binning once, then per tree: building histograms ($O(n\, d)$ per level, about halved by subtraction) and scanning bins ($O(\text{bins} \times d)$ per node) | features and examples, within each tree | $O(M \times \text{depth})$ |
+| stacking with $k$ folds | each base model $k + 1$ times, plus the meta-learner | base models and folds | every base model, plus the meta-learner |
+
+A forest's trees are usually deep, around $\log_2 n$ levels or more, while boosted trees are shallow, but a boosted model often has more of them. In both cases prediction is a few thousand comparisons per example, which takes microseconds. The model's size in memory grows with the total number of nodes, and a forest of fully grown trees on a large dataset can reach gigabytes. Capping `max_depth` or raising `min_samples_leaf` shrinks it, usually at little cost in accuracy.
+
+::: {.callout-important title="In production"}
+Tree ensembles are popular in production for practical reasons as much as for accuracy. They need no feature scaling, they handle missing values and mixed feature types, and they predict fast on a CPU. A few habits pay off:
+
+- **Keep the categories consistent** between training and serving. A category code that means "Boston" in training and "Lansing" in production silently breaks the model. Recent XGBoost versions can store the category mapping inside the model; otherwise, keep the encoder with the model.
+- **Use monotonic constraints** when the business needs them, such as "a higher income never lowers the credit score". scikit-learn's `monotonic_cst` and the `monotone_constraints` options in XGBoost and LightGBM enforce them in every tree.
+- **Set aside the early-stopping data** as part of the training pipeline, and fix the random seeds, so that a retrained model is reproducible.
+- **Watch the latency budget.** Hundreds of trees are fine for most services. A stack of five models, each with hundreds of trees, may not be.
+:::
+
+### Interpreting an ensemble
+
+A forest or a boosted model is too big to read like a single tree, but you can still ask what it learned. Permutation importance tells you which features the model relies on (@sec-features). *Partial dependence plots* show how the prediction changes, on average, as one feature varies. *SHAP values* split each individual prediction into a contribution per feature, and there's a fast, exact algorithm for tree ensembles [@lundberg2020local]. Be careful with the built-in `feature_importances_`, for the reasons in the interview tip in @sec-ensembles-rf.
+
+## How it compares {#sec-ensembles-compare}
+
+In this table, gradient boosting includes XGBoost, LightGBM and scikit-learn's `HistGradientBoosting` models.
+
+| | Voting | Bagging and forests | AdaBoost | Gradient boosting | Stacking |
+|-----|-----|-----|-----|------|-----|
+| Main effect | averages out uncorrelated errors | cuts variance | cuts bias | cuts bias, and some variance with shrinkage and subsampling | learns how to combine models |
+| Base models | a few different models | many deep trees | many stumps | many small trees | a few different models, plus a meta-learner |
+| Training | parallel | parallel | sequential | sequential, parallel inside each tree | parallel across models and folds |
+| Key settings | which models, weights | number of trees, `max_features` | number of rounds | learning rate, number of trees, tree size | base models, meta-learner, folds |
+| More members | helps if errors differ | doesn't hurt on average | can overfit | overfits without early stopping | not applicable |
+| Label noise | depends on members | robust | sensitive | fairly robust with log loss | depends on members |
+| Probabilities | soft voting needs calibrated members | too cautious near 0 and 1 | need calibrating | often decent | as good as the meta-learner |
+| Prefer when | you already have several good models | you want a strong baseline with little tuning | interviews, history | you want top accuracy on medium or large tabular data | the last bit of accuracy is worth the complexity |
+
+Compared with the models of other chapters, tree ensembles inherit the strengths and the weaknesses of trees. They need no scaling, they find interactions and non-linear effects on their own, and they cope with mixed feature types. But their predictions go flat outside the range of the training features, so they can't continue a trend (@sec-decision-trees-regression), and a forest, which averages training targets, can't even predict outside the range of the targets. They also approximate diagonal boundaries with staircases, and on images, audio and text, neural networks are far better (@sec-cnn and @sec-pretrained-lms). On large, sparse, high-dimensional data, such as bag-of-words text, a linear model is often as good and much cheaper (@sec-linear-models).
+
+::: {.callout-note title="Going deeper: gradient-boosted trees versus tabular foundation models" collapse="true"}
+A 2026 interviewer may ask about *tabular foundation models*, with TabPFN as the best-known example [@hollmann2025accurate]. TabPFN is a transformer that was pretrained on more than 100 million *synthetic* datasets, generated from random causal models. It isn't trained on your data in the usual sense. Instead, you feed it your whole training set together with the rows you want predicted, and it predicts them in a single forward pass. This is *in-context learning*, the same idea as giving a language model examples in its prompt.
+
+Its results on small data stand out. In the Nature paper, on classification datasets with up to 10,000 examples and 500 features, TabPFN with default settings beat an ensemble of the strongest baselines, gradient-boosted trees among them, tuned for 4 hours. It took a few seconds [@hollmann2025accurate]. TabArena, a regularly updated benchmark built partly by the same research group, found the same pattern more broadly. Foundation models excel on smaller datasets, gradient-boosted trees remain strong contenders on practical tabular datasets, and ensembles that mix different kinds of models are best of all [@erickson2025tabarena].
+
+The trade-offs are what make a good interview answer:
+
+- **Data size.** The published results cover small and medium datasets. The original paper itself expected boosted trees to win on larger or highly non-smooth regression datasets. Newer releases raise the limits, to 50,000 rows and 2,000 features for TabPFN-2.5 according to its developers [@grinsztajn2025tabpfn25], so check the current documentation.
+- **Serving cost.** A boosted model predicts in microseconds on a CPU. TabPFN runs a transformer over the training data for every batch of predictions, and the Nature paper reports it as slower at prediction time than CatBoost, with memory that grows with the dataset. Its developers offer distillation into an MLP or a tree ensemble to close the gap.
+- **Licensing and operations.** Check the license of the model weights before using them commercially, and plan for a GPU if your datasets are large.
+
+So a balanced answer is: for a small dataset, or a quick strong baseline, try a tabular foundation model next to a tuned gradient-boosted model, and compare them with the same cross-validation. For large datasets and tight latency budgets, gradient-boosted trees are still the default.
+:::
+
+## Interview questions {#sec-ensembles-questions}
+
+::: {.callout-tip title="Q1 (easy). What's the difference between bagging and boosting?" collapse="true"}
+**Answer.** Bagging trains many models independently, each on a bootstrap sample of the data, and averages them. It mainly reduces variance, so it works best with deep, high-variance trees, and the models can be trained in parallel. Boosting trains models one after another, and each one focuses on the mistakes of the ensemble so far, either by reweighting the examples, as in AdaBoost, or by fitting the negative gradient of the loss, as in gradient boosting. It mainly reduces bias, so it uses shallow trees, and it's sequential. Boosting is usually more accurate when tuned, but it needs early stopping and it's more sensitive to label noise. A random forest gets most of its accuracy with almost no tuning.
+
+**Likely follow-up.** *Which would you pick if the labels are noisy?* A random forest, or gradient boosting with a robust loss, small learning rate and subsampling. AdaBoost is the most sensitive: its exponential loss gives mislabeled examples ever larger weights.
+:::
+
+::: {.callout-tip title="Q2 (easy). What fraction of the training examples ends up in a bootstrap sample, and what do you do with the rest?" collapse="true"}
+**Answer.** About 63.2%. Each of the $n$ draws misses a given example with probability $1 - 1/n$, so the chance it's never drawn is $(1 - 1/n)^n$, which tends to $1/e \approx 0.368$. The other 36.8% are the out-of-bag examples. Each training example is out of bag for about a third of the models, so you can predict it with only those models and compare with its label. That gives the out-of-bag error, an estimate of the test error without a separate validation set.
+
+**Likely follow-up.** *When is the out-of-bag estimate unreliable?* With a small ensemble, because each example is scored by only about a third of the trees, and some examples may never be out of bag. And when the examples aren't independent, as with time series or several rows per user, because then a "held-out" example can still closely resemble training examples.
+:::
+
+::: {.callout-tip title="Q3 (easy). Three classifiers give the positive class probabilities of 0.8, 0.45 and 0.4. What do hard and soft voting predict?" collapse="true"}
+**Answer.** Hard voting counts the predicted classes: one says positive and two say negative, so it predicts negative. Soft voting averages the probabilities: $(0.8 + 0.45 + 0.4)/3 = 0.55$, so it predicts positive. Soft voting lets one confident model outweigh two that are barely leaning the other way. It usually works better, but only when the probabilities are reasonably calibrated.
+
+**Likely follow-up.** *When can soft voting backfire?* When one member's probabilities are badly calibrated. An unpruned tree says 0 or 1 for almost everything, so it can dominate the average. Calibrate the members first, or weight them.
+:::
+
+::: {.callout-tip title="Q4 (easy). Why does a random forest consider only a random subset of the features at each split?" collapse="true"}
+**Answer.** To make the trees less alike. If one feature is much stronger than the others, almost every bagged tree splits on it first, and the trees become highly correlated. The variance of an average of $M$ models with correlation $\rho$ is $\rho\sigma^2 + \frac{1 - \rho}{M}\sigma^2$, so more trees only shrink the second term, and the correlation sets a floor. Random feature subsets lower $\rho$, at the price of making each tree a bit weaker. Common choices are $\sqrt{d}$ features per split for classification and $d/3$ for regression, but it's a hyperparameter worth tuning.
+
+**Likely follow-up.** *What happens at the two extremes?* With all $d$ features you get plain bagged trees. With one feature, each split is on a random feature, so the trees are much less correlated but individually weak, and the forest's bias goes up.
+:::
+
+::: {.callout-tip title="Q5 (medium). You have 5 classifiers, each 80% accurate, with independent errors. How accurate is their majority vote, and why is the real gain usually smaller?" collapse="true"}
+**Answer.** The vote is wrong only when 3 or more of the 5 are wrong. With independent errors, that's a binomial tail: $\binom{5}{3}0.2^3 0.8^2 + \binom{5}{4}0.2^4 0.8 + 0.2^5 = 0.0512 + 0.0064 + 0.0003 = 0.058$, so the vote is about 94% accurate, against 80% for each member. The argument needs two things: each model must beat chance, and the errors must be independent. Real models trained on the same data make correlated mistakes, because the same examples are hard for all of them. Even a modest correlation between errors puts a floor under the ensemble's error, however many models you add.
+
+**Likely follow-up.** *What if each classifier were only 45% accurate?* Then the vote makes things worse. With 5 classifiers at 55% error, the majority is wrong about 59% of the time.
+:::
+
+```{python}
+#| include: false
+np.testing.assert_allclose([comb(5, 3) * 0.2**3 * 0.8**2, comb(5, 4) * 0.2**4 * 0.8, 0.2**5], [0.0512, 0.0064, 0.0003],
+                           atol=5e-5)
+np.testing.assert_allclose([vote_error(5, 0.2), 1 - vote_error(5, 0.2), vote_error(5, 0.55)], [0.058, 0.94, 0.59], atol=5e-3)
+np.testing.assert_allclose((0.8 + 0.45 + 0.4) / 3, 0.55)
+```
+
+::: {.callout-tip title="Q6 (medium). Walk me through gradient boosting for regression. Why is it called gradient boosting?" collapse="true"}
+**Answer.** Start with a constant prediction, the mean of the targets. Then repeat: compute each example's residual, fit a small regression tree to the residuals, and add the tree's predictions to the model, scaled by a learning rate such as 0.1. For squared loss, the residual $y - F$ is the negative gradient of $\frac{1}{2}(y - F)^2$ with respect to the prediction $F$. So each round takes a small gradient-descent step, where the "parameters" being updated are the predictions themselves, and the tree extends that step to new inputs. For other losses you fit the tree to the negative gradients, called pseudo-residuals, and choose each leaf's value to minimize the loss in that leaf. The number of trees is chosen by early stopping.
+
+**Likely follow-up.** *What changes for classification?* The model's output is a log-odds score, and the probability is its sigmoid. The pseudo-residual becomes $y - p$. The log loss has no closed-form best leaf value, so each leaf takes a Newton step: it treats the loss as a parabola and jumps to its bottom, $\sum r / \sum p(1-p)$. With $K$ classes you fit $K$ trees per round and use the softmax.
+:::
+
+::: {.callout-tip title="Q7 (medium). How does AdaBoost update the example weights, and how much say does each weak learner get?" collapse="true"}
+**Answer.** Each round fits a weak learner, such as a stump, to the weighted data and measures its weighted error $\varepsilon$. Its weight in the final vote is $\alpha = \frac{1}{2}\log\frac{1 - \varepsilon}{\varepsilon}$, which is 0 for a coin flip and grows as the error falls: $\varepsilon = 0.3$ gives 0.42. Then the weights of the misclassified examples are multiplied by $e^{\alpha}$, those of the correct ones by $e^{-\alpha}$, and all are renormalized. After the update the misclassified examples hold half the total weight, so the next learner has to find something new. The final prediction is the sign of the $\alpha$-weighted vote. AdaBoost turns out to minimize the exponential loss, one learner at a time.
+
+**Likely follow-up.** *Why is AdaBoost sensitive to label noise?* A mislabeled example stays "wrong" round after round, so its weight keeps growing exponentially, and later learners waste their capacity on it.
+:::
+
+::: {.callout-tip title="Q8 (medium). Your gradient-boosted model has a training AUC of 0.99 and a validation AUC of 0.80. What do you change, and in what order?" collapse="true"}
+**Answer.** A gap that big means it's overfitting, so I'd make it fit the training data less closely, starting with the cheapest and most effective change. First, early stopping: track the validation loss and stop adding trees when it stops improving, because boosting keeps fitting noise as trees are added. (XGBoost and LightGBM then predict with the best round. scikit-learn's `HistGradientBoosting` keeps the few extra trees it built while waiting for an improvement.) Then a smaller learning rate with more trees, which usually generalizes better. Then simpler trees: fewer leaves or a smaller depth, and a larger minimum leaf size such as `min_child_weight` or `min_data_in_leaf`. Then randomness: sample 50 to 90% of the rows and features for each tree. Last, the penalties, L2 on the leaf values and a minimum gain per split. If the gap survives all that, I'd stop tuning and look for leakage, or for a difference between how the training and validation data were collected.
+
+**Likely follow-up.** *Would a random forest overfit the same way as you add trees?* No. Adding trees to a forest makes the average more stable, and its test error converges to a limit, so on average more trees cost time, not accuracy. A forest can still overfit through its deep trees, but the number of trees isn't the cause. In boosting, each tree fits the training data a bit better, so the number of trees *is* a capacity knob, which is why it's chosen by early stopping.
+:::
+
+::: {.callout-tip title="Q9 (medium). What do XGBoost and LightGBM add to plain gradient boosting?" collapse="true"}
+**Answer.** XGBoost adds three things. First, a regularized objective: a penalty $\gamma$ per leaf and an L2 penalty $\lambda$ on the leaf values. Second, Newton steps: it approximates the loss by a parabola, which gives closed-form leaf values, $-G/(H + \lambda)$, and a split gain for any loss with two derivatives. Third, engineering: a learned default direction for missing values, and split search that runs in parallel inside each tree, though the trees are still built one after another. LightGBM also adds three things: histogram-based split finding, with 255 bins by default and the sibling-subtraction trick, leaf-wise tree growth, and two sampling tricks, GOSS for examples and EFB for sparse features. Today all of these libraries, and scikit-learn's `HistGradientBoosting`, use histograms by default, so the differences are smaller than they used to be. CatBoost, the third big library, is known for native categorical handling without label leakage.
+
+**Likely follow-up.** *Would you try a tabular foundation model such as TabPFN instead?* For small datasets, yes, as a strong baseline next to a tuned boosted model, compared with the same cross-validation. For large datasets or tight latency budgets, boosted trees remain the safer default, because they're far cheaper to serve.
+:::
+
+::: {.callout-tip title="Q10 (medium). How would you get reliable probabilities out of a random forest or a boosted model?" collapse="true"}
+**Answer.** First, measure: plot a reliability diagram on held-out data and compute the Brier score or log loss. Random forests average many trees, so their probabilities rarely get close to 0 or 1. AdaBoost's scores aren't probabilities at all. Gradient boosting with the log loss is often close to calibrated, but class weights or heavy regularization can distort it. To fix it, fit a calibrator on held-out data, for example with `CalibratedClassifierCV`: Platt scaling, a sigmoid with two parameters, for small datasets, or isotonic regression when you have a few thousand examples or more. Never fit the calibrator on the training data, where the model is overconfident.
+
+**Likely follow-up.** *What if you trained with class weights to handle imbalance?* That's `class_weight` in scikit-learn and `scale_pos_weight` in XGBoost and LightGBM. The weights shift the predicted probabilities toward the up-weighted class, so recalibrate on data with the real class balance before using the probabilities.
+:::
+
+::: {.callout-tip title="Q11 (hard). Why does stacking need out-of-fold predictions? What goes wrong otherwise?" collapse="true"}
+**Answer.** The meta-learner learns how much to trust each base model from the base models' predictions. If those predictions are made on the same examples the base models were trained on, they're far better than the models' real performance. An unpruned tree reproduces its training labels perfectly, so the meta-learner learns to rely on it, and at test time the stack is only as good as that tree. It's a leak of the labels into the meta-features. The fix is $k$-fold cross-validation: each base model predicts each fold after training on the other folds, the meta-learner trains on those out-of-fold predictions, and then the base models are refit on all the training data for prediction. To measure the whole stack, you still need a separate test set or an outer cross-validation loop.
+
+**Likely follow-up.** *Can you stack models of the same type?* Yes, if they're genuinely different, say with different features or hyperparameters. But the gain shrinks as the models' errors become more correlated, so different algorithms usually work better.
+
+**Red flag.** Saying stacking overfits "because one of the base models overfits", without naming the leak.
+:::
+
+::: {.callout-tip title="Q12 (hard). Derive XGBoost's optimal leaf value and split gain. How do histograms make finding that split fast?" collapse="true"}
+**Answer.** The short spoken version: approximate the loss by a parabola in the leaf value; the best value is minus the summed slopes over the summed curvatures plus $\lambda$; and the gain is how much the best achievable loss drops when you split. In detail: expand the loss to second order around the current predictions: each example contributes $g_i c + \frac{1}{2} h_i c^2$ when its leaf gets value $c$, where $g_i$ and $h_i$ are the first and second derivatives of the loss. For a leaf with sums $G$ and $H$, adding the L2 penalty gives $G c + \frac{1}{2}(H + \lambda) c^2$, which is minimized at $c^\ast = -G/(H + \lambda)$, with value $-\frac{1}{2}G^2/(H + \lambda)$. The gain of a split is the parent's value minus the two children's values, $\frac{1}{2}\left[\frac{G_L^2}{H_L+\lambda} + \frac{G_R^2}{H_R+\lambda} - \frac{(G_L+G_R)^2}{H_L+H_R+\lambda}\right] - \gamma$. Since the gain only needs sums of $g$ and $h$, a histogram is enough: bin each feature once, typically into 255 bins, accumulate $G$ and $H$ per bin in one pass over the node's examples, and scan the bins left to right. That costs $O(\text{bins})$ per feature instead of a sort. And you only build the smaller child's histogram, because the larger child's is the parent's minus the smaller one's.
+
+**Likely follow-up.** *What do `gamma` and `min_child_weight` control?* `gamma` is the smallest gain worth a split, so it prunes weak splits. `min_child_weight` is the smallest $H$ a child may have. For squared loss that's a minimum number of examples, and for log loss it stops leaves full of examples the model is already sure about.
+:::
+
+## Common mistakes {#sec-ensembles-mistakes}
+
+I made each of these mistakes in my own notes while preparing for interviews. They're common, so here they are in one place, each with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: thinking more voters always help"}
+The binomial calculation makes it look as if the vote's error goes to zero as members are added. That needs independent errors. Real ensemble members make correlated mistakes, and the correlation sets a floor under the error (@fig-ensembles-vote).
+:::
+
+::: {.callout-warning title="Mistake: dropping the square on the bias"}
+"Loss = bias + variance + noise" is easy to remember, but for squared error the decomposition is bias *squared* plus variance plus noise. Bias is measured in the units of the target, and squaring it puts it in the same units as the variance. For the 0-1 loss there's no such clean split at all (@sec-generalization).
+:::
+
+::: {.callout-warning title="Mistake: mixing up labels, residuals and the MSE in gradient boosting"}
+They all come from the same subtraction, so they blur together. The *residual* $y - \hat{y}$ is one number per example, the negative gradient of the squared loss, and it's what each new tree fits. So a leaf predicts the average residual of its examples, not their average label; only the starting constant $F_0$ averages the labels. The *MSE* is one number for the whole dataset, the average squared residual. And although the update formula sums over all the leaves, each example lands in exactly one of them.
+:::
+
+::: {.callout-warning title="Mistake: saying boosting needs a differentiable loss"}
+It's true of *gradient* boosting, which follows the gradient of the loss. It isn't true of boosting in general. AdaBoost only counts weighted mistakes, and its stumps can't be differentiated at all. It only turns out, after the fact, to minimize the exponential loss.
+:::
+
+::: {.callout-warning title="Mistake: saying XGBoost trains its trees in parallel"}
+XGBoost is fast and keeps every CPU core busy, so it sounds as if the trees train at once. They can't: each tree fits the gradients left by all the previous ones. The parallel work happens inside each tree, in collecting gradient statistics and searching for splits across features.
+:::
+
+::: {.callout-warning title="Mistake: blaming naive stacking on an overfit base model"}
+It sounds right that "if a base model overfits, the meta-learner overfits too". The real cause is the leak from @sec-ensembles-stacking, which out-of-fold predictions fix even when the base models overfit.
+:::
+
+::: {.callout-warning title="Mistake: ranking models on a tiny test set"}
+It's tempting to read a leaderboard of 0.95, 0.97 and 1.00 as a ranking. On a test set of 38 examples, those scores differ by one or two predictions, so they can't show that one library is more accurate than another. Use more data, repeated splits or cross-validation, and a statistical test (@sec-model-evaluation).
+:::
+
+::: {.callout-warning title="Mistake: copying the API from an old tutorial"}
+Ensemble APIs have changed a lot, and old tutorials live forever. In scikit-learn, `base_estimator` became `estimator` (renamed in 1.2, removed in 1.4), AdaBoost's `SAMME.R` option was removed in 1.6, and its `algorithm` argument, deprecated in 1.6, is gone by 1.9. In XGBoost, `hist` has been the default since version 2.0, and the GPU is chosen with `device="cuda"`; `tree_method="gpu_hist"` was deprecated in 2.0 and removed in 3.1. In LightGBM, `max_depth` isn't the main limit on tree size; `num_leaves` is. And in XGBoost, `colsample_bytree` samples features once per tree, not at every split as a random forest does; that's `colsample_bynode`.
+:::
+
+## Cheat sheet {#sec-ensembles-cheatsheet}
+
+| Concept | Formula or fact |
+|------|----------------|
+| Majority-vote error | $\sum_{k > M/2} \binom{M}{k} \varepsilon^k (1-\varepsilon)^{M-k}$; needs $\varepsilon < 0.5$ and independent errors; 11 voters at 0.25 give 0.034 |
+| Soft voting | $\arg\max_j \sum_m w_m\, p_{m,j}$; needs calibrated probabilities |
+| Variance of an average | $\rho\sigma^2 + \frac{1-\rho}{M}\sigma^2$; more models shrink the second term, less correlation the floor |
+| Bootstrap | $(1 - 1/n)^n \to 1/e = 0.368$ out of bag; 63.2% of examples in each sample |
+| Random forest | bagging plus a random subset of features at each split; $\sqrt{d}$ (classification), $d/3$ (regression) |
+| AdaBoost | $\alpha = \frac{1}{2}\log\frac{1-\varepsilon}{\varepsilon}$; mistakes times $e^{\alpha}$, hits times $e^{-\alpha}$; minimizes $e^{-yF}$ |
+| Gradient boosting | fit each tree to $-\partial L / \partial F$; $F_m = F_{m-1} + \eta f_m$; residuals for squared loss, $y - p$ for log loss |
+| XGBoost | leaf value $-G/(H + \lambda)$; gain $\frac{1}{2}\left[\frac{G_L^2}{H_L+\lambda} + \frac{G_R^2}{H_R+\lambda} - \frac{G^2}{H+\lambda}\right] - \gamma$ |
+| Histogram boosting | typically 255 bins per feature; scan bins, not sorted values; build the smaller child, subtract for the larger |
+| LightGBM | leaf-wise growth limited by `num_leaves`; GOSS samples by gradient size; EFB bundles sparse features |
+| Stacking | meta-learner on out-of-fold predictions; refit the base models on all the data |
+| Five things to remember | bagging cuts variance with deep trees, boosting cuts bias with shallow ones; ensembles need diverse members; choose boosting rounds by early stopping; calibrate before trusting probabilities; never train a meta-learner on in-sample predictions |
+
+## Further reading {#sec-ensembles-reading}
+
+- @breiman1996bagging introduced bagging and @breiman2001rf random forests, including out-of-bag estimates and the strength-and-correlation bound.
+- @freund1997adaboost introduced AdaBoost, and @friedman2000additive explained it as stagewise minimization of the exponential loss. @zhu2009samme extended it to many classes with SAMME.
+- @friedman2001gbm is the original paper on gradient boosting, and @friedman2002stochastic adds subsampling. @chen2016xgboost, @ke2017lightgbm and @prokhorenkova2018catboost describe XGBoost, LightGBM and CatBoost.
+- @wolpert1992stacking introduced stacking, and @ting1999issues studied what to feed the meta-learner.
+- @hastie2009esl, Sections 8.7 and 8.8 and Chapters 10, 15 and 16, and @james2023islp, Section 8.2, give textbook treatments.
+- Sebastian Raschka's lecture notes [@raschka-stat451-2020], lecture 7, cover the same ground with many worked figures.

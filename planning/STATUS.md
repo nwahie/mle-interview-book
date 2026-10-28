@@ -21,7 +21,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 12 | Generative classifiers: GDA & Naive Bayes (`generative-classifiers`) | 15 | 0 |  | 2026-10-24 |  |
 | 13 | Kernel methods & SVMs (`kernels-svm`) | 9 | 0 |  | 2026-10-24 |  |
 | 14 | Decision trees (`decision-trees`) | 10 | 8 | Claude | 2026-10-26 | **pilot**: rewritten in the new voice with commented code; verified, test-read and technically reviewed; awaiting your review |
-| 15 | Ensembles: bagging, random forests, boosting & stacking (`ensembles`) | 16 | 0 |  | 2026-10-24 |  |
+| 15 | Ensembles: bagging, random forests, boosting & stacking (`ensembles`) | 16 | 8 | Claude | 2026-10-27 | drafted in the new voice; verified (asserts, library docs checked Oct 2026), technically reviewed and test-read; 66 printed pages; awaiting your review |
 | 16 | Clustering & mixture models: k-means, GMMs & EM (`clustering-em`) | 14 | 0 |  | 2026-10-24 |  |
 | 17 | Dimensionality reduction: PCA, SVD & factor analysis (`dim-reduction`) | 14 | 0 |  | 2026-10-24 |  |
 | 18 | Neural network fundamentals: MLPs, activations & backpropagation (`nn-fundamentals`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
