@@ -167,3 +167,17 @@ Pudil
 [Ff]lavanoids
 [Mm]ulticollinearity
 nats
+[Hh]omoscedastic(ity)?
+[Cc]ollinear(ity)?
+LAPACK('s)?
+Nelder
+Wedderburn
+[Cc]umulants?
+[Ss]emidefinite
+[Oo]verdispers(ion|ed)
+[Pp]robit
+Tweedie
+[Ee]xponentiat(e|es|ed|ing)
+[Ee]xponentials
+[Ss]igmoids
+[Dd]ownsampl(e|ed|es|ing)

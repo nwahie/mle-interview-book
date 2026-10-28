@@ -1,9 +1,2201 @@
 # Linear models: least squares, logistic & softmax regression, GLMs {#sec-linear-models}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** least squares as MLE, logistic, exponential family, GLMs, softmax.
+```{python}
+#| include: false
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.colors import ListedColormap
+from matplotlib.patches import FancyBboxPatch
+from scipy import stats
+from scipy.special import expit, logsumexp, softmax
 
-**Source notes:** c062–c076 (classical notebook).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377"]   # Paul Tol "bright"
+LIGHT4 = ListedColormap(["#C6D7EB", "#F8D0D6", "#C3E2C9", "#F0EAC6"])          # matching region shades
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+# Running example 1: four students, hours studied and test score out of 10.
+HOURS = np.array([1.0, 2.0, 3.0, 4.0])
+SCORES = np.array([2.0, 3.0, 5.0, 6.0])
+X4 = np.c_[np.ones(4), HOURS]                      # with the constant feature x0 = 1
+# Running example 2: six students, hours studied and whether they passed.
+HOURS6 = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+PASSED6 = np.array([0.0, 0.0, 1.0, 0.0, 1.0, 1.0])
+X6 = np.c_[np.ones(6), HOURS6]
+
+
+def newton_logistic(X, y, steps=50):
+    """Newton's method on the mean log loss from theta = 0; returns every iterate."""
+    theta, path = np.zeros(X.shape[1]), [np.zeros(X.shape[1])]
+    for _ in range(steps):
+        p = expit(X @ theta)
+        grad, hess = X.T @ (p - y) / len(y), X.T @ (X * (p * (1 - p))[:, None]) / len(y)
+        theta = theta - np.linalg.solve(hess, grad)
+        path.append(theta.copy())
+    return np.array(path)
+
+
+def mean_log_loss(theta, X, y):
+    """Average log loss of logistic regression, computed stably."""
+    z = X @ theta
+    return np.mean(np.logaddexp(0, z) - y * z)
+
+
+NEWTON6 = newton_logistic(X6, PASSED6)             # the six students' fit, used throughout
+THETA6 = NEWTON6[-1]
+```
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** linear and logistic regression are the first models to try on almost any tabular problem, and the baselines every fancier model has to beat. Their derivations are also the most common whiteboard math in ML interviews, because a few lines show whether you know where a loss function comes from.\
+**You should be able to:** derive least squares as maximum likelihood under Gaussian noise; derive and solve the normal equations, and say what to do when they fail; derive the gradient of the logistic loss and of softmax cross-entropy; take a step of Newton's method for logistic regression by hand; write a distribution in exponential-family form, and pick the right GLM for counts, rates or skewed amounts.\
+**Prerequisites:** probability distributions (@sec-prob-bayes), matrix algebra (@sec-linalg-mvn), and maximum likelihood and gradient descent (@sec-estimation-optim)\
+**How often it comes up:** in almost every ML breadth round · **Reading time:** about 120 minutes
 :::
+
+## The 60-second answer {#sec-linear-models-short}
+
+Linear regression predicts a number as a weighted sum of the features. Least squares picks the weights that make the squared errors on the training data as small as possible. There's a closed-form answer, the *normal equations*, and you can also get there by gradient descent. Why squared errors? Because if you assume the noise around the line is Gaussian, least squares is exactly the maximum-likelihood fit. The loss function is an assumption about the data.
+
+Logistic regression uses the same weighted sum for yes-or-no questions. It squashes the sum through the sigmoid function to get a probability, and it's trained by maximizing the likelihood of the labels, which is the same as minimizing the log loss, also called binary cross-entropy. The weighted sum is the log-odds of a yes, so each weight says how much its feature shifts the log-odds. Exponentiate a weight, and you get the factor by which its feature multiplies the odds. There's no closed form, but the loss is convex, with no local minima to get stuck in, so gradient descent or Newton's method finds the best answer. Softmax regression extends this to many classes: one score per class, turned into probabilities by the softmax function and trained with cross-entropy.
+
+All three are special cases of one framework, the *generalized linear model* (GLM). A GLM makes two choices. It picks a distribution for the target, from a family called the *exponential family*: Gaussian for numbers, Bernoulli for yes-or-no, Poisson for counts, categorical for classes. And it computes a weighted sum of the features, which a fixed function turns into the mean of that distribution. Every GLM is then trained the same way, with the same gradient: prediction minus target, times the input. Linear models are fast, easy to explain and hard to beat on sparse, high-dimensional data such as text. Their limit is that they only see what the features let them see.
+
+## Intuition {#sec-linear-models-intuition}
+
+Here's a question you may never have asked. Why does linear regression minimize the *squared* errors? Why not the absolute errors, or the errors to the fourth power?
+
+Let's make it concrete. Four students tell you how long they studied for a test and what they scored out of 10:
+
+| Student | Hours studied, $x$ | Score, $y$ |
+|---|---|---|
+| 1 | 1 | 2 |
+| 2 | 2 | 3 |
+| 3 | 3 | 5 |
+| 4 | 4 | 6 |
+
+You want a straight line through these points, so that you can predict the score of a fifth student from their hours. Almost everyone reaches for least squares, and the usual explanation is that squares are easy to differentiate. That's true, but there's a much better reason. Suppose you believe the scores scatter around some line, with noise that follows a bell curve. Then ask: which line makes the scores we actually saw most probable? The answer is the least-squares line. In other words, the squared error isn't an arbitrary choice. It's an assumption about the noise, in disguise.
+
+That one idea carries the whole chapter. Change what you assume about the target, and you get a different model, built in exactly the same way:
+
+- a number that scatters evenly around a trend, like a test score: assume Gaussian noise, and you get **least squares**;
+- a yes-or-no answer, like "did the student pass?": assume a coin flip whose bias depends on the features (a Bernoulli distribution), and you get **logistic regression**;
+- a count, like the number of emails someone receives in a day: assume a Poisson distribution, and you get **Poisson regression**;
+- one of several classes, like "is this photo a cat, a dog, a car or a bus?": assume a categorical distribution, and you get **softmax regression**.
+
+@fig-linear-models-three-targets shows the first three side by side.
+
+```{python}
+#| label: fig-linear-models-three-targets
+#| echo: false
+#| fig-cap: "One recipe for three kinds of target. Each model computes a weighted sum of the features and turns it into the mean of a distribution (the line or curve). Left: a number with Gaussian noise of constant spread around a straight line. Middle: a yes-or-no answer whose probability follows an S-shaped curve. Right: a count drawn from a Poisson distribution whose mean grows exponentially and whose spread grows with it. The bells and bars show the distribution of $y$ at a few values of $x$."
+#| fig-alt: "Three scatter plots against x from 0 to 10. Left: points around a rising straight line, with three identical bell curves drawn sideways on the line. Middle: points at 0 and 1, with an S-shaped curve rising from 0 to 1 around x equals 5. Right: integer counts around an upward-curving exponential line, with three sideways bar charts of probabilities that get wider as the line rises."
+rng_int = np.random.default_rng(4)
+fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.5))
+ax = axes[0]
+x_a = rng_int.uniform(0, 10, 40)
+ax.scatter(x_a, 1 + 0.5 * x_a + rng_int.normal(0, 0.6, 40), s=6, color="grey", zorder=3)
+ax.plot([0, 10], [1, 6], color=COLORS[0], lw=1.5)
+for x0 in [2, 5, 8]:
+    yy = np.linspace(1 + 0.5 * x0 - 2, 1 + 0.5 * x0 + 2, 100)
+    ax.plot(x0 + 1.2 * stats.norm.pdf(yy, 1 + 0.5 * x0, 0.6), yy, color=COLORS[0], lw=0.8)
+    ax.plot([x0, x0], [yy[0], yy[-1]], color=COLORS[0], lw=0.4, ls=":")
+ax.set(title="a number: Gaussian", xlabel="$x$", ylabel="$y$")
+ax = axes[1]
+x_b = rng_int.uniform(0, 10, 60)
+y_b = (rng_int.uniform(size=60) < expit(1.2 * (x_b - 5))).astype(int)
+ax.scatter(x_b, y_b + rng_int.uniform(-0.03, 0.03, 60), s=6, color="grey", zorder=3)
+xs = np.linspace(0, 10, 200)
+ax.plot(xs, expit(1.2 * (xs - 5)), color=COLORS[1], lw=1.5)
+ax.set(title="yes or no: Bernoulli", xlabel="$x$", ylabel="$P(y = 1 \\mid x)$", yticks=[0, 0.5, 1])
+ax = axes[2]
+x_c = rng_int.uniform(0, 10, 60)
+ax.scatter(x_c, rng_int.poisson(np.exp(0.2 + 0.25 * x_c)), s=6, color="grey", zorder=3)
+ax.plot(xs, np.exp(0.2 + 0.25 * xs), color=COLORS[2], lw=1.5)
+for x0 in [2, 5, 8]:
+    lam0 = np.exp(0.2 + 0.25 * x0)
+    ks = np.arange(0, int(lam0 + 4 * np.sqrt(lam0)) + 1)
+    ax.barh(ks, 3.0 * stats.poisson.pmf(ks, lam0), left=x0, height=0.6, color=COLORS[2], alpha=0.35, lw=0)
+ax.set(title="a count: Poisson", xlabel="$x$", ylabel="$y$")
+plt.tight_layout()
+plt.show()
+```
+
+Look at what the three panels have in common. In each one, the model does two things. First, it computes a weighted sum of the features. Second, it passes that sum through a function that turns it into the *mean* of a distribution: no change at all for the straight line, an S-shaped squashing for the probability, and an exponential for the counts. The data then scatter around that mean in the way the distribution says: with constant spread for the Gaussian, as zeros and ones for the yes-or-no answers, and with a spread that grows with the mean for the counts.
+
+The rest of the chapter makes this precise, one model at a time. It ends with the framework that covers all of them at once, the generalized linear model, which explains why they all end up with the same training rule.
+
+## How it works {#sec-linear-models-how}
+
+### Least squares {#sec-linear-models-least-squares}
+
+Let's set up the problem properly. We have $n$ training examples. Example $i$ has a feature vector $\mathbf{x}^{(i)} \in \mathbb{R}^d$, a list of $d$ numbers, and a target $y^{(i)} \in \mathbb{R}$, a single number. In our example $n = 4$, $d = 1$ (the only feature is hours studied), and the targets are the scores.
+
+A linear model predicts the target as a weighted sum of the features plus a constant:
+
+$$
+h_{\boldsymbol\theta}(\mathbf{x}) = \theta_0 + \theta_1 x_1 + \dots + \theta_d x_d .
+$$
+
+The $\theta_j$ are the *weights*, and $\theta_0$, the constant, is the *intercept*. For the students, $\theta_0$ is the score the line predicts for someone who didn't study at all, and $\theta_1$ is the number of points each hour of study adds.
+
+The intercept makes the formula untidy, so we use a standard trick. Give every example an extra feature $x_0 = 1$, a constant that's the same for everyone. Then the intercept is the weight on that feature, and the model becomes one dot product:
+
+$$
+h_{\boldsymbol\theta}(\mathbf{x}) = \sum_{j=0}^{d} \theta_j x_j = \boldsymbol\theta^\top\mathbf{x}.
+$$
+
+With the constant feature included, $\mathbf{x}$ and $\boldsymbol\theta$ both have $d + 1$ entries. In the rest of the chapter, $\mathbf{x}$ always includes it.
+
+The *residual* of example $i$ is how far the prediction misses: $y^{(i)} - \boldsymbol\theta^\top\mathbf{x}^{(i)}$. Least squares chooses the weights that make the sum of the squared residuals as small as possible. We'll work with its average, halved:
+
+$$
+J(\boldsymbol\theta) = \frac{1}{2n}\sum_{i=1}^{n}\left(y^{(i)} - \boldsymbol\theta^\top\mathbf{x}^{(i)}\right)^2 .
+$$ {#eq-linear-models-ls}
+
+In words: for each example, square how far the prediction misses, then average over the examples and halve. The $\frac{1}{n}$ turns a sum into an average, so $J$ doesn't grow just because the dataset does. The $\frac{1}{2}$ cancels the 2 that appears when we differentiate a square. Neither constant changes which $\boldsymbol\theta$ is best, which is why you'll see the same objective written as a plain sum, or with only one of the two constants, in other books.
+
+Let's try a candidate line on the students: $\theta_0 = 0$ and $\theta_1 = 1.5$, so the prediction is $1.5x$. It predicts 1.5, 3, 4.5 and 6, which misses by 0.5, 0, 0.5 and 0. The squared residuals add up to $0.25 + 0 + 0.25 + 0 = 0.5$. In a moment we'll find the best line, $0.5 + 1.4x$, whose squared residuals add up to only 0.2.
+
+It helps to stack everything into matrices. The *design matrix* $\mathbf{X}$ has one row per example, $(\mathbf{x}^{(i)})^\top$, so it's $n \times (d + 1)$, and its first column is all ones. The targets go into a vector $\mathbf{y} \in \mathbb{R}^n$. Then the predictions for all the examples at once are $\mathbf{X}\boldsymbol\theta$, and
+
+$$
+J(\boldsymbol\theta) = \frac{1}{2n}\lVert\mathbf{y} - \mathbf{X}\boldsymbol\theta\rVert_2^2 .
+$$
+
+For the four students,
+
+$$
+\mathbf{X} = \begin{pmatrix} 1 & 1 \\ 1 & 2 \\ 1 & 3 \\ 1 & 4 \end{pmatrix}, \qquad
+\mathbf{y} = \begin{pmatrix} 2 \\ 3 \\ 5 \\ 6 \end{pmatrix}.
+$$
+
+One detail is easy to miss. Least squares measures each miss *vertically*, in the units of $y$, as the left panel of @fig-linear-models-residuals shows. That's because it's built to predict $y$ from $\mathbf{x}$: it treats the features as known exactly and puts all the error in the target. If you measure the *perpendicular* distance from each point to the line instead, you get a different line, the first principal component (@sec-dim-reduction). The two answer different questions. Least squares asks how to predict $y$ from $x$. Principal components ask in which direction the cloud of points is most spread out, and they treat both coordinates alike.
+
+```{python}
+#| label: fig-linear-models-residuals
+#| echo: false
+#| fig-cap: "Least squares (left) minimizes the squared vertical gaps between the points and the line, because it predicts $y$ from $x$. The first principal component (right) minimizes the squared perpendicular gaps, treating both coordinates alike, so it finds a different line, here a steeper one."
+#| fig-alt: "Two panels with the same nine points. Left: a straight line with short vertical segments from each point to the line. Right: a slightly steeper line with segments from each point that meet the line at right angles."
+rng_res = np.random.default_rng(2)
+x_r = np.sort(rng_res.uniform(0.5, 5.5, 9))
+y_r = 1 + 0.7 * x_r + rng_res.normal(0, 0.9, 9)
+b_ls = np.linalg.lstsq(np.c_[np.ones(9), x_r], y_r, rcond=None)[0]
+pts = np.c_[x_r, y_r]
+center = pts.mean(axis=0)
+pc1 = np.linalg.svd(pts - center)[2][0]
+fig, axes = plt.subplots(1, 2, figsize=(6.4, 3.0), sharex=True, sharey=True)
+axes[0].plot([0, 6], [b_ls[0], b_ls[0] + 6 * b_ls[1]], color=COLORS[0])
+for xi, yi in zip(x_r, y_r):
+    axes[0].plot([xi, xi], [yi, b_ls[0] + b_ls[1] * xi], color=COLORS[1], lw=1.2)
+t_line = np.array([-3.6, 3.6])
+axes[1].plot(center[0] + t_line * pc1[0], center[1] + t_line * pc1[1], color=COLORS[2])
+for pt in pts:
+    foot = center + ((pt - center) @ pc1) * pc1
+    axes[1].plot([pt[0], foot[0]], [pt[1], foot[1]], color=COLORS[1], lw=1.2)
+for ax, title in zip(axes, ["least squares: vertical gaps", "first principal component:\nperpendicular gaps"]):
+    ax.scatter(x_r, y_r, color="black", s=12, zorder=3)
+    ax.set(title=title, xlabel="$x$", aspect="equal", xlim=(0, 6), ylim=(0, 6.5))
+axes[0].set_ylabel("$y$")
+plt.show()
+```
+
+```{python}
+#| include: false
+assert pc1[1] / pc1[0] > b_ls[1] > 0                          # the principal component is steeper here
+np.testing.assert_allclose(np.sum((SCORES - 1.5 * HOURS) ** 2), 0.5)
+np.testing.assert_allclose(np.sum((SCORES - (0.5 + 1.4 * HOURS)) ** 2), 0.2)
+```
+
+### Why squared errors: least squares as maximum likelihood {#sec-linear-models-mle}
+
+Now back to our opening question. To see where the squares come from, we need a story about how the data were generated. Here's the standard one:
+
+$$
+y^{(i)} = \boldsymbol\theta^\top\mathbf{x}^{(i)} + \varepsilon^{(i)} .
+$$
+
+The target is a linear function of the features plus a *noise* term $\varepsilon^{(i)}$. The noise stands for everything the features don't capture: the student slept badly, the test happened to cover their favorite topic, the grader was in a generous mood. It's the unexplained part of $y$.
+
+We make four assumptions about the noise.
+
+1. **It averages to zero:** $\mathbb{E}[\varepsilon^{(i)}] = 0$. This one is harmless. If the noise averaged $+0.3$, we could move that $0.3$ into the intercept and be left with noise that averages zero. That only works because the model has an intercept, which is one more reason to always include the constant feature $x_0 = 1$.
+
+   Zero mean doesn't mean the noise has no pattern, though. What we need is that the noise averages zero *at every input*: $\mathbb{E}[\varepsilon \mid \mathbf{x}] = 0$. Suppose students who study longer also tend to get the generous grader. Then the noise rises with $x$, it averages zero overall, and the line will mistake the grader's generosity for an effect of studying.
+
+2. **It's independent across examples.** Knowing that student 1 had a lucky day tells you nothing about student 2's day.
+
+3. **It has the same spread for everyone.** Every $\varepsilon^{(i)}$ has the same variance, $\sigma^2$, whatever the features. (The jargon is *homoscedastic*.)
+
+4. **It's Gaussian:** $\varepsilon^{(i)} \sim \mathcal{N}(0, \sigma^2)$, a normal distribution with mean 0 and variance $\sigma^2$. The larger $\sigma$, the noisier the data. With $\sigma = 0$, every point would sit exactly on the line.
+
+Together, assumptions 2 to 4 say that the noise terms are *independent and identically distributed*, or IID: separate draws from one and the same Gaussian.
+
+As a reminder, the density of a normal distribution with mean $\mu$ and variance $\sigma^2$ is
+
+$$
+p(z;\, \mu, \sigma^2) = \frac{1}{\sqrt{2\pi\sigma^2}}\exp\left(-\frac{(z - \mu)^2}{2\sigma^2}\right).
+$$ {#eq-linear-models-gaussian}
+
+Read it from the inside out. $(z - \mu)^2$ is the squared distance from the center. Dividing by $2\sigma^2$ measures that distance relative to the spread. The minus sign in the exponent makes the density *fall* as you move away from the center, and it's essential: without it, the density would grow without limit instead of tracing a bell. The factor in front makes the total area under the curve equal to 1. The bell peaks at $\mu$, about 68% of draws land within one standard deviation of it (between $\mu - \sigma$ and $\mu + \sigma$), and about 95% land within two (between $\mu - 2\sigma$ and $\mu + 2\sigma$).
+
+Now put the pieces together. For a given $\mathbf{x}$, the term $\boldsymbol\theta^\top\mathbf{x}$ is a fixed number, and adding Gaussian noise to a fixed number gives a Gaussian centered on that number. So the target has a distribution of its own:
+
+$$
+y^{(i)} \mid \mathbf{x}^{(i)};\, \boldsymbol\theta \ \sim\ \mathcal{N}\!\left(\boldsymbol\theta^\top\mathbf{x}^{(i)},\ \sigma^2\right).
+$$
+
+The line is where the *mean* of $y$ sits at each $\mathbf{x}$, and the noise sets how far the points scatter around it. That's the left panel of @fig-linear-models-three-targets: a bell of the same width at every point of the line. The semicolon in "$\mid \mathbf{x};\, \boldsymbol\theta$" is a notation habit worth adopting: we condition on $\mathbf{x}$, but $\boldsymbol\theta$ is a fixed setting of the model, not a random variable, so it goes after a semicolon.
+
+Let's put in numbers. Say the line predicts $4.7$ for a student who studied 3 hours, and the noise has $\sigma = 0.5$. How plausible is a score of 5? The miss is $0.3$, so the density is
+
+$$
+\frac{1}{\sqrt{2\pi \times 0.25}}\exp\left(-\frac{0.3^2}{2 \times 0.25}\right) = 0.798 \times e^{-0.18} = 0.798 \times 0.835 = 0.666 .
+$$
+
+A score of 6 misses by $1.3$, and its density is $0.798 \times e^{-3.38} = 0.027$. Under this line, a 5 is about 25 times as plausible as a 6.
+
+#### The likelihood
+
+Every choice of $\boldsymbol\theta$ draws a different line, with its own row of bells, so it assigns a different probability density to the scores we actually observed. The *likelihood* of $\boldsymbol\theta$ is that density, viewed as a function of $\boldsymbol\theta$:
+
+$$
+L(\boldsymbol\theta) = p\left(y^{(1)}, \dots, y^{(n)} \mid \mathbf{x}^{(1)}, \dots, \mathbf{x}^{(n)};\, \boldsymbol\theta\right) = \prod_{i=1}^{n} p\left(y^{(i)} \mid \mathbf{x}^{(i)};\, \boldsymbol\theta\right).
+$$
+
+The second step turns one joint density into a product of $n$ small ones. That's allowed because the noise terms are independent across examples, and the density of independent events is the product of their densities. *Maximum likelihood estimation* (MLE) picks the $\boldsymbol\theta$ under which the data we saw are most probable. Notice what it doesn't do. The likelihood is a probability of the *data*, not of $\boldsymbol\theta$, so maximum likelihood doesn't find "the most probable $\boldsymbol\theta$". A probability distribution over $\boldsymbol\theta$ would need a prior, and its peak is the MAP estimate (@sec-estimation-optim).
+
+Products of many small numbers are awkward, both to differentiate and to compute, because they underflow. Taking the logarithm fixes both problems, since $\log(ab) = \log a + \log b$ turns the product into a sum. The logarithm only ever increases, so the same $\boldsymbol\theta$ maximizes $L$ and $\log L$. Plugging in the Gaussian density gives the *log-likelihood*:
+
+$$
+\log L(\boldsymbol\theta) = \sum_{i=1}^{n}\left[-\frac{1}{2}\log(2\pi\sigma^2) - \frac{\left(y^{(i)} - \boldsymbol\theta^\top\mathbf{x}^{(i)}\right)^2}{2\sigma^2}\right]
+= -\frac{n}{2}\log(2\pi\sigma^2) - \frac{1}{2\sigma^2}\sum_{i=1}^{n}\left(y^{(i)} - \boldsymbol\theta^\top\mathbf{x}^{(i)}\right)^2 .
+$$ {#eq-linear-models-loglik}
+
+The first term comes from the factor in front of the exponential: $\log\big(1/\sqrt{2\pi\sigma^2}\big) = -\frac{1}{2}\log(2\pi\sigma^2)$, with a minus sign because it's the log of one over something. (Stanford's CS229 lecture notes [@ma-ng-cs229-2026], a standard source for the material in this chapter, write the log-likelihood as $\ell(\boldsymbol\theta)$. In this book $\ell$ is the loss on one example, so we write $\log L$.)
+
+Now look at which parts depend on $\boldsymbol\theta$. The first term doesn't. The second is a negative constant, $-\frac{1}{2\sigma^2}$, times the sum of squared residuals. So making $\log L$ as large as possible is the same as making the sum of squared residuals as small as possible:
+
+$$
+\arg\max_{\boldsymbol\theta}\ \log L(\boldsymbol\theta) = \arg\min_{\boldsymbol\theta}\ \frac{1}{2}\sum_{i=1}^{n}\left(y^{(i)} - \boldsymbol\theta^\top\mathbf{x}^{(i)}\right)^2 .
+$$
+
+That's the answer to the opening question. **Least squares is maximum likelihood under IID Gaussian noise.** Two details matter. First, the equation is about the *location* of the best $\boldsymbol\theta$ (the $\arg\max$ and the $\arg\min$), not about the values: the best log-likelihood and the smallest sum of squares are different numbers, related by the constants in @eq-linear-models-loglik. Second, $\sigma$ dropped out. Whatever the noise level, the best line is the same.
+
+::: {.callout-tip title="Interview tip: the loss is an assumption"}
+When asked "why squared error?", don't stop at "it's differentiable". Say: least squares is the maximum-likelihood estimate when the noise is IID Gaussian with constant variance. Then name the consequences. Outliers hurt, because the Gaussian's tails are thin, so a point far from the line is "very improbable" and the fit bends a lot to accommodate it. And a different noise model gives a different loss. With Laplace noise, whose tails are heavier, maximum likelihood minimizes the sum of *absolute* errors instead, and the line predicts the median of $y$ rather than its mean. The box below has more examples.
+:::
+
+**What about $\sigma$?** Since $\sigma$ doesn't affect the best $\boldsymbol\theta$, we can fit the line first and estimate the noise afterwards. Maximizing @eq-linear-models-loglik over $\sigma^2$ gives the average squared residual, $\hat\sigma^2 = \frac{1}{n}\sum_i \big(y^{(i)} - \hat{\boldsymbol\theta}^\top\mathbf{x}^{(i)}\big)^2$. For the students that's $0.2/4 = 0.05$. This estimate runs low, on average by a factor of $(n - d - 1)/n$, which is a half here, because the line was fit to these very points, so the residuals are smaller than the true noise would be on fresh data. Dividing by $n - (d + 1)$, the number of examples minus the number of weights, removes the bias: $0.2/2 = 0.1$. Why that's the right divisor is a question for @sec-regression-analysis, along with the standard errors and tests built on it. In this chapter we stick to the machine-learning view: fitting and predicting.
+
+::: {.callout-note title="Going deeper: other noise, other losses" collapse="true"}
+Change the noise assumption, and maximum likelihood hands you a different loss.
+
+- **Laplace noise**, with density proportional to $e^{-\lvert\varepsilon\rvert/b}$, has heavier tails than the Gaussian. Its log-likelihood is a constant minus $\frac{1}{b}\sum_i \lvert y^{(i)} - \boldsymbol\theta^\top\mathbf{x}^{(i)}\rvert$, so maximum likelihood minimizes the sum of *absolute* errors. That's *least absolute deviations*, or median regression: the line predicts the conditional median rather than the mean, and outliers pull on it much less. It's the 50% case of *quantile regression* [@koenker1978regression], which can predict any percentile, for example the 90th percentile of a delivery time.
+- **Heavy-tailed noise with a Gaussian center** leads to the *Huber loss* [@huber1964robust]: squared for small residuals and absolute for large ones. scikit-learn's `HuberRegressor` fits it.
+- **Noise whose variance changes with $\mathbf{x}$** leads to *weighted least squares*, which gives each example a weight of $1/\sigma_i^2$, so the noisy examples count less.
+- **Correlated noise**, as in time series, leads to *generalized least squares*. That and the Gauss–Markov theorem, which says least squares is the best *linear unbiased* estimator even without the Gaussian assumption, belong to @sec-regression-analysis.
+
+A bit of history: Legendre published least squares in 1805 as a convenient way to fit orbits, and Gauss justified it by the probability argument above a few years later. They argued for years about who had it first [@stigler1981gauss].
+:::
+
+### Solving least squares: the normal equations {#sec-linear-models-normal-equations}
+
+Now let's find the best $\boldsymbol\theta$. $J$ is a sum of squares of linear functions of $\boldsymbol\theta$, so it's a bowl, and the bottom of a bowl is where its slope is zero in every direction. So we take the gradient, set it to zero and solve. This derivation is one of the most frequently asked in ML interviews, so it's worth knowing cold.
+
+::: {.callout-note title="Derivation: the normal equations"}
+**One weight at a time.** If matrix calculus is rusty, start here. The partial derivative of $J$ with respect to one weight $\theta_j$ uses only the chain rule:
+
+$$
+\frac{\partial J}{\partial \theta_j} = \frac{1}{2n}\sum_{i=1}^{n} 2\left(y^{(i)} - \boldsymbol\theta^\top\mathbf{x}^{(i)}\right)\left(-x_j^{(i)}\right) = \frac{1}{n}\sum_{i=1}^{n}\left(\boldsymbol\theta^\top\mathbf{x}^{(i)} - y^{(i)}\right)x_j^{(i)} .
+$$
+
+In words: for each example, the prediction error times the value of feature $j$, averaged. Stacking these $d + 1$ partial derivatives into a vector gives the gradient, $\nabla J(\boldsymbol\theta) = \frac{1}{n}\sum_i \big(\boldsymbol\theta^\top\mathbf{x}^{(i)} - y^{(i)}\big)\mathbf{x}^{(i)}$. In matrix form, the vector of errors is $\mathbf{X}\boldsymbol\theta - \mathbf{y}$, and multiplying by $\mathbf{X}^\top$ does the "times feature $j$, summed over examples" for every $j$ at once:
+
+$$
+\nabla J(\boldsymbol\theta) = \frac{1}{n}\mathbf{X}^\top\left(\mathbf{X}\boldsymbol\theta - \mathbf{y}\right).
+$$
+
+**The same thing with matrices.** Expand the squared norm:
+
+$$
+2n\,J(\boldsymbol\theta) = (\mathbf{y} - \mathbf{X}\boldsymbol\theta)^\top(\mathbf{y} - \mathbf{X}\boldsymbol\theta) = \mathbf{y}^\top\mathbf{y} - 2\boldsymbol\theta^\top\mathbf{X}^\top\mathbf{y} + \boldsymbol\theta^\top\mathbf{X}^\top\mathbf{X}\boldsymbol\theta .
+$$
+
+The two middle terms of the expansion, $-\mathbf{y}^\top\mathbf{X}\boldsymbol\theta$ and $-\boldsymbol\theta^\top\mathbf{X}^\top\mathbf{y}$, are the same number (a scalar equals its own transpose), so they combine into $-2\boldsymbol\theta^\top\mathbf{X}^\top\mathbf{y}$. Now use two rules of matrix calculus, the vector versions of $\frac{d}{d\theta}(a\theta) = a$ and $\frac{d}{d\theta}(a\theta^2) = 2a\theta$: the gradient of $\mathbf{a}^\top\boldsymbol\theta$ is $\mathbf{a}$, and the gradient of $\boldsymbol\theta^\top\mathbf{A}\boldsymbol\theta$ is $2\mathbf{A}\boldsymbol\theta$ when $\mathbf{A}$ is symmetric, as $\mathbf{X}^\top\mathbf{X}$ is. So
+
+$$
+2n\,\nabla J(\boldsymbol\theta) = -2\mathbf{X}^\top\mathbf{y} + 2\mathbf{X}^\top\mathbf{X}\boldsymbol\theta ,
+$$
+
+which matches the one-weight-at-a-time result.
+
+**Set it to zero.** At the minimum, $\mathbf{X}^\top\mathbf{X}\boldsymbol\theta = \mathbf{X}^\top\mathbf{y}$. These $d + 1$ linear equations in $d + 1$ unknowns are the *normal equations*. If $\mathbf{X}^\top\mathbf{X}$ is invertible, the solution is
+
+$$
+\hat{\boldsymbol\theta} = \left(\mathbf{X}^\top\mathbf{X}\right)^{-1}\mathbf{X}^\top\mathbf{y}.
+$$ {#eq-linear-models-normal-equations}
+
+**Is it really a minimum?** The matrix of second derivatives, the *Hessian*, is $\frac{1}{n}\mathbf{X}^\top\mathbf{X}$. For any vector $\mathbf{v}$, $\mathbf{v}^\top\mathbf{X}^\top\mathbf{X}\mathbf{v} = \lVert\mathbf{X}\mathbf{v}\rVert_2^2 \geq 0$, so the curvature is never negative in any direction: $J$ is convex, a bowl, and any point where the gradient is zero is a global minimum. When the columns of $\mathbf{X}$ are linearly independent, $\mathbf{X}\mathbf{v} \neq \mathbf{0}$ for every nonzero $\mathbf{v}$, the bowl curves up in every direction, and the minimum is unique.
+:::
+
+Let's solve it by hand for the four students. We need two small products:
+
+$$
+\mathbf{X}^\top\mathbf{X} = \begin{pmatrix} 4 & 10 \\ 10 & 30 \end{pmatrix}, \qquad
+\mathbf{X}^\top\mathbf{y} = \begin{pmatrix} 16 \\ 47 \end{pmatrix}.
+$$
+
+Read the entries as sums. The top-left 4 counts the students, 10 is the total of the hours, 30 is the sum of the squared hours, 16 is the total of the scores, and 47 is the sum of hours times score. A $2 \times 2$ matrix $\begin{pmatrix} a & b \\ c & d \end{pmatrix}$ has the inverse $\frac{1}{ad - bc}\begin{pmatrix} d & -b \\ -c & a \end{pmatrix}$. Here $ad - bc = 120 - 100 = 20$, so
+
+$$
+\hat{\boldsymbol\theta} = \frac{1}{20}\begin{pmatrix} 30 & -10 \\ -10 & 4 \end{pmatrix}\begin{pmatrix} 16 \\ 47 \end{pmatrix} = \frac{1}{20}\begin{pmatrix} 480 - 470 \\ -160 + 188 \end{pmatrix} = \begin{pmatrix} 0.5 \\ 1.4 \end{pmatrix}.
+$$
+
+The best line is $\hat y = 0.5 + 1.4x$: half a point for showing up, and 1.4 points per hour. It predicts 1.9, 3.3, 4.7 and 6.1, so the residuals are $0.1$, $-0.3$, $0.3$ and $-0.1$, and their squares add up to 0.2. Our earlier guess, $1.5x$, scored 0.5.
+
+**Why "normal"?** Rewrite the normal equations as $\mathbf{X}^\top(\mathbf{y} - \mathbf{X}\hat{\boldsymbol\theta}) = \mathbf{0}$. The vector in parentheses holds the residuals, so the equation says the residuals are *orthogonal*, or normal, to every column of $\mathbf{X}$. Check it on the students. Against the column of ones: $0.1 - 0.3 + 0.3 - 0.1 = 0$, so the residuals add up to zero. Against the hours: $1(0.1) + 2(-0.3) + 3(0.3) + 4(-0.1) = 0$. The first fact holds for any model with an intercept, and it implies that the fitted line passes through the point of averages, here $(2.5, 4)$.
+
+There's a geometric picture behind this. Stack the four scores into one vector, $\mathbf{y} = (2, 3, 5, 6)$. Every choice of $\boldsymbol\theta$ gives a vector of four predictions, $\mathbf{X}\boldsymbol\theta = \theta_0(1, 1, 1, 1) + \theta_1(1, 2, 3, 4)$: some mix of the two columns of $\mathbf{X}$. All the possible mixes form a flat plane through the origin, called the *column space* of $\mathbf{X}$. It lives in four dimensions, which we can't draw, but it behaves like a plane through the origin in ordinary 3-D space. Least squares picks the point of that plane closest to $\mathbf{y}$. The closest point is the foot of a perpendicular dropped from $\mathbf{y}$ onto the plane, which is why the residual vector is orthogonal to the plane, and so to both columns. The fitted values are a projection of the targets: $\hat{\mathbf{y}} = \mathbf{X}(\mathbf{X}^\top\mathbf{X})^{-1}\mathbf{X}^\top\mathbf{y}$. The matrix in front of $\mathbf{y}$ is called the *hat matrix*, because it puts the hat on $\mathbf{y}$.
+
+**When $\mathbf{X}^\top\mathbf{X}$ can't be inverted.** The inverse exists only if the columns of $\mathbf{X}$ are linearly independent, meaning no feature is a weighted sum of the others. Two common ways to break this:
+
+- *More weights than examples*, $d + 1 > n$. Then many lines, or hyperplanes, fit the data exactly.
+- *Redundant features*: a price in dollars and the same price in cents, or a one-hot encoding with a column for every category plus the intercept. The category columns add up to the column of ones, a trap known as the *dummy variable trap*.
+
+Either way, infinitely many $\boldsymbol\theta$ give the same smallest error, and the normal equations don't pick one. There are three standard fixes:
+
+- drop the redundant columns;
+- take the solution with the smallest norm, which the pseudo-inverse gives and which gradient descent from zero finds on its own (@sec-generalization-implicit);
+- add a ridge penalty with strength $\lambda > 0$, which turns $\mathbf{X}^\top\mathbf{X}$ into $\mathbf{X}^\top\mathbf{X} + \lambda\mathbf{I}$, always invertible (@sec-generalization-regularization).
+
+A milder version of the same problem is *collinearity*: features so strongly correlated that $\mathbf{X}^\top\mathbf{X}$ is invertible but nearly singular. The predictions are still fine, but the individual weights swing wildly from one sample of the data to the next. Ridge helps there too, and @sec-regression-analysis shows how to diagnose it.
+
+```{python}
+#| include: false
+XtX4, Xty4 = X4.T @ X4, X4.T @ SCORES
+np.testing.assert_allclose(XtX4, [[4, 10], [10, 30]])
+np.testing.assert_allclose(Xty4, [16, 47])
+assert np.isclose(np.linalg.det(XtX4), 20)
+THETA4 = np.linalg.solve(XtX4, Xty4)
+np.testing.assert_allclose(THETA4, [0.5, 1.4])
+resid4 = SCORES - X4 @ THETA4
+np.testing.assert_allclose(resid4, [0.1, -0.3, 0.3, -0.1], atol=1e-12)
+np.testing.assert_allclose(X4.T @ resid4, 0, atol=1e-12)                 # residuals orthogonal to the columns
+np.testing.assert_allclose([resid4 @ resid4 / 4, resid4 @ resid4 / 2], [0.05, 0.1])
+assert np.isclose(THETA4 @ [1, HOURS.mean()], SCORES.mean())              # the line passes through the averages
+# The density example: mean 4.7, sigma 0.5
+dens = stats.norm.pdf([5.0, 6.0], loc=4.7, scale=0.5)
+np.testing.assert_allclose([1 / np.sqrt(2 * np.pi * 0.25), np.exp(-0.18)], [0.798, 0.835], atol=5e-4)
+np.testing.assert_allclose(dens, [0.666, 0.027], atol=5e-4)
+assert round(dens[0] / dens[1]) == 25
+assert abs(stats.norm.cdf(1) - stats.norm.cdf(-1) - 0.68) < 0.01 and abs(stats.norm.cdf(2) - stats.norm.cdf(-2) - 0.95) < 0.005
+# The log-likelihood is maximized at the least-squares line for any sigma.
+for s2 in (0.05, 1.0, 9.0):
+    ll = lambda th: np.sum(stats.norm.logpdf(SCORES, X4 @ th, np.sqrt(s2)))
+    grid = [THETA4 + d for d in ([0.01, 0], [-0.01, 0], [0, 0.01], [0, -0.01])]
+    assert all(ll(THETA4) > ll(g) for g in grid)
+    np.testing.assert_allclose(ll(THETA4), -2 * np.log(2 * np.pi * s2) - 0.2 / (2 * s2))
+```
+
+::: {.callout-note title="Going deeper: how to compute it in practice" collapse="true"}
+@eq-linear-models-normal-equations is the right formula and the wrong algorithm. Three practical points:
+
+- **Never compute the inverse.** Solving the linear system $\mathbf{X}^\top\mathbf{X}\boldsymbol\theta = \mathbf{X}^\top\mathbf{y}$ directly, for example with `np.linalg.solve`, is faster and more accurate than forming $(\mathbf{X}^\top\mathbf{X})^{-1}$ and multiplying.
+- **The cost.** Forming $\mathbf{X}^\top\mathbf{X}$ costs $O(n d^2)$, and solving the $(d+1) \times (d+1)$ system costs $O(d^3)$. With a million examples and a hundred features that's quick. The examples don't even have to fit in memory together: $\mathbf{X}^\top\mathbf{X} = \sum_i \mathbf{x}^{(i)}(\mathbf{x}^{(i)})^\top$ and $\mathbf{X}^\top\mathbf{y} = \sum_i y^{(i)}\mathbf{x}^{(i)}$ can be added up in one pass over the data. With a million *features*, though, it's hopeless, which is when gradient methods take over.
+- **Accuracy.** Forming $\mathbf{X}^\top\mathbf{X}$ squares the *condition number* of the problem, a measure of how much rounding errors get amplified. For the four students the condition number of $\mathbf{X}$ is about 7.5, and that of $\mathbf{X}^\top\mathbf{X}$ is about 56. With nearly collinear features, squaring can turn a merely sensitive problem into a hopeless one. Methods based on the QR or singular value decomposition work with $\mathbf{X}$ itself and avoid the squaring. That's what `np.linalg.lstsq` and scikit-learn's `LinearRegression` do; both call LAPACK's SVD-based least-squares solver, through `scipy.linalg.lstsq` in scikit-learn's case. When $\mathbf{X}$ has more columns than rank, they return the minimum-norm solution.
+:::
+
+```{python}
+#| include: false
+kappa_X, kappa_XtX = np.linalg.cond(X4), np.linalg.cond(X4.T @ X4)
+assert round(kappa_X, 1) == 7.5 and round(kappa_XtX) == 56
+np.testing.assert_allclose(kappa_XtX, kappa_X ** 2)
+```
+
+### Gradient descent and the LMS rule {#sec-linear-models-gd}
+
+If there's a formula, why would anyone iterate? Because the formula has three weak spots. It costs $O(nd^2 + d^3)$ time. It needs the $(d + 1) \times (d + 1)$ matrix $\mathbf{X}^\top\mathbf{X}$, which is dense even when $\mathbf{X}$ is sparse, so with a million features it won't even fit in memory. And forming $\mathbf{X}^\top\mathbf{X}$ makes the problem more sensitive to rounding errors, as the box above explains. Gradient descent avoids all three. Each step costs $O(nd)$, or less with sparse data, and you can stop whenever the answer is good enough. It's also the method that carries over to every model in this chapter that has no formula, and to neural networks.
+
+One note on symbols first. The book usually writes the learning rate as $\eta$. In this chapter $\eta$ has a standard job of its own, which we'll meet in the section on GLMs, so we follow the CS229 notes and write the learning rate as $\alpha$.
+
+Gradient descent repeatedly takes a small step downhill, against the gradient. Using the gradient of @eq-linear-models-ls from the derivation above, the update is
+
+$$
+\boldsymbol\theta := \boldsymbol\theta - \alpha\,\nabla J(\boldsymbol\theta) = \boldsymbol\theta - \frac{\alpha}{n}\sum_{i=1}^{n}\left(\boldsymbol\theta^\top\mathbf{x}^{(i)} - y^{(i)}\right)\mathbf{x}^{(i)} .
+$$
+
+Read it one example at a time: **prediction minus target, times the input**. If the model predicts too high for an example, every weight moves so as to lower that prediction, and each weight moves in proportion to its feature's value. A feature that was zero for this example gets no blame, so its weight doesn't move. Keep this pattern in mind, because it will come back in every model of this chapter.
+
+Updating on one example at a time, instead of averaging over all of them, gives the *least mean squares* (LMS) rule, also called the Widrow–Hoff rule after the engineers who used it to train adaptive circuits [@widrow1960adaptive]:
+
+$$
+\boldsymbol\theta := \boldsymbol\theta + \alpha\left(y^{(i)} - \boldsymbol\theta^\top\mathbf{x}^{(i)}\right)\mathbf{x}^{(i)} .
+$$ {#eq-linear-models-lms}
+
+Notice the sign. Here the error is written as target minus prediction, $y - \boldsymbol\theta^\top\mathbf{x}$, so the update *adds* it. That's the same step as subtracting the gradient, which has prediction minus target. You'll see both forms in books and code.
+
+Let's take one step by hand. Start from $\boldsymbol\theta = (0, 0)$, with $\alpha = 0.01$, and look at student 3, who studied 3 hours and scored 5. The model predicts 0, so the error $y - \hat y$ is 5. The input, with its constant feature, is $(1, 3)$. So the intercept moves by $0.01 \times 5 \times 1 = 0.05$, and the slope by $0.01 \times 5 \times 3 = 0.15$. The new prediction for student 3 is $0.05 + 0.15 \times 3 = 0.5$, a little closer to 5.
+
+There are three common ways to run the updates:
+
+- **Batch gradient descent** uses all $n$ examples for every step. Each step is exact but expensive.
+- **Stochastic gradient descent** (SGD) applies @eq-linear-models-lms to one example at a time, in random order. Each step is cheap but noisy.
+- **Minibatch gradient descent** averages over a small batch of $B$ examples, say 32 or 256, which is the usual compromise. @sec-dl-optimization covers the trade-offs.
+
+```{python}
+#| include: false
+hess4 = X4.T @ X4 / 4
+eig4 = np.linalg.eigvalsh(hess4)
+np.testing.assert_allclose(eig4, [0.150, 8.35], atol=5e-3)
+assert round(eig4[1] / eig4[0]) == 56 and round(2 / eig4[1], 2) == 0.24
+assert round(1 - 0.24 * 0.150, 2) == 0.96
+np.testing.assert_allclose(np.poly(hess4), [1, -8.5, 1.25])          # lambda^2 - trace lambda + det
+X4c = np.c_[np.ones(4), HOURS - HOURS.mean()]
+np.testing.assert_allclose(X4c.T @ X4c / 4, [[1, 0], [0, 1.25]])
+# One LMS step from zero on student 3
+theta_lms = np.zeros(2) + 0.01 * (5 - 0) * np.array([1.0, 3.0])
+np.testing.assert_allclose(theta_lms, [0.05, 0.15])
+assert np.isclose(theta_lms @ [1, 3], 0.5)
+
+
+def gd_steps(X, y, tol=1e-6):
+    """Steps of gradient descent, with the best constant step, until every weight is within tol."""
+    eig = np.linalg.eigvalsh(X.T @ X / len(y))
+    alpha, target, th = 2 / (eig[0] + eig[-1]), np.linalg.lstsq(X, y, rcond=None)[0], np.zeros(X.shape[1])
+    for k in range(1, 100_000):
+        th = th - alpha * X.T @ (X @ th - y) / len(y)
+        if np.max(np.abs(th - target)) < tol:
+            return k
+
+
+k_raw, k_cen = gd_steps(X4, SCORES), gd_steps(X4c, SCORES)
+assert k_cen * 20 < k_raw
+# The stability limit 2 / lambda_max: just below it converges, just above it diverges.
+for factor, converges in [(1.99, True), (2.01, False)]:
+    th = np.zeros(2)
+    for _ in range(20_000):
+        th = th - factor / eig4[1] * X4.T @ (X4 @ th - SCORES) / 4
+    assert np.allclose(th, [0.5, 1.4], atol=1e-6) == converges
+assert (4 - 1 - 1) / 4 == 0.5                                       # sigma-hat runs low by a factor of a half
+```
+
+**Does it converge?** Yes, because $J$ is a convex bowl with no local minima to get stuck in. The only condition is that the step is small enough, and a one-dimensional bowl shows why. Take $J(\theta) = \frac{1}{2}c\,\theta^2$, a parabola with curvature $c$ and its bottom at 0. Its gradient is $c\,\theta$, so one step of gradient descent gives
+
+$$
+\theta := \theta - \alpha c\,\theta = (1 - \alpha c)\,\theta .
+$$
+
+Every step multiplies the distance to the bottom by $1 - \alpha c$. If that factor is between $-1$ and $1$, the steps shrink toward the bottom, which is the condition $0 < \alpha < 2/c$. With a bigger step, each one overshoots the bottom by more than the last, and the iterates blow up.
+
+A bowl in several dimensions behaves the same way along each of its principal directions, the eigenvectors of the Hessian $\frac{1}{n}\mathbf{X}^\top\mathbf{X}$. Each direction has its own curvature, the matching eigenvalue. So the step must stay below $2/\lambda_{\max}$, where $\lambda_{\max}$ is the largest eigenvalue, to keep the steepest direction from blowing up. Meanwhile the shallowest direction, with the smallest eigenvalue $\lambda_{\min}$, shrinks its error by a factor of only $1 - \alpha\lambda_{\min}$ per step.
+
+For the four students, the Hessian is $\begin{pmatrix} 1 & 2.5 \\ 2.5 & 7.5 \end{pmatrix}$. The eigenvalues of a $2 \times 2$ matrix solve $\lambda^2 - (\text{trace})\,\lambda + \text{determinant} = 0$, here $\lambda^2 - 8.5\lambda + 1.25 = 0$, which gives 8.35 and 0.150. So the step must stay below $2/8.35 = 0.24$, and with a step that size, the shallow direction's error shrinks by a factor of only $1 - 0.24 \times 0.150 \approx 0.96$ per step. That's slow. The ratio of the largest curvature to the smallest, here $8.35/0.150 \approx 56$, is called the *condition number*. A large one means a long, narrow valley that gradient descent zigzags across.
+
+Now center the hours, subtracting their average of 2.5. The Hessian becomes $\begin{pmatrix} 1 & 0 \\ 0 & 1.25 \end{pmatrix}$, with a condition number of only 1.25. The best constant step balances the two directions, so that both shrink by the same factor: $\alpha = 2/(\lambda_{\min} + \lambda_{\max})$. With that step for each version, gradient descent needs `{python} k_raw` steps on the raw hours to get both weights right to six decimal places, and only `{python} k_cen` on the centered hours. The fitted line is the same, just written around the average student. That's why you standardize features before using gradient descent: it can't change the minimum, but it can change how long the walk takes.
+
+To sum up the two ways of solving least squares:
+
+| | Normal equations | Gradient descent |
+|---|---|---|
+| Cost | $O(nd^2 + d^3)$, once | $O(nd)$ per step, many steps |
+| Answer | exact, in one shot | approximate; improves with more steps |
+| Needs | $\mathbf{X}^\top\mathbf{X}$ in memory, $O(d^2)$, and invertible | a learning rate; scaled features help a lot |
+| Best when | $d$ up to a few thousand, any $n$ | $d$ large, data streaming, sparse features |
+| Extends to | only least squares (and weighted versions) | every model in this chapter, and neural networks |
+
+### Logistic regression {#sec-linear-models-logistic}
+
+Now change the question. Instead of a student's score, you want to predict whether they pass. The target is now a *class label*, $y \in \{0, 1\}$: 1 for the *positive class* (passed) and 0 for the *negative class* (didn't). And instead of a bare yes or no, you'd like a probability: a number between 0 and 1 that says how likely a pass is.
+
+#### Why not least squares on the labels?
+
+It's tempting to code the labels as 0 and 1, fit a least-squares line, and read the line as a probability. @fig-linear-models-classify shows why that goes wrong.
+
+```{python}
+#| include: false
+# Twelve students, passed (1) or not (0); then one more who studied 15 hours and passed.
+HOURS12 = np.arange(1, 13) / 2
+PASSED12 = np.array([0.0, 0, 0, 0, 1, 0, 1, 0, 1, 1, 1, 1])
+classify_fits = []
+for h, p in [(HOURS12, PASSED12), (np.r_[HOURS12, 15.0], np.r_[PASSED12, 1.0])]:
+    Xh = np.c_[np.ones(len(h)), h]
+    line = np.linalg.solve(Xh.T @ Xh, Xh.T @ p)
+    logit = newton_logistic(Xh, p)[-1]
+    classify_fits.append((h, p, line, logit, (0.5 - line[0]) / line[1], -logit[0] / logit[1]))
+(_, _, line12, _, cut_line12, cut_logit12), (_, _, line13, _, cut_line13, cut_logit13) = classify_fits
+```
+
+```{python}
+#| label: fig-linear-models-classify
+#| echo: false
+#| fig-cap: "Least squares versus logistic regression on pass/fail labels. Left: on twelve students, both cross 0.5 at the same number of hours (vertical lines), but the least-squares line already leaves the range 0 to 1. Right: adding one student who studied 15 hours and passed tilts the least-squares line and moves its crossing to the right, past a student who passed. The logistic curve doesn't move."
+#| fig-alt: "Two panels of pass-or-fail points at 0 and 1 against hours studied. In each, a dashed straight line and an S-shaped curve. Left: both cross one half at about 3.25 hours, and the line runs below 0 and above 1. Right: an extra point at 15 hours; the dashed line is much flatter and crosses one half at about 3.7 hours, while the S-curve still crosses at about 3.25."
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.7), sharey=True)
+xs = np.linspace(0, 16, 300)
+for ax, (h, p, line, logit, cut_line, cut_logit), title in zip(axes, classify_fits,
+                                                               ["12 students", "plus one who studied 15 hours"]):
+    ax.scatter(h, p, s=12, color="black", zorder=3)
+    ax.plot(xs, line[0] + line[1] * xs, "--", color=COLORS[0], label="least-squares line")
+    ax.plot(xs, expit(logit[0] + logit[1] * xs), color=COLORS[1], label="logistic regression")
+    ax.axhline(0.5, color="grey", lw=0.5, ls=":")
+    ax.axvline(cut_line, color=COLORS[0], lw=0.7, ls="--")
+    ax.axvline(cut_logit, color=COLORS[1], lw=0.7)
+    ax.set(title=title, xlabel="hours studied", ylim=(-0.4, 1.4), xlim=(0, 16))
+axes[0].set_ylabel("passed (1) or not (0)")
+axes[0].legend(frameon=False, loc="upper left", fontsize=7)
+plt.show()
+```
+
+```{python}
+#| include: false
+assert abs(cut_line12 - 3.25) < 1e-12 and abs(cut_logit12 - 3.25) < 1e-9       # symmetric data: same crossing
+assert line12[0] + 0.5 * line12[1] < 0 and line12[0] + 6 * line12[1] > 1         # the line leaves [0, 1]
+assert cut_line13 > 3.5 > cut_line12                                              # moves past the student at 3.5 hours
+assert abs(cut_logit13 - cut_logit12) < 1e-6                                      # logistic regression doesn't move
+assert line13[1] < line12[1] / 2                                                  # the line gets much flatter
+```
+
+On twelve students the line does a passable job. It crosses 0.5 at `{python} f"{cut_line12:.2f}"` hours, the same place as the logistic curve, so it would classify these students the same way. But it already predicts below 0 for the weakest students and above 1 for the strongest, which is no way for a probability to behave.
+
+Now add one more student, who studied 15 hours and passed. Nothing surprising: lots of studying, a pass. Yet the least-squares line tilts toward the far-away point, and its 0.5 crossing moves to `{python} f"{cut_line13:.2f}"` hours, past the student who passed after 3.5 hours, who is now predicted to fail. The new student was already on the right side of the boundary, but least squares punishes them anyway, for being far from the line. The logistic curve stays where it was.
+
+The root of the problem is the noise model. Least squares assumes the target is a line plus Gaussian noise, and a label that's always 0 or 1 is nothing like that. So let's build a model that assumes the right thing.
+
+#### The model
+
+Logistic regression keeps the weighted sum $z = \boldsymbol\theta^\top\mathbf{x}$, which can be any real number, and squashes it into the range from 0 to 1 with the *sigmoid*, or *logistic function*:
+
+$$
+h_{\boldsymbol\theta}(\mathbf{x}) = \sigma(\boldsymbol\theta^\top\mathbf{x}) = \frac{1}{1 + e^{-\boldsymbol\theta^\top\mathbf{x}}} .
+$$ {#eq-linear-models-sigmoid}
+
+We read the output as the probability of the positive class: $P(y = 1 \mid \mathbf{x};\, \boldsymbol\theta) = h_{\boldsymbol\theta}(\mathbf{x})$ and $P(y = 0 \mid \mathbf{x};\, \boldsymbol\theta) = 1 - h_{\boldsymbol\theta}(\mathbf{x})$. (Don't confuse the function $\sigma(z)$ with the noise level $\sigma$ from before. The book uses both, and the parentheses tell them apart.)
+
+The sigmoid has four properties worth knowing by heart. Plug in a few numbers as you read them:
+
+- $\sigma(0) = 1/(1 + 1) = 0.5$. A score of zero means a coin flip.
+- Large positive scores go to 1 and large negative scores go to 0: $\sigma(2) = 0.881$ and $\sigma(-2) = 0.119$.
+- It's symmetric: $\sigma(-z) = 1 - \sigma(z)$. Check: $0.119 = 1 - 0.881$.
+- Its slope has a neat form, $\sigma'(z) = \sigma(z)\big(1 - \sigma(z)\big)$, which is largest at $z = 0$, where it's $0.5 \times 0.5 = 0.25$. To see it, differentiate $(1 + e^{-z})^{-1}$ to get $e^{-z}/(1 + e^{-z})^2$, and split that into $\frac{1}{1 + e^{-z}} \times \frac{e^{-z}}{1 + e^{-z}}$. The first factor is $\sigma(z)$, and the second is $1 - \sigma(z)$. This identity is what makes the gradient below so tidy.
+
+@fig-linear-models-sigmoid shows the sigmoid and what the two weights of a one-feature model do to it.
+
+```{python}
+#| label: fig-linear-models-sigmoid
+#| echo: false
+#| fig-cap: "Left: the sigmoid squashes any score into a probability, and its slope $\\sigma'(z) = \\sigma(z)(1 - \\sigma(z))$ peaks at 0.25 where the probability is one half. Right: the probability of passing as a function of hours, for three settings of the weights. The slope $\\theta_1$ sets how steep the curve is, and $-\\theta_0/\\theta_1$ sets where it crosses one half: at 3.5 hours for the first two curves and 5.5 hours for the third."
+#| fig-alt: "Left: an S-shaped curve rising from 0 to 1 and crossing 0.5 at z equals 0, with a bell-shaped curve beneath it peaking at 0.25. Right: three S-shaped curves of pass probability against hours from 0 to 7; two cross one half at 3.5 hours, one gently and one steeply, and the third, gentle curve crosses at 5.5 hours."
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.6))
+z = np.linspace(-6, 6, 400)
+axes[0].plot(z, expit(z), color=COLORS[0], label="$\\sigma(z)$")
+axes[0].plot(z, expit(z) * (1 - expit(z)), "--", color=COLORS[1], label="$\\sigma'(z) = \\sigma(z)(1 - \\sigma(z))$")
+axes[0].axhline(0.5, color="grey", lw=0.5, ls=":")
+axes[0].axvline(0, color="grey", lw=0.5, ls=":")
+axes[0].set(xlabel="score $z = \\theta^\\top \\mathbf{x}$", title="the sigmoid and its slope")
+axes[0].legend(frameon=False, fontsize=7, loc="upper left")
+x_h = np.linspace(0, 7, 400)
+for t0, t1, color, ls in [(-3.5, 1.0, COLORS[0], "-"), (-10.5, 3.0, COLORS[1], "--"), (-5.5, 1.0, COLORS[2], "-.")]:
+    axes[1].plot(x_h, expit(t0 + t1 * x_h), color=color, ls=ls, label=f"$\\theta_0 = {t0}$, $\\theta_1 = {t1}$")
+axes[1].axhline(0.5, color="grey", lw=0.5, ls=":")
+axes[1].set(xlabel="hours studied, $x$", ylabel="$P(\\mathrm{pass})$", title="what the weights do")
+axes[1].legend(frameon=False, fontsize=6.5, loc="upper left")
+plt.show()
+```
+
+The right panel shows how logistic regression expresses confidence. Multiply both weights by 3, as in the steep curve, and the crossing point stays at 3.5 hours, but the probabilities race to 0 and 1 on either side of it. Bigger weights mean a more confident model.
+
+```{python}
+#| include: false
+np.testing.assert_allclose([expit(0), expit(2), expit(-2)], [0.5, 0.881, 0.119], atol=5e-4)
+assert np.isclose(expit(-2), 1 - expit(2)) and np.isclose(expit(0) * (1 - expit(0)), 0.25)
+zz = np.linspace(-6, 6, 1201)
+np.testing.assert_allclose(np.gradient(expit(zz), zz)[1:-1], (expit(zz) * (1 - expit(zz)))[1:-1], atol=1e-4)
+assert np.argmax(expit(zz) * (1 - expit(zz))) == 600
+```
+
+#### Log-odds: what the weights mean
+
+How do you explain a logistic regression weight to someone? Through the *odds*, the probability that something happens divided by the probability that it doesn't: $p/(1 - p)$. A probability of 0.8 is odds of $0.8/0.2 = 4$, or "4 to 1". A probability of 0.5 is odds of 1, "even".
+
+Solve @eq-linear-models-sigmoid for the score. From $h = 1/(1 + e^{-z})$ we get $1 + e^{-z} = 1/h$, so $e^{-z} = (1 - h)/h$, and taking logs, $z = \log\frac{h}{1 - h}$. The score *is* the logarithm of the odds:
+
+$$
+\log\frac{h_{\boldsymbol\theta}(\mathbf{x})}{1 - h_{\boldsymbol\theta}(\mathbf{x})} = \boldsymbol\theta^\top\mathbf{x} = \theta_0 + \theta_1 x_1 + \dots + \theta_d x_d .
+$$
+
+The log of the odds is called the *log-odds*, or the *logit*. So logistic regression is a linear model, just not for the probability. It's linear in the log-odds. That gives every weight a clean meaning. Increasing feature $x_j$ by one unit, with the other features fixed, adds $\theta_j$ to the log-odds, which *multiplies the odds* by $e^{\theta_j}$. That factor is called the *odds ratio*.
+
+Take six students who studied 1 to 6 hours, three of whom passed. (We'll fit this model to them by hand in @sec-linear-models-example.) Their fitted slope is $\theta_1 \approx$ `{python} f"{THETA6[1]:.2f}"`, so each extra hour of study multiplies the odds of passing by $e^{\theta_1} \approx$ `{python} f"{np.exp(THETA6[1]):.1f}"`. The effect on the *probability* isn't constant, though. Going from 3.5 to 4.5 hours raises the probability of passing from `{python} f"{expit(THETA6 @ [1, 3.5]):.2f}"` to `{python} f"{expit(THETA6 @ [1, 4.5]):.2f}"`, while going from 5.5 to 6.5 hours only raises it from `{python} f"{expit(THETA6 @ [1, 5.5]):.2f}"` to `{python} f"{expit(THETA6 @ [1, 6.5]):.2f}"`. The same odds ratio moves the probability most near one half and barely at all near 0 or 1.
+
+#### The decision boundary is a straight line
+
+To turn probabilities into class predictions, you need a threshold. With the usual one, predict class 1 when $h_{\boldsymbol\theta}(\mathbf{x}) \geq 0.5$. Since $\sigma(z) \geq 0.5$ exactly when $z \geq 0$, that's the same as
+
+$$
+\boldsymbol\theta^\top\mathbf{x} \geq 0 .
+$$
+
+The boundary between the two predictions, $\boldsymbol\theta^\top\mathbf{x} = 0$, is a straight line in two dimensions and a flat hyperplane in more. So logistic regression is a *linear classifier*, despite the curvy sigmoid. The sigmoid only shapes how fast the probability changes as you move away from the boundary. A different threshold $t$ gives $\boldsymbol\theta^\top\mathbf{x} \geq \log\frac{t}{1 - t}$, another hyperplane parallel to the first. For the six students the boundary is at $-\theta_0/\theta_1 =$ `{python} f"{-THETA6[0] / THETA6[1]:.1f}"` hours. If the classes need a curved boundary, you give the model curved features, such as $x_1^2$ or $x_1 x_2$, and the boundary stays linear in those (@sec-linear-models-practical).
+
+#### Training: maximum likelihood again
+
+We train logistic regression exactly as we justified least squares: write down the probability of the observed labels and maximize it. For one example, the probability of its label is $h$ if $y = 1$ and $1 - h$ if $y = 0$. One formula covers both cases:
+
+$$
+p(y \mid \mathbf{x};\, \boldsymbol\theta) = h_{\boldsymbol\theta}(\mathbf{x})^{y}\left(1 - h_{\boldsymbol\theta}(\mathbf{x})\right)^{1 - y} .
+$$
+
+It's a trick of notation, nothing more. When $y = 1$ the second factor is raised to the power 0, so it's 1 and we're left with $h$. When $y = 0$ the first factor disappears, leaving $1 - h$. This is the *Bernoulli distribution*, the distribution of a single biased coin flip. With independent examples, the likelihood is a product again, and its logarithm is a sum:
+
+$$
+\log L(\boldsymbol\theta) = \sum_{i=1}^{n}\left[y^{(i)}\log h_{\boldsymbol\theta}(\mathbf{x}^{(i)}) + \left(1 - y^{(i)}\right)\log\left(1 - h_{\boldsymbol\theta}(\mathbf{x}^{(i)})\right)\right].
+$$
+
+We'd rather minimize a loss than maximize a likelihood, so we flip the sign and average. The result is the *log loss*, also called *binary cross-entropy*:
+
+$$
+J(\boldsymbol\theta) = -\frac{1}{n}\sum_{i=1}^{n}\left[y^{(i)}\log h_{\boldsymbol\theta}(\mathbf{x}^{(i)}) + \left(1 - y^{(i)}\right)\log\left(1 - h_{\boldsymbol\theta}(\mathbf{x}^{(i)})\right)\right].
+$$ {#eq-linear-models-logloss}
+
+Only one of the two terms is active for each example, so each example costs $-\log$ of the probability the model gave its *true* label. A student who passed and was given a probability of 0.9 costs $-\log 0.9 = 0.105$. Given 0.5, a shrug, the cost is $0.693$. Given 0.1, a confident mistake, it's $2.303$, and as the probability goes to zero the cost goes to infinity. Log loss forgives uncertainty, but it charges heavily for confident mistakes. (If you've read @sec-decision-trees-impurity, this is the same cross-entropy that a tree's entropy criterion reduces.)
+
+#### The gradient
+
+Deriving the gradient of @eq-linear-models-logloss is one of the most common whiteboard questions in ML interviews. It's short, if you take it in two steps: first the derivative with respect to the score $z$, then the chain rule.
+
+::: {.callout-note title="Derivation: the gradient of the log loss"}
+Take one example with score $z = \boldsymbol\theta^\top\mathbf{x}$ and prediction $h = \sigma(z)$. Its loss is
+
+$$
+\ell = -\left[y\log\sigma(z) + (1 - y)\log\left(1 - \sigma(z)\right)\right].
+$$
+
+**Step 1: differentiate with respect to $z$.** Use $\sigma'(z) = \sigma(z)(1 - \sigma(z))$ on each logarithm:
+
+$$
+\frac{d}{dz}\log\sigma(z) = \frac{\sigma'(z)}{\sigma(z)} = 1 - \sigma(z), \qquad
+\frac{d}{dz}\log\left(1 - \sigma(z)\right) = \frac{-\sigma'(z)}{1 - \sigma(z)} = -\sigma(z).
+$$
+
+So
+
+$$
+\frac{d\ell}{dz} = -\left[y\left(1 - \sigma(z)\right) - (1 - y)\,\sigma(z)\right] = -\left[y - y\sigma(z) - \sigma(z) + y\sigma(z)\right] = \sigma(z) - y .
+$$
+
+The two $y\sigma(z)$ terms cancel, and what's left is the prediction minus the target.
+
+**Step 2: the chain rule.** The score depends on $\theta_j$ through $z = \sum_j \theta_j x_j$, so $\partial z/\partial\theta_j = x_j$. Therefore
+
+$$
+\frac{\partial\ell}{\partial\theta_j} = \frac{d\ell}{dz}\,\frac{\partial z}{\partial\theta_j} = \left(h_{\boldsymbol\theta}(\mathbf{x}) - y\right)x_j .
+$$
+
+**Step 3: average over the examples.**
+
+$$
+\nabla J(\boldsymbol\theta) = \frac{1}{n}\sum_{i=1}^{n}\left(h_{\boldsymbol\theta}(\mathbf{x}^{(i)}) - y^{(i)}\right)\mathbf{x}^{(i)} = \frac{1}{n}\mathbf{X}^\top\left(\mathbf{h} - \mathbf{y}\right),
+$$ {#eq-linear-models-logistic-gradient}
+
+where $\mathbf{h}$ is the vector of predicted probabilities. Written for the log-likelihood instead of the loss, the same result reads $\partial \log L/\partial\theta_j = \sum_i \big(y^{(i)} - h_{\boldsymbol\theta}(\mathbf{x}^{(i)})\big)x_j^{(i)}$: the sign flips, and there's no $\frac{1}{n}$.
+:::
+
+Now compare @eq-linear-models-logistic-gradient with the gradient of least squares. It's the same formula: prediction minus target, times the input. The only difference is what "prediction" means, $\sigma(\boldsymbol\theta^\top\mathbf{x})$ here and $\boldsymbol\theta^\top\mathbf{x}$ there. So gradient descent for logistic regression looks exactly like the LMS rule:
+
+$$
+\boldsymbol\theta := \boldsymbol\theta - \alpha\,\nabla J(\boldsymbol\theta), \qquad \text{or, one example at a time,} \qquad
+\boldsymbol\theta := \boldsymbol\theta + \alpha\left(y^{(i)} - h_{\boldsymbol\theta}(\mathbf{x}^{(i)})\right)\mathbf{x}^{(i)} .
+$$
+
+The second form is gradient *ascent* on the log-likelihood, and it's the same update as gradient descent on the loss. Mixing up the two forms is the most common source of sign errors, so pick one and stick with it. Is the identical form a coincidence? It isn't, and @sec-linear-models-glm explains why.
+
+```{python}
+#| include: false
+np.testing.assert_allclose([-np.log(0.9), -np.log(0.5), -np.log(0.1)], [0.105, 0.693, 2.303], atol=5e-4)
+# The analytic gradient matches finite differences on the six students, at a random point.
+rng_chk = np.random.default_rng(0)
+th_chk = rng_chk.normal(size=2)
+g_analytic = X6.T @ (expit(X6 @ th_chk) - PASSED6) / 6
+g_numeric = np.array([(mean_log_loss(th_chk + e, X6, PASSED6) - mean_log_loss(th_chk - e, X6, PASSED6)) / 2e-6
+                      for e in np.eye(2) * 1e-6])
+np.testing.assert_allclose(g_analytic, g_numeric, atol=1e-7)
+# Squared error with a sigmoid: the gradient all but vanishes for a confident mistake.
+z_bad = -10.0
+grad_sq = (expit(z_bad) - 1) * expit(z_bad) * (1 - expit(z_bad))
+assert abs(grad_sq + 4.5e-5) < 1e-6 and abs((expit(z_bad) - 1) + 1) < 1e-4
+```
+
+#### Convex, but no formula
+
+Differentiate the gradient once more and you get the Hessian, the matrix of second derivatives. Take one entry at a time. The $j$-th component of the gradient is $\frac{1}{n}\sum_i (h^{(i)} - y^{(i)})\,x_j^{(i)}$, where $h^{(i)} = \sigma(z^{(i)})$ is the predicted probability for example $i$. Differentiate it with respect to $\theta_k$. Only $h^{(i)}$ depends on $\theta_k$, and by the chain rule its derivative is $\sigma'(z^{(i)})\,x_k^{(i)} = h^{(i)}(1 - h^{(i)})\,x_k^{(i)}$. So
+
+$$
+\frac{\partial^2 J}{\partial\theta_j\,\partial\theta_k} = \frac{1}{n}\sum_{i=1}^{n} h^{(i)}\left(1 - h^{(i)}\right)x_j^{(i)}x_k^{(i)} .
+$$
+
+The product $x_j x_k$ for every pair $(j, k)$ is exactly what the outer product $\mathbf{x}\mathbf{x}^\top$ holds, so the whole matrix is
+
+$$
+\nabla^2 J(\boldsymbol\theta) = \frac{1}{n}\sum_{i=1}^{n} h^{(i)}\left(1 - h^{(i)}\right)\mathbf{x}^{(i)}\left(\mathbf{x}^{(i)}\right)^\top = \frac{1}{n}\mathbf{X}^\top\mathbf{W}\mathbf{X},
+$$
+
+where $\mathbf{W}$ is a diagonal matrix holding the numbers $h^{(i)}(1 - h^{(i)})$. Think of them as weights on the *examples*, not to be confused with the model's weights $\boldsymbol\theta$: each example's contribution to the curvature is scaled by $h(1 - h)$. These example weights are all positive, so for any vector $\mathbf{v}$, $\mathbf{v}^\top\nabla^2 J\,\mathbf{v} = \frac{1}{n}\sum_i h^{(i)}(1 - h^{(i)})(\mathbf{v}^\top\mathbf{x}^{(i)})^2 \geq 0$. The log loss is convex. There are no local minima to get stuck in: any minimum is the global one.
+
+But there's no formula for it. Setting the gradient to zero gives $\sum_i \big(\sigma(\boldsymbol\theta^\top\mathbf{x}^{(i)}) - y^{(i)}\big)\mathbf{x}^{(i)} = \mathbf{0}$, and the unknown $\boldsymbol\theta$ sits inside a sigmoid, inside a sum. No algebra frees it. So we iterate, with gradient descent or with Newton's method, which is coming up next.
+
+Why not keep things simple and minimize the squared error between $h$ and $y$? Two reasons. First, that loss isn't convex in $\boldsymbol\theta$, so gradient descent can stall on a plateau. Second, its gradient vanishes exactly when the model is most wrong. For one example, the derivative of $\frac{1}{2}(\sigma(z) - y)^2$ with respect to $z$ is $(\sigma(z) - y)\,\sigma(z)(1 - \sigma(z))$. Take a student who passed, $y = 1$, but got a score of $z = -10$, a confident mistake. The squared-error gradient is about $-4.5 \times 10^{-5}$, almost no push at all, because the sigmoid is flat out there. The log-loss gradient, $\sigma(z) - y$, is about $-1$, a full push in the right direction.
+
+#### When the classes can be separated perfectly
+
+There's one situation where the maximum-likelihood estimate doesn't exist at all. Suppose some line separates the classes perfectly: every pass on one side and every fail on the other. Take a $\boldsymbol\theta$ that draws that line, and double it. The boundary $\boldsymbol\theta^\top\mathbf{x} = 0$ doesn't move, but every score doubles, so every probability moves closer to the correct label, and the loss drops. Double it again and the loss drops again. The loss keeps approaching zero but never reaches it, so no finite $\boldsymbol\theta$ is best [@albert1984existence].
+
+The smallest example has two points: $x = -1$ with $y = 0$, and $x = 1$ with $y = 1$, and a model with no intercept. Then each point costs $\log(1 + e^{-\theta})$, so $J(\theta) = \log(1 + e^{-\theta})$, which is 0.313 at $\theta = 1$, 0.0067 at $\theta = 5$ and 0.000045 at $\theta = 10$. Gradient descent will happily run forever. @fig-linear-models-separable shows this, next to a dataset with one more point that makes perfect separation impossible.
+
+```{python}
+#| include: false
+# Gradient descent on the two separable points: the weight keeps growing, roughly like log(steps).
+theta_two, two_path = 0.0, {}
+for step in range(1, 10_001):
+    theta_two += 1.0 / (1 + np.exp(theta_two))       # minus the gradient of log(1 + e^-theta), step size 1
+    if step in (10, 100, 1000, 10_000):
+        two_path[step] = theta_two
+two_vals = list(two_path.values())
+assert all(b > a + 1.5 for a, b in zip(two_vals, two_vals[1:]))   # about log(10) = 2.3 more per tenfold
+assert np.log1p(np.exp(-two_vals[-1])) < 1e-3                     # the loss heads to zero
+np.testing.assert_allclose([np.log1p(np.exp(-1.0)), np.log1p(np.exp(-5.0)), np.log1p(np.exp(-10.0))],
+                           [0.313, 0.0067, 0.000045], rtol=0.01)
+x_ns, y_ns = np.array([-1.0, 1.0, 0.5]), np.array([0.0, 1.0, 0.0])
+th_grid = np.linspace(0, 6, 601)
+loss_ns = np.array([np.mean(np.logaddexp(0, t * x_ns) - y_ns * t * x_ns) for t in th_grid])
+assert 1.4 < th_grid[np.argmin(loss_ns)] < 1.8 and np.all(np.diff(np.logaddexp(0, -th_grid)) < 0)
+```
+
+```{python}
+#| label: fig-linear-models-separable
+#| echo: false
+#| fig-cap: "Perfectly separable data has no best logistic regression. Left: the average log loss of a one-weight model with no intercept. On two points that a threshold separates, $x = -1$ (fail) and $x = 1$ (pass), the loss keeps falling as the weight grows. Add a third point, $x = 0.5$ (fail), and a model with no intercept, whose threshold always sits at zero, can no longer separate the classes, so the loss has a minimum. Right: gradient descent on the two separable points. The longer it runs, the larger the weight and the steeper the predicted probability, heading for a step from 0 to 1."
+#| fig-alt: "Left: two loss curves against a weight from 0 to 6. One falls steadily toward zero; the other dips to a minimum near 1.6 and then rises. Right: the two points, at x equals minus 1 with label 0 and x equals 1 with label 1, and four S-shaped curves of predicted probability, after 10, 100, 1,000 and 10,000 steps of gradient descent, each steeper than the last."
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.6))
+axes[0].plot(th_grid, np.logaddexp(0, -th_grid), color=COLORS[1], label="separable: keeps falling")
+axes[0].plot(th_grid, loss_ns, "--", color=COLORS[0], label="not separable: has a minimum")
+axes[0].set(xlabel="weight $\\theta$", ylabel="average log loss $J(\\theta)$", title="two tiny datasets")
+axes[0].legend(frameon=False, fontsize=7)
+x_line = np.linspace(-3, 3, 400)
+for (steps, th), color, ls in zip(two_path.items(), COLORS, ["-", "--", "-.", ":"]):
+    axes[1].plot(x_line, expit(th * x_line), color=color, ls=ls, label=f"{steps:,} steps: $\\theta$ = {th:.1f}")
+axes[1].scatter([-1, 1], [0, 1], color="black", zorder=3, s=14)
+axes[1].set(xlabel="$x$", ylabel="$P(y = 1 \\mid x)$", title="gradient descent: ever steeper")
+axes[1].legend(frameon=False, fontsize=6.5, loc="lower right")
+plt.show()
+```
+
+In practice, separation shows up as huge weights and predicted probabilities that round to exactly 0 and 1. What the software says depends on the library: statsmodels warns about perfect separation, while scikit-learn's unpenalized solver may stop at large weights without any warning. It's common when there are many features and few examples, and when a rare category, a one-hot column that's almost always zero, happens to appear only with one label. The standard fix is regularization: a penalty that grows with the size of the weights makes the best $\boldsymbol\theta$ finite, and with an L2 penalty unique as well (@sec-generalization-regularization). scikit-learn's `LogisticRegression` adds such a penalty by default, which is one reason it never runs off to infinity. Stopping gradient descent early also keeps the weights finite. And even as the weights grow without bound, their *direction* settles down, on the separating line with the widest margin [@soudry2018implicit], essentially the line a support vector machine finds (@sec-generalization-implicit and @sec-kernels-svm).
+
+### Newton's method {#sec-linear-models-newton}
+
+Gradient descent uses the slope of the loss and nothing else, so it has to take small, careful steps. Newton's method also uses the curvature, and when it applies, it's dramatically faster.
+
+Start with a simpler job: finding where a function $f$ crosses zero. At the current guess $\theta$, draw the tangent line to $f$, and jump to where the *tangent* crosses zero:
+
+$$
+\theta := \theta - \frac{f(\theta)}{f'(\theta)} .
+$$
+
+Try it on $f(\theta) = \theta^2 - 2$, whose positive zero is $\sqrt{2} = 1.41421356\ldots$, starting from $\theta = 1$. Since $f'(\theta) = 2\theta$, the first step gives $1 - (1 - 2)/2 = 1.5$. The next ones give $1.41667$, then $1.4142157$, then $1.41421356237$. The errors are about $9 \times 10^{-2}$, $2 \times 10^{-3}$, $2 \times 10^{-6}$ and $2 \times 10^{-12}$: the number of correct digits roughly doubles at every step. That's called *quadratic convergence*, and it's Newton's method's big selling point.
+
+To *minimize* a function $J$, we look for the zero of its derivative, so we apply the same idea to $J'$:
+
+$$
+\theta := \theta - \frac{J'(\theta)}{J''(\theta)} .
+$$
+
+There's a second way to see this step. Near the current $\theta$, approximate $J$ by a parabola with the same value, slope and curvature, which is the second-order Taylor expansion. Then jump to the bottom of that parabola. With many parameters, the slope becomes the gradient and the curvature becomes the Hessian matrix $\mathbf{H} = \nabla^2 J(\boldsymbol\theta)$, and the step becomes
+
+$$
+\boldsymbol\theta := \boldsymbol\theta - \mathbf{H}^{-1}\nabla J(\boldsymbol\theta).
+$$ {#eq-linear-models-newton}
+
+Two cases make this concrete.
+
+**Least squares.** Here $J$ *is* a parabola, so the approximation is exact and one step lands on the minimum from anywhere. Check it: with $\nabla J = \frac{1}{n}\mathbf{X}^\top(\mathbf{X}\boldsymbol\theta - \mathbf{y})$ and $\mathbf{H} = \frac{1}{n}\mathbf{X}^\top\mathbf{X}$, the step gives $\boldsymbol\theta - (\mathbf{X}^\top\mathbf{X})^{-1}\mathbf{X}^\top(\mathbf{X}\boldsymbol\theta - \mathbf{y}) = (\mathbf{X}^\top\mathbf{X})^{-1}\mathbf{X}^\top\mathbf{y}$, the normal equations.
+
+**Logistic regression.** We already have both ingredients: the gradient $\frac{1}{n}\mathbf{X}^\top(\mathbf{h} - \mathbf{y})$ and the Hessian $\frac{1}{n}\mathbf{X}^\top\mathbf{W}\mathbf{X}$, with $\mathbf{W}$ holding the example weights $h^{(i)}(1 - h^{(i)})$. The factors of $\frac{1}{n}$ cancel, so each step is
+
+$$
+\boldsymbol\theta := \boldsymbol\theta - \left(\mathbf{X}^\top\mathbf{W}\mathbf{X}\right)^{-1}\mathbf{X}^\top\left(\mathbf{h} - \mathbf{y}\right),
+$$
+
+with $\mathbf{h}$ and $\mathbf{W}$ recomputed at the current $\boldsymbol\theta$ before every step. The log loss isn't a parabola, so one step isn't enough. But near the minimum it looks more and more like one, and the steps converge quadratically. @fig-linear-models-newton compares the two methods on the six students of the worked example.
+
+```{python}
+#| include: false
+# Gradient descent versus Newton on the six students, both from theta = 0.
+grad6 = lambda th: X6.T @ (expit(X6 @ th) - PASSED6) / 6
+alpha6 = 4 / np.linalg.eigvalsh(X6.T @ X6 / 6).max()     # 1 / L, where L bounds the curvature of the log loss
+gd6 = [np.zeros(2)]
+while np.linalg.norm(gd6[-1] - THETA6) > 1e-8:
+    gd6.append(gd6[-1] - alpha6 * grad6(gd6[-1]))
+gd6 = np.array(gd6)
+newton_err = np.linalg.norm(NEWTON6 - THETA6, axis=1)
+newton_steps_8 = int(np.argmax(newton_err < 1e-8))
+gd_steps_8 = len(gd6) - 1
+gd_gap_100 = np.linalg.norm(gd6[100] - THETA6)
+assert newton_steps_8 <= 6 and gd_steps_8 > 300 * newton_steps_8 and gd_gap_100 > 1.0
+```
+
+```{python}
+#| label: fig-linear-models-newton
+#| echo: false
+#| fig-cap: "Gradient descent and Newton's method on the log loss of the six students, both starting from zero. The ellipses are contours of the loss in the plane of the two weights. Gradient descent, with the standard safe step size, crawls along the narrow valley and is far from the minimum after 100 steps. Newton's method uses the curvature to jump along the valley and lands within $10^{-8}$ of the minimum in a few steps."
+#| fig-alt: "Contour plot of the loss over intercept from minus 6 to 0.5 and slope from minus 0.3 to 1.8, with elongated diagonal ellipses around a cross marking the minimum near minus 4.2 and 1.2. A blue path from the origin rises steeply, then creeps along the valley and stops around minus 2 and 0.6. A red path of square markers jumps from the origin to minus 2.8 and 0.8 and then reaches the cross in a few short steps."
+t0_grid, t1_grid = np.linspace(-6, 0.5, 260), np.linspace(-0.3, 1.8, 260)
+loss_grid = np.array([[mean_log_loss(np.array([a, b]), X6, PASSED6) for a in t0_grid] for b in t1_grid])
+fig, ax = plt.subplots(figsize=(4.8, 3.2))
+ax.contour(*np.meshgrid(t0_grid, t1_grid), loss_grid,
+           levels=mean_log_loss(THETA6, X6, PASSED6) + np.array([0.005, 0.02, 0.06, 0.15, 0.3, 0.6, 1.2]),
+           colors="grey", linewidths=0.6)
+ax.plot(gd6[:101, 0], gd6[:101, 1], "-", color=COLORS[0], lw=0.8, label="gradient descent, 100 steps")
+ax.plot(gd6[:101:10, 0], gd6[:101:10, 1], "o", color=COLORS[0], ms=2)
+ax.plot(NEWTON6[:7, 0], NEWTON6[:7, 1], "s-", color=COLORS[1], ms=3, lw=1, label="Newton's method, 6 steps")
+ax.scatter(*THETA6, marker="x", color="black", zorder=4)
+ax.annotate("minimum", THETA6, xytext=(-10, 12), textcoords="offset points", fontsize=7, ha="right")
+ax.set(xlabel="intercept $\\theta_0$", ylabel="slope $\\theta_1$")
+ax.legend(frameon=False, fontsize=7, loc="upper right")
+plt.show()
+```
+
+Here Newton's method gets within $10^{-8}$ of the minimum in `{python} newton_steps_8` steps. Gradient descent, with the standard safe step size $1/L$, where $L$ bounds the curvature of the loss everywhere, is still `{python} f"{gd_gap_100:.1f}"` away after 100 steps and needs `{python} f"{gd_steps_8:,}"` steps to get as close. The valley is long and narrow, because the hours aren't centered, so the problem is badly conditioned, as in @sec-linear-models-gd. Gradient descent zigzags down the steep walls and crawls along the floor. Newton's method doesn't care. Rescaling or shifting the features changes the shape of the valley, but Newton's steps follow it exactly, so they give the same predictions either way. (Formally, Newton's method is *affine invariant*.)
+
+Each Newton step for logistic regression turns out to be a weighted least-squares fit, which is how statistics software computes it and why the method has its own name. It's worth knowing for interviews, so here's the derivation.
+
+::: {.callout-note title="Derivation: Newton's method is iteratively reweighted least squares"}
+Write $\mathbf{h}$ and $\mathbf{W}$ at the current $\boldsymbol\theta$. The Newton step is $\boldsymbol\theta_{\text{new}} = \boldsymbol\theta + (\mathbf{X}^\top\mathbf{W}\mathbf{X})^{-1}\mathbf{X}^\top(\mathbf{y} - \mathbf{h})$. Pull $(\mathbf{X}^\top\mathbf{W}\mathbf{X})^{-1}\mathbf{X}^\top\mathbf{W}$ out in front of everything, using $\boldsymbol\theta = (\mathbf{X}^\top\mathbf{W}\mathbf{X})^{-1}\mathbf{X}^\top\mathbf{W}\mathbf{X}\boldsymbol\theta$:
+
+$$
+\boldsymbol\theta_{\text{new}} = \left(\mathbf{X}^\top\mathbf{W}\mathbf{X}\right)^{-1}\mathbf{X}^\top\mathbf{W}\,\tilde{\mathbf{y}}, \qquad
+\tilde{\mathbf{y}} = \mathbf{X}\boldsymbol\theta + \mathbf{W}^{-1}\left(\mathbf{y} - \mathbf{h}\right).
+$$ {#eq-linear-models-irls}
+
+That's the solution of a *weighted* least-squares problem: the normal equations with each example weighted by $W_{ii}$, fit to a made-up target $\tilde{\mathbf{y}}$, the *working response*. Each entry of $\tilde{\mathbf{y}}$ is the current score plus the prediction error, rescaled to the score's units. So every Newton step solves a weighted least-squares problem, then the weights and targets are recomputed and it solves another. Hence the name *iteratively reweighted least squares* (IRLS) [@hastie2009esl, Section 4.4.1]. Iterations like this had been used for single models, such as probit regression, since the 1930s; Nelder and Wedderburn showed that one IRLS algorithm fits every GLM, in the paper that defined GLMs [@nelder1972glm].
+
+The example weights $h(1 - h)$ are largest, 0.25, for examples with probability near one half, and tiny for examples the model is already sure about. So each step pays most attention to the examples near the boundary, which are the ones that pin it down.
+
+A related method, *Fisher scoring*, replaces the Hessian with its expected value under the model. For logistic regression, and for every GLM with a canonical link (@sec-linear-models-glm), the Hessian doesn't depend on $\mathbf{y}$, so the two coincide.
+:::
+
+**Costs, and when to use which.** Newton's method needs few steps, usually 5 to 10, but each one forms and solves with the Hessian, which costs $O(nd^2 + d^3)$ time and $O(d^2)$ memory. That's cheap for tens or hundreds of features, and it's what classic statistics software does: R's `glm` and statsmodels both fit GLMs by IRLS. With many thousands of features the Hessian becomes too big to store. *Quasi-Newton* methods such as L-BFGS keep a cheap approximation to it, built from the last few gradients [@liu1989lbfgs], and for huge, sparse problems, stochastic gradient methods and coordinate descent take over. @sec-linear-models-practical lists scikit-learn's solvers for each case.
+
+Two more cautions. Far from the minimum, a full Newton step can overshoot, so practical versions use a *line search*: if the full step doesn't lower the loss enough, try half of it, then half of that, and so on [@boyd2004convex, Section 9.5]. And on non-convex losses, such as those of neural networks, Newton's method heads for *any* point where the gradient is zero, including maxima and saddle points, while the Hessian of a network with millions of weights is far too large to form. That's why deep learning uses first-order methods (@sec-dl-optimization). Newton steps still turn up in unexpected places: XGBoost fits each new tree with a Newton step on the loss (@sec-ensembles).
+
+::: {.callout-tip title="Interview tip: say IRLS"}
+If you're asked how logistic regression is fit without a closed form, give two answers. Gradient descent: the gradient is $\frac{1}{n}\mathbf{X}^\top(\mathbf{h} - \mathbf{y})$ and the loss is convex, so it converges to the global minimum. Newton's method: the Hessian is $\frac{1}{n}\mathbf{X}^\top\mathbf{W}\mathbf{X}$ with $W_{ii} = h_i(1 - h_i)$, each step is a weighted least-squares solve (IRLS), and it converges in a handful of steps but costs $O(nd^2 + d^3)$ per step. Then mention L-BFGS as the practical middle ground.
+:::
+
+```{python}
+#| include: false
+# Newton for sqrt(2), and its error at each step
+newton_sqrt = [1.0]
+for _ in range(4):
+    newton_sqrt.append(newton_sqrt[-1] - (newton_sqrt[-1] ** 2 - 2) / (2 * newton_sqrt[-1]))
+np.testing.assert_allclose(newton_sqrt[1:4], [1.5, 1.41667, 1.4142157], atol=5e-6)
+errs = np.abs(np.array(newton_sqrt[1:]) - np.sqrt(2))
+assert 0.05 < errs[0] < 0.1 and 1e-3 < errs[1] < 3e-3 and 1e-6 < errs[2] < 3e-6 and 1e-12 < errs[3] < 3e-12
+# One Newton step solves least squares from anywhere.
+th_any = np.array([7.0, -3.0])
+step = np.linalg.solve(X4.T @ X4 / 4, X4.T @ (X4 @ th_any - SCORES) / 4)
+np.testing.assert_allclose(th_any - step, [0.5, 1.4])
+# Newton's step equals the IRLS weighted least-squares solve.
+th_mid = NEWTON6[1]
+p_mid = expit(X6 @ th_mid)
+W_mid = p_mid * (1 - p_mid)
+z_work = X6 @ th_mid + (PASSED6 - p_mid) / W_mid
+irls_step = np.linalg.solve(X6.T @ (X6 * W_mid[:, None]), X6.T @ (W_mid * z_work))
+np.testing.assert_allclose(irls_step, NEWTON6[2])
+# Rescaling a feature doesn't change Newton's predictions (affine invariance).
+X6_scaled = np.c_[np.ones(6), 60 * HOURS6]                 # hours to minutes
+path_scaled = newton_logistic(X6_scaled, PASSED6, steps=4)
+np.testing.assert_allclose(X6_scaled @ path_scaled[3], X6 @ NEWTON6[3], atol=1e-9)
+X6_shifted = np.c_[np.ones(6), HOURS6 - 3.5]                # ...nor does shifting it
+path_shifted = newton_logistic(X6_shifted, PASSED6, steps=4)
+np.testing.assert_allclose(X6_shifted @ path_shifted[3], X6 @ NEWTON6[3], atol=1e-9)
+err6 = np.linalg.norm(NEWTON6[1:7] - THETA6, axis=1)           # quadratic convergence near the end
+assert all(err6[k + 1] < 2 * err6[k] ** 2 for k in range(2, 5))
+# Line search, scikit-learn's newton-cholesky solver, statsmodels' IRLS default
+from sklearn.linear_model import LogisticRegression, PoissonRegressor, TweedieRegressor
+import statsmodels.api as sm
+import inspect
+assert "newton-cholesky" in LogisticRegression.__doc__
+assert inspect.signature(sm.GLM.fit).parameters["method"].default == "IRLS"
+```
+
+### The exponential family {#sec-linear-models-exp-family}
+
+Here's a puzzle. Least squares and logistic regression started from different assumptions, Gaussian noise for one and coin flips for the other. Yet they ended up with the same gradient: prediction minus target, times the input. The reason is that the Gaussian and the Bernoulli belong to one family of distributions, and *every* member of that family leads to this gradient. It's called the *exponential family*, and it contains most of the distributions you'd want for a target.
+
+A distribution belongs to the exponential family if its density, or its probability mass for a discrete $y$, can be written in this form:
+
+$$
+p(y;\, \eta) = b(y)\exp\big(\eta\, T(y) - A(\eta)\big).
+$$ {#eq-linear-models-expfam}
+
+Each piece has a name and a job:
+
+- $\eta$ is the **natural parameter**. It's the knob that picks one distribution out of the family.
+- $T(y)$ is the **sufficient statistic**. For the Bernoulli, Gaussian and Poisson below, it's $y$ itself. It's called sufficient because the data influence the likelihood of $\eta$ only through it. For $n$ independent draws, the likelihood depends on the data only through $\sum_i T(y^{(i)})$: for coin flips, the number of heads is all you need to know.
+- $A(\eta)$ is the **log-partition function**, also called the cumulant function. Its job is to make the probabilities add up to 1.
+- $b(y)$ is the **base measure**: the part that's left over, which depends on $y$ but not on $\eta$.
+
+Let's unpack the normalizing job, because it explains everything else about $A$. The total probability has to be 1:
+
+$$
+\int b(y)\, e^{\eta\, T(y) - A(\eta)}\, dy = 1 \quad\Longrightarrow\quad A(\eta) = \log\int b(y)\, e^{\eta\, T(y)}\, dy ,
+$$
+
+with a sum instead of an integral when $y$ is discrete. So $A$ isn't something you get to choose. Once $b$ and $T$ are fixed, $A$ is determined. And it doesn't depend on $y$, because it's a sum or an integral over *all* values of $y$. It does depend on $\eta$, though, and in a GLM $\eta$ will depend on the features, so $A(\eta)$ takes a different value for every example.
+
+::: {.callout-note title="Going deeper: vector parameters" collapse="true"}
+When a distribution has several sufficient statistics, $T(y)$ and $\eta$ become vectors of the same length, and the exponent becomes the dot product $\boldsymbol\eta^\top\mathbf{T}(y)$. That length is the number of sufficient statistics. It has nothing to do with the dimension of $y$ or the number of features. A Gaussian with unknown mean *and* unknown variance has a one-dimensional $y$ but two sufficient statistics, $\mathbf{T}(y) = (y, y^2)$, and two natural parameters, $\boldsymbol\eta = \big(\mu/\sigma^2,\ -1/(2\sigma^2)\big)$. Features don't appear in the family at all. They enter only when we build a GLM.
+:::
+
+#### Three members, by hand
+
+**The Bernoulli distribution.** A coin flip with probability $\mu$ of heads has $p(y;\, \mu) = \mu^{y}(1 - \mu)^{1-y}$ for $y \in \{0, 1\}$, the two values a label can take. (We call the probability $\mu$ because it's also the mean of $y$.) To match @eq-linear-models-expfam, write everything as one exponential, using $a = e^{\log a}$:
+
+$$
+p(y;\, \mu) = \exp\big(y\log\mu + (1 - y)\log(1 - \mu)\big) = \exp\left(y\log\frac{\mu}{1 - \mu} + \log(1 - \mu)\right).
+$$
+
+The second step collects the terms that multiply $y$. Now read off the pieces: $T(y) = y$, $b(y) = 1$, the natural parameter is
+
+$$
+\eta = \log\frac{\mu}{1 - \mu},
+$$
+
+and $A(\eta) = -\log(1 - \mu)$. To write $A$ in terms of $\eta$, solve for $\mu$, the same algebra that turned the log-odds back into a probability in @sec-linear-models-logistic: $\mu = 1/(1 + e^{-\eta}) = \sigma(\eta)$. Then $1 - \mu = 1/(1 + e^{\eta})$, so $A(\eta) = \log(1 + e^{\eta})$.
+
+Stop and look at what just happened. The natural parameter of a coin flip is its log-odds, and turning the natural parameter back into a probability takes the sigmoid. The sigmoid in logistic regression wasn't an arbitrary way to squash a score into the range from 0 to 1. It's what the Bernoulli distribution asks for. With numbers: a coin with $\mu = 0.8$ has $\eta = \log 4 = 1.386$ and $A(\eta) = \log(1 + 4) = 1.609$.
+
+**The Gaussian, with variance 1.** Fixing the variance at 1 keeps it to one parameter:
+
+$$
+p(y;\, \mu) = \frac{1}{\sqrt{2\pi}}\exp\left(-\frac{(y - \mu)^2}{2}\right) = \frac{1}{\sqrt{2\pi}}e^{-y^2/2}\cdot\exp\left(\mu y - \frac{\mu^2}{2}\right),
+$$
+
+where the second step expands the square: $-\frac{(y - \mu)^2}{2} = -\frac{y^2}{2} + \mu y - \frac{\mu^2}{2}$. The pieces are $b(y) = \frac{1}{\sqrt{2\pi}}e^{-y^2/2}$, $T(y) = y$, $\eta = \mu$ and $A(\eta) = \eta^2/2$. For a Gaussian, the natural parameter is the mean itself.
+
+**The Poisson distribution.** A count $y = 0, 1, 2, \dots$ with mean $\lambda$ has
+
+$$
+p(y;\, \lambda) = \frac{\lambda^{y}e^{-\lambda}}{y!} = \frac{1}{y!}\exp\big(y\log\lambda - \lambda\big),
+$$
+
+so $b(y) = 1/y!$, $T(y) = y$, $\eta = \log\lambda$ and $A(\eta) = e^{\eta}$. For counts, the natural parameter is the log of the mean.
+
+Is every distribution in the family? No, but most of the ones you'd pick for a target are, discrete and continuous alike: besides these three, the binomial (with a known number of trials), exponential, gamma, inverse Gaussian, beta, categorical and negative binomial (the last with a known shape). The exceptions include distributions whose range of possible values depends on the parameter, such as the uniform on $[0, \theta]$, and Student's $t$, the Cauchy and mixtures.
+
+#### What $A$ tells you
+
+Here's the useful part. The derivatives of the log-partition function are the moments of $T(y)$:
+
+$$
+A'(\eta) = \mathbb{E}\left[T(y)\right], \qquad A''(\eta) = \operatorname{Var}\left(T(y)\right).
+$$
+
+The first derivative gives the mean and the second gives the variance. Note that it's the variance, not the standard deviation. Let's check both on our three members:
+
+- **Bernoulli.** $A'(\eta) = \frac{e^{\eta}}{1 + e^{\eta}} = \frac{1}{1 + e^{-\eta}} = \sigma(\eta) = \mu$, the probability of heads, which is the mean of a coin flip. (The mean of a *binomial*, $n$ flips, would be $n\mu$.) And $A''(\eta) = \sigma(\eta)(1 - \sigma(\eta)) = \mu(1 - \mu)$, the variance of a coin flip. For $\mu = 0.8$: a mean of 0.8 and a variance of 0.16.
+- **Gaussian.** $A'(\eta) = \eta = \mu$, the mean, and $A''(\eta) = 1$, the variance we fixed.
+- **Poisson.** $A'(\eta) = e^{\eta} = \lambda$, the mean, and $A''(\eta) = e^{\eta} = \lambda$ as well: a Poisson's variance *equals* its mean. Keep that in mind for later.
+
+::: {.callout-note title="Derivation: the derivatives of $A$ are the mean and the variance" collapse="true"}
+Start from $A(\eta) = \log\int b(y)\,e^{\eta T(y)}\,dy$ and differentiate, passing the derivative inside the integral:
+
+$$
+A'(\eta) = \frac{\int T(y)\, b(y)\, e^{\eta T(y)}\, dy}{\int b(y)\, e^{\eta T(y)}\, dy} = \int T(y)\, b(y)\, e^{\eta T(y) - A(\eta)}\, dy = \mathbb{E}\left[T(y)\right].
+$$
+
+The middle step uses the fact that the denominator is $e^{A(\eta)}$. The last integral is the average of $T(y)$ weighted by the density, which is the expectation. Differentiate once more. The derivative of $e^{\eta T(y) - A(\eta)}$ is $\big(T(y) - A'(\eta)\big)e^{\eta T(y) - A(\eta)}$, so
+
+$$
+A''(\eta) = \int T(y)\left(T(y) - A'(\eta)\right) b(y)\, e^{\eta T(y) - A(\eta)}\, dy = \mathbb{E}\left[T(y)^2\right] - \mathbb{E}\left[T(y)\right]^2 = \operatorname{Var}\left(T(y)\right).
+$$
+
+With vector parameters, the same steps give $\nabla A(\boldsymbol\eta) = \mathbb{E}[\mathbf{T}(y)]$, and the Hessian $\nabla^2 A(\boldsymbol\eta)$ is the covariance matrix of $\mathbf{T}(y)$.
+:::
+
+Two consequences matter for fitting models.
+
+**$A$ is convex.** A variance is never negative, so $A''(\eta) \geq 0$. (With vector parameters, the Hessian of $A$ is a covariance matrix, which is positive semidefinite.)
+
+**The log-likelihood is concave in $\eta$.** For one observation, $\log p(y;\, \eta) = \eta\, T(y) - A(\eta) + \log b(y)$. As a function of $\eta$, that's a straight line, minus a convex function, plus a constant, and a line minus a convex function is concave: a dome with a single peak. So the log-likelihood is concave, and the *negative* log-likelihood, the loss we minimize, is convex. Either way, maximum likelihood has no local optima to trap an optimizer.
+
+Setting the derivative of the log-likelihood to zero gives the maximum-likelihood condition $T(y) = A'(\eta)$: the model's mean of $T$ must equal the observed value. With $n$ independent draws it becomes $A'(\hat\eta) = \frac{1}{n}\sum_i T(y^{(i)})$: the fitted mean equals the sample mean. For coin flips, the best estimate of $\mu$ is the fraction of heads, as you'd hope.
+
+**A noise-level parameter.** A Gaussian with any variance $\sigma^2$, or a gamma, needs one more parameter that sets the noise level. Such distributions fit a slightly bigger form, an *exponential dispersion model*:
+
+$$
+p(y;\, \eta, \phi) = b(y, \phi)\exp\left(\frac{\eta\, T(y) - A(\eta)}{\phi}\right).
+$$
+
+The *dispersion* $\phi$ scales the noise: a Gaussian with variance $\sigma^2$ has $\phi = \sigma^2$, with the same $\eta = \mu$ and $A(\eta) = \eta^2/2$ as before. The mean is still $A'(\eta)$, but the variance becomes $\phi A''(\eta)$. Statisticians write $A''(\eta)$, as a function of the mean, as the *variance function* $V(\mu)$, so the variance is $\phi V(\mu)$: $V(\mu) = 1$ for the Gaussian, $\mu(1 - \mu)$ for the Bernoulli, $\mu$ for the Poisson. For the Bernoulli and the Poisson, $\phi = 1$. And since $\phi$ divides the whole log-likelihood, it never changes which $\eta$, or later which $\boldsymbol\theta$, is best, which is the same reason $\sigma$ dropped out of least squares.
+
+That's what the family buys you: convex fitting, the mean and variance for free from $A$, and, as we'll see next, one gradient for all its members.
+
+```{python}
+#| include: false
+# The three members: A' is the mean and A'' the variance, checked by finite differences.
+members = {"Bernoulli": (lambda eta: np.log1p(np.exp(eta)), np.log(0.8 / 0.2), 0.8, 0.8 * 0.2),
+           "Gaussian": (lambda eta: eta ** 2 / 2, 2.0, 2.0, 1.0),
+           "Poisson": (lambda eta: np.exp(eta), np.log(3.0), 3.0, 3.0)}
+for name, (A, eta0, mean0, var0) in members.items():
+    h_fd = 1e-4
+    A1 = (A(eta0 + h_fd) - A(eta0 - h_fd)) / (2 * h_fd)
+    A2 = (A(eta0 + h_fd) - 2 * A(eta0) + A(eta0 - h_fd)) / h_fd ** 2
+    np.testing.assert_allclose([A1, A2], [mean0, var0], rtol=1e-5)
+np.testing.assert_allclose([np.log(4), np.log(5)], [1.386, 1.609], atol=5e-4)
+# Each member's exponential-family form reproduces its usual density.
+y_int = np.arange(0, 15)
+from scipy.special import factorial
+np.testing.assert_allclose(np.exp(y_int * np.log(3.0) - 3.0) / factorial(y_int), stats.poisson.pmf(y_int, 3.0))
+y_real = np.linspace(-3, 5, 9)
+np.testing.assert_allclose(np.exp(-y_real ** 2 / 2) / np.sqrt(2 * np.pi) * np.exp(2.0 * y_real - 2.0),
+                           stats.norm.pdf(y_real, 2.0, 1.0))
+for y01 in (0, 1):
+    eta_b = np.log(0.8 / 0.2)
+    assert np.isclose(np.exp(eta_b * y01 - np.log1p(np.exp(eta_b))), 0.8 ** y01 * 0.2 ** (1 - y01))
+# Gaussian with unknown variance: T = (y, y^2), eta = (mu / s2, -1 / (2 s2)).
+mu_g, s2_g = 1.5, 2.0
+eta_g = np.array([mu_g / s2_g, -1 / (2 * s2_g)])
+A_g = -eta_g[0] ** 2 / (4 * eta_g[1]) - 0.5 * np.log(-2 * eta_g[1])
+np.testing.assert_allclose(np.exp(eta_g[0] * y_real + eta_g[1] * y_real ** 2 - A_g) / np.sqrt(2 * np.pi),
+                           stats.norm.pdf(y_real, mu_g, np.sqrt(s2_g)))
+```
+
+### Generalized linear models {#sec-linear-models-glm}
+
+A generalized linear model, or GLM, turns a member of the exponential family into a model that predicts from features. Building one takes three design choices.
+
+1. **The distribution.** Given the features, the target follows a member of the exponential family: $y \mid \mathbf{x};\, \boldsymbol\theta \sim \text{ExponentialFamily}(\eta)$. You pick the member that matches the target: Gaussian for numbers, Bernoulli for yes-or-no, Poisson for counts, and so on.
+2. **A linear natural parameter.** The natural parameter is a weighted sum of the features: $\eta = \boldsymbol\theta^\top\mathbf{x}$, with $\boldsymbol\theta, \mathbf{x} \in \mathbb{R}^{d+1}$, the constant feature included. Notice what's missing: an error term. In least squares we wrote $y = \boldsymbol\theta^\top\mathbf{x} + \varepsilon$, but a GLM has no $\varepsilon$. The weighted sum only sets the natural parameter, and all the randomness comes from the distribution of $y$.
+3. **Predict the mean.** The model outputs the expected value of the target: $h_{\boldsymbol\theta}(\mathbf{x}) = \mathbb{E}[T(y) \mid \mathbf{x};\, \boldsymbol\theta]$, which is $\mathbb{E}[y \mid \mathbf{x};\, \boldsymbol\theta]$ whenever $T(y) = y$. Because $A'$ gives the mean, prediction takes one line: $h_{\boldsymbol\theta}(\mathbf{x}) = A'(\boldsymbol\theta^\top\mathbf{x})$. That's why prediction with a GLM is so easy, and that ease is a consequence of the third choice, not an extra assumption.
+
+@fig-linear-models-glm-flow draws the whole pipeline.
+
+```{python}
+#| label: fig-linear-models-glm-flow
+#| echo: false
+#| fig-cap: "How a GLM works. The features go into a weighted sum, the linear predictor $\\eta$. The response function $g$ turns it into the mean $\\mu$, and the chosen distribution describes how $y$ scatters around that mean. Training picks the weights that maximize the log-likelihood of the observed targets. Prediction reports the mean."
+#| fig-alt: "A flow diagram of four boxes connected by arrows: input x, then linear predictor eta equals theta transpose x, then mean mu equals g of eta, then distribution y drawn from p of y given eta. Labels under the boxes name the weights, the response function and some distributions. Two lines of text below say that training maximizes the sum of log-likelihoods and prediction reports the mean."
+fig, ax = plt.subplots(figsize=(7.2, 2.3))
+ax.set(xlim=(0, 10), ylim=(0, 3.2))
+ax.axis("off")
+boxes = [(0.1, "input\n$\\mathbf{x}$", "#EEEEEE", ""),
+         (2.6, "linear predictor\n$\\eta = \\theta^\\top \\mathbf{x}$", "#C6D7EB", "weights $\\theta$, learned"),
+         (5.1, "mean\n$\\mu = g(\\eta)$", "#F8D0D6", "identity, sigmoid, exp, ..."),
+         (7.6, "distribution\n$y \\sim p(y;\\, \\eta)$", "#C3E2C9", "Gaussian, Bernoulli,\nPoisson, ...")]
+for x0, text, color, note in boxes:
+    ax.add_patch(FancyBboxPatch((x0, 1.75), 2.2, 1.1, boxstyle="round,pad=0.05", fc=color, ec="grey", lw=0.8))
+    ax.text(x0 + 1.1, 2.3, text, ha="center", va="center", fontsize=8)
+    ax.text(x0 + 1.1, 1.45, note, ha="center", va="top", fontsize=6.5, color="0.3")
+for x0 in [2.3, 4.8, 7.3]:
+    ax.annotate("", (x0 + 0.3, 2.3), (x0, 2.3), arrowprops=dict(arrowstyle="->", lw=1))
+ax.text(1.0, 0.45, "training: choose $\\theta$ to maximize $\\sum_i \\log p(y^{(i)};\\ \\eta^{(i)})$", fontsize=7.5)
+ax.text(1.0, 0.05, "prediction: report $h_\\theta(\\mathbf{x}) = \\mathbb{E}[y \\mid \\mathbf{x}] = \\mu$", fontsize=7.5)
+ax.text(6.4, 0.45, "(response function $g$, link $g^{-1}$)", fontsize=7, color="0.3")
+plt.show()
+```
+
+#### Three kinds of parameter, and two functions between them
+
+GLM vocabulary trips people up, so let's lay it out. There are three layers of parameters:
+
+- the **model parameters** $\boldsymbol\theta$, the weights that training learns, shared by all the examples;
+- the **natural parameter** $\eta = \boldsymbol\theta^\top\mathbf{x}$, one value per example;
+- the distribution's **mean** $\mu = \mathbb{E}[y \mid \mathbf{x}]$, the probability of heads for a coin or the rate $\lambda$ for a count, also one per example.
+
+(Some courses call this last layer the *canonical parameters*. The CS229 notes, like most statistics texts, give that name to $\eta$ instead, so this book just says "the mean".)
+
+Two functions connect the layers. The **response function** $g$ turns the weighted sum into the mean, $\mu = g(\boldsymbol\theta^\top\mathbf{x})$. Its inverse, the **link function** $g^{-1}$, goes the other way, from the mean to the weighted sum. People often call the sigmoid "the link function" of logistic regression. It's the other way around. The sigmoid is the response function, and the link is its inverse, the logit. (A warning about notation: this is CS229's convention. Most statistics texts and libraries, statsmodels included, write $g$ for the link and $g^{-1}$ for the response function.)
+
+Every distribution in the family comes with a natural choice of the two. Under choice 2, the weighted sum is the natural parameter, and the mean is $A'(\eta)$, so the response function is $g = A'$, and the link is its inverse, which maps the mean back to the natural parameter. That link is called the distribution's **canonical link**. It's the case this section develops, and the one with the clean gradient below. A GLM can also use a different link, setting some other function of the mean equal to the weighted sum. Then the weighted sum is called the *linear predictor*, and it's no longer the natural parameter. We'll see why you'd want that at the end of the section.
+
+| Model | Distribution | Response $g$ | Canonical link $g^{-1}$ | Prediction $h_{\boldsymbol\theta}(\mathbf{x})$ |
+|---|---|---|---|---|
+| Linear regression | Gaussian | identity | identity | $\boldsymbol\theta^\top\mathbf{x}$ |
+| Logistic regression | Bernoulli | sigmoid $1/(1 + e^{-\eta})$ | logit $\log\frac{\mu}{1 - \mu}$ | $\sigma(\boldsymbol\theta^\top\mathbf{x})$ |
+| Poisson regression | Poisson | exponential $e^{\eta}$ | log | $e^{\boldsymbol\theta^\top\mathbf{x}}$ |
+
+Read the first two rows against what we built by hand. Linear regression is a GLM with a Gaussian target: $\eta = \mu$, so the prediction is $\boldsymbol\theta^\top\mathbf{x}$ itself. Logistic regression is a GLM with a Bernoulli target: $\eta$ is the log-odds, so the prediction is $\sigma(\boldsymbol\theta^\top\mathbf{x})$, exactly the model we wrote down earlier, now derived instead of chosen. The third row is new, and it's the natural model for counts.
+
+#### One learning rule for all of them
+
+Now the payoff. The derivation below shows that every GLM with a canonical link has the same gradient, the one we keep meeting.
+
+::: {.callout-note title="Derivation: the GLM gradient"}
+Take one example and write its natural parameter as $\eta = \boldsymbol\theta^\top\mathbf{x}$. With $T(y) = y$, its log-likelihood is
+
+$$
+\log p(y;\, \eta) = \eta\, y - A(\eta) + \log b(y).
+$$
+
+Differentiate with respect to one weight $\theta_j$, using the chain rule with $\partial\eta/\partial\theta_j = x_j$:
+
+$$
+\frac{\partial}{\partial\theta_j}\log p(y;\, \eta) = \left(y - A'(\eta)\right)x_j = \left(y - h_{\boldsymbol\theta}(\mathbf{x})\right)x_j ,
+$$
+
+because $A'(\eta)$ is the mean, which is the prediction. Summed over the examples, the gradient of the log-likelihood is
+
+$$
+\nabla\log L(\boldsymbol\theta) = \sum_{i=1}^{n}\left(y^{(i)} - h_{\boldsymbol\theta}(\mathbf{x}^{(i)})\right)\mathbf{x}^{(i)} = \mathbf{X}^\top\left(\mathbf{y} - \boldsymbol\mu\right),
+$$ {#eq-linear-models-glm-gradient}
+
+where $\boldsymbol\mu$ is the vector of predicted means. Gradient ascent on one example at a time gives the learning rule
+
+$$
+\theta_j := \theta_j + \alpha\left(y^{(i)} - h_{\boldsymbol\theta}(\mathbf{x}^{(i)})\right)x_j^{(i)} ,
+$$
+
+where $h$ uses all the features and $x_j^{(i)}$ is the feature that goes with weight $\theta_j$. The batch version sums over the examples.
+
+Differentiate once more to get the Hessian:
+
+$$
+\nabla^2\log L(\boldsymbol\theta) = -\sum_{i=1}^{n} A''(\eta^{(i)})\,\mathbf{x}^{(i)}\left(\mathbf{x}^{(i)}\right)^\top = -\mathbf{X}^\top\mathbf{W}\mathbf{X},
+\qquad W_{ii} = A''(\eta^{(i)}) = V(\mu^{(i)}).
+$$
+
+The weights are the variance function of @sec-linear-models-exp-family, which is the variance of $y^{(i)}$ itself when the dispersion is 1, as for the Bernoulli and the Poisson. They're never negative, so the log-likelihood is concave in $\boldsymbol\theta$, the loss is convex, and Newton's method, which is IRLS with $V(\mu)$ as the example weights, works for every GLM in exactly the way it worked for logistic regression. With a dispersion parameter $\phi$, every term of the gradient and the Hessian is divided by $\phi$, which changes neither the Newton step nor the best $\boldsymbol\theta$.
+:::
+
+So the LMS rule of linear regression, the gradient of logistic regression and the rule for Poisson regression are one and the same: $\theta_j := \theta_j + \alpha(y^{(i)} - h_{\boldsymbol\theta}(\mathbf{x}^{(i)}))x_j^{(i)}$. Only $h$ changes: $\boldsymbol\theta^\top\mathbf{x}$, $\sigma(\boldsymbol\theta^\top\mathbf{x})$ or $e^{\boldsymbol\theta^\top\mathbf{x}}$. In @sec-linear-models-code, one Newton solver fits both logistic and Poisson regression; only its response function and variance function change.
+
+#### Choosing the distribution
+
+The real modeling decision in a GLM is the distribution, and two questions settle it. What values can the target take? And how does its spread change as its mean grows? The table lists the common choices.
+
+| Target | Distribution | Variance of $y$ | Usual link | Examples |
+|---|---|---|---|---|
+| a real number, spread the same everywhere | Gaussian | $\phi$, constant | identity (canonical) | temperature changes, blood pressure |
+| yes or no, or a proportion | Bernoulli, binomial | $\mu(1 - \mu)$ | logit (canonical) | churn, a diagnosis, an election outcome |
+| a count | Poisson | $\mu$ | log (canonical) | insurance claims per year, website visits per hour, emails per day |
+| a count that varies more than a Poisson | negative binomial | $\mu + \mu^2/r$ | log | accidents per driver, disease cases per town, hospital visits per patient |
+| a positive amount, skewed to the right | gamma | $\phi\mu^2$ | log (canonical: inverse) | insurance claim amounts, waiting times, rainfall |
+| a positive amount, more skewed still | inverse Gaussian | $\mu^3/\kappa$ | log (canonical: $1/\mu^2$) | times to failure |
+| one of $K$ classes | categorical | (a covariance matrix) | generalized logit (canonical) | which product a user buys; image classes |
+
+Here $\phi$ is a *dispersion* parameter, which sets the overall noise level. $r$, the negative binomial's *shape*, sets how much extra spread it allows: the smaller $r$, the more. And $\kappa$ plays the same role for the inverse Gaussian. @fig-linear-models-variance shows the four variance functions side by side, along with the shape of a gamma distribution.
+
+```{python}
+#| label: fig-linear-models-variance
+#| echo: false
+#| fig-cap: "Left: how the variance of $y$ grows with its mean $\\mu$ for four GLM families, with $\\phi = \\kappa = 1$ (log scales). The slopes 0, 1, 2 and 3 are the powers of $\\mu$ in each variance. Right: gamma densities with the same shape and means 2, 5 and 10. They're skewed to the right, and their spread grows in proportion to their mean."
+#| fig-alt: "Left: four straight lines on log-log axes of variance against mean from 0.1 to 10: flat for the Gaussian, slope 1 for the Poisson, slope 2 for the gamma and slope 3 for the inverse Gaussian, all crossing at mean 1. Right: three right-skewed density curves with a sharp rise and a long right tail, becoming lower and wider as the mean grows from 2 to 10."
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.7))
+mu_v = np.geomspace(0.1, 10, 100)
+for power, name, color, ls in [(0, "Gaussian: $\\phi$", COLORS[0], "-"), (1, "Poisson: $\\mu$", COLORS[2], "--"),
+                               (2, "gamma: $\\phi\\mu^2$", COLORS[1], "-."),
+                               (3, "inverse Gaussian: $\\mu^3/\\kappa$", COLORS[5], ":")]:
+    axes[0].plot(mu_v, mu_v ** power, color=color, ls=ls, label=name)
+axes[0].set(xscale="log", yscale="log", xlabel="mean $\\mu$", ylabel="variance of $y$",
+            title="how the spread grows with the mean")
+axes[0].legend(frameon=False, fontsize=6.5, loc="upper left")
+y_v = np.linspace(0.01, 30, 600)
+for mean_v, color, ls in [(2, COLORS[0], "-"), (5, COLORS[1], "--"), (10, COLORS[2], "-.")]:
+    axes[1].plot(y_v, stats.gamma.pdf(y_v, a=3, scale=mean_v / 3), color=color, ls=ls, label=f"mean {mean_v}")
+axes[1].set(xlabel="$y$", ylabel="density", title="gamma: skewed, spread grows with the mean")
+axes[1].legend(frameon=False, fontsize=7)
+plt.show()
+```
+
+A few of these choices deserve a closer look.
+
+- **Counts and overdispersion.** A Poisson's variance *equals* its mean, as we saw from $A''$. Real counts often vary more than that, a condition called *overdispersion*. A few heavy users, say, generate most of the support tickets. A Poisson model fit to such data usually gets the means about right, but it's overconfident: its standard errors are too small. The negative binomial adds a term to the variance, $\mu^2/r$, to absorb the extra spread. Another option is the *quasi-Poisson* approach, which keeps the Poisson's mean model and estimates a dispersion factor for the variance [@wedderburn1974quasi]. Testing for overdispersion is a job for @sec-regression-analysis.
+- **Positive amounts.** For a gamma distribution, the variance is $\phi\mu^2$, so the *standard deviation* grows in proportion to the mean: a constant coefficient of variation. A typical \$100 claim varies by tens of dollars, and a typical \$10,000 claim by thousands. The inverse Gaussian's variance, $\mu^3/\kappa$, grows faster still, so it suits amounts that are even more skewed.
+- **House prices.** They're a classic example for linear regression, but a Gaussian on raw prices is a poor fit: prices are positive, skewed to the right, and vary more for expensive houses. A Gaussian on the *log* of the price, or a gamma GLM with a log link, usually fits better. They answer slightly different questions, though. Exponentiating a prediction of the log price gives roughly the *median* price, not the mean, while the gamma GLM predicts the mean directly.
+- **Other links.** The canonical link isn't compulsory. For a gamma model it's the inverse, which doesn't keep the predicted mean positive, so almost everyone uses the log link instead. The log link does keep it positive, and it makes the effects multiplicative. The box below has the details.
+
+::: {.callout-note title="Going deeper: the inverse Gaussian, and links other than the canonical one" collapse="true"}
+**The inverse Gaussian.** Matched to the same mean and variance, it's more skewed than the gamma: its skewness is 3 times the coefficient of variation, against 2 for the gamma. It describes the time a drifting random walk takes to first reach a fixed level, which is why it turns up as a model for times to failure. For truly extreme events, though, such as the largest losses an insurer could face, statisticians turn to extreme-value theory rather than to either distribution.
+
+**Non-canonical links.** The gamma's canonical link is the inverse, $\eta \propto -1/\mu$, and the log link is the usual replacement. For yes-or-no targets, the *probit* link (the inverse of the standard normal's distribution function) and the *complementary log-log* link are alternatives to the logit. A GLM with a non-canonical link sets $g^{-1}(\mu) = \boldsymbol\theta^\top\mathbf{x}$ for a link $g^{-1}$ that doesn't come from the distribution. It's still fit by IRLS, like the others, but the gradient loses its simple form: each example's term $(y - \mu)\,\mathbf{x}$ picks up an extra factor, $(d\mu/d\eta)/V(\mu)$, where $\eta$ now means the linear predictor and $V$ is the variance function. For a canonical link, $d\mu/d\eta = A''(\eta) = V(\mu)$, so the factor is exactly 1.
+:::
+
+#### Poisson regression
+
+Since counts come up all the time in practice (clicks, purchases, claims, page views), Poisson regression is worth a closer look. The model is
+
+$$
+\log\lambda(\mathbf{x}) = \boldsymbol\theta^\top\mathbf{x}, \qquad\text{that is,}\qquad \lambda(\mathbf{x}) = e^{\boldsymbol\theta^\top\mathbf{x}} .
+$$
+
+The exponential keeps the predicted rate positive. It also makes the weights *multiplicative*. Increasing $x_j$ by one unit multiplies the expected count by $e^{\theta_j}$, a factor called the *rate ratio*. A weight of $0.25$ means each unit raises the expected count by a factor of $e^{0.25} = 1.28$, which is 28% more. A weight of $-0.69$ halves it.
+
+**Exposure.** A count depends on how long you watched. A customer observed for half a year should have about half the claims of one observed for a full year. If example $i$ was observed for time $t_i$, model its mean as $\lambda_i = t_i\, e^{\boldsymbol\theta^\top\mathbf{x}_i}$, so that
+
+$$
+\log\lambda_i = \log t_i + \boldsymbol\theta^\top\mathbf{x}_i .
+$$
+
+The term $\log t_i$ is an *offset*: a feature whose weight is fixed at 1 instead of learned. In statsmodels you pass it to `GLM` as `exposure=t` or `offset=np.log(t)`. scikit-learn has no offset argument, but for a Poisson model, fitting the rate $y_i/t_i$ with sample weights $t_i$ gives the same weights.
+
+::: {.callout-note title="Going deeper: the Tweedie family" collapse="true"}
+Insurance data often mixes counts and amounts. Most policies have no claims at all, and the rest have a positive, skewed total. A *Tweedie* distribution with a power between 1 and 2 is the sum of a Poisson number of gamma-sized claims, so it has a point mass at zero plus a continuous part. Its variance is $\phi\mu^p$ with power $p$. The Gaussian ($p = 0$), Poisson ($p = 1$), gamma ($p = 2$) and inverse Gaussian ($p = 3$) are Tweedie distributions too, which is why the left panel of @fig-linear-models-variance shows straight lines of slope 0 to 3 [@jorgensen1987exponential]. scikit-learn's `TweedieRegressor(power=p)` fits any of them, with a log link by default for $p > 0$.
+:::
+
+::: {.callout-tip title="Interview tip: \"How would you model this target?\""}
+Questions like "predict the number of orders a store gets per day" or "predict the size of an insurance claim" are GLM questions in disguise. Answer in three steps. First, the target's range: real, binary, a count or a positive amount. Second, how its variance grows with its mean: constant (Gaussian), like the mean (Poisson), faster (negative binomial), or like the mean squared (gamma). Third, the link: the canonical one, or the log link for positive targets, so that effects are multiplicative and predictions stay positive. Then mention the checks: overdispersion for counts, and exposure if the observation periods differ.
+:::
+
+```{python}
+#| include: false
+np.testing.assert_allclose([np.exp(0.25), np.exp(-0.69)], [1.28, 0.5], atol=5e-3)
+# Gamma: skewness is 2 x CV; inverse Gaussian: 3 x CV, at the same mean and variance.
+for cv in (0.3, 0.8):
+    shape_g = 1 / cv ** 2
+    assert np.isclose(stats.gamma.stats(shape_g, moments="s"), 2 * cv)
+    mu_ig, lam_ig = 1.0, 1 / cv ** 2                  # variance mu^3 / lam = cv^2 when mu = 1
+    assert np.isclose(stats.invgauss.stats(mu_ig / lam_ig, scale=lam_ig, moments="s"), 3 * cv)
+    assert np.isclose(stats.invgauss.stats(mu_ig / lam_ig, scale=lam_ig, moments="v"), mu_ig ** 3 / lam_ig)
+# Poisson with exposure: fitting the rate y / t with weights t gives the same weights as the offset model.
+from scipy.optimize import minimize
+rng_exp = np.random.default_rng(5)
+x_e = np.c_[np.ones(300), rng_exp.normal(size=300)]
+t_e = rng_exp.uniform(0.2, 2.0, 300)
+y_e = rng_exp.poisson(t_e * np.exp(x_e @ [0.3, 0.6]))
+nll_offset = lambda th: np.sum(t_e * np.exp(x_e @ th) - y_e * (np.log(t_e) + x_e @ th))
+nll_weighted = lambda th: np.sum(t_e * (np.exp(x_e @ th) - (y_e / t_e) * (x_e @ th)))
+fit_off = minimize(nll_offset, np.zeros(2), method="BFGS", options={"gtol": 1e-10}).x
+fit_w = minimize(nll_weighted, np.zeros(2), method="BFGS", options={"gtol": 1e-10}).x
+np.testing.assert_allclose(fit_off, fit_w, atol=1e-6)
+# A non-canonical link (probit): each gradient term picks up (dmu/deta) / V(mu).
+rng_pb = np.random.default_rng(9)
+X_pb = np.c_[np.ones(50), rng_pb.normal(size=50)]
+y_pb = (rng_pb.uniform(size=50) < stats.norm.cdf(X_pb @ [0.2, 1.0])).astype(float)
+th_pb = np.array([0.1, 0.7])
+loglik_pb = lambda th: np.sum(y_pb * stats.norm.logcdf(X_pb @ th) + (1 - y_pb) * stats.norm.logsf(X_pb @ th))
+mu_pb, dmu_pb = stats.norm.cdf(X_pb @ th_pb), stats.norm.pdf(X_pb @ th_pb)
+grad_formula = X_pb.T @ ((y_pb - mu_pb) * dmu_pb / (mu_pb * (1 - mu_pb)))
+grad_fd = np.array([(loglik_pb(th_pb + e) - loglik_pb(th_pb - e)) / 2e-6 for e in np.eye(2) * 1e-6])
+np.testing.assert_allclose(grad_formula, grad_fd, rtol=1e-5)
+```
+
+### Softmax regression {#sec-linear-models-softmax}
+
+Last case: more than two classes. Say we want to tell whether a photo shows a cat, a dog, a car or a bus. There are $K$ classes, here $K = 4$, and exactly one of them is right.
+
+The standard way to write such a label is a *one-hot vector*: $K$ entries, all zero except for a 1 at the true class. A cat is $\mathbf{y} = (1, 0, 0, 0)$, a dog is $(0, 1, 0, 0)$, and so on. So $\mathbf{y} \in \{0, 1\}^K$ with $\sum_k y_k = 1$.
+
+#### Scores, then probabilities
+
+Softmax regression gives each class its own weight vector, $\boldsymbol\theta_1, \dots, \boldsymbol\theta_K$, and computes one score per class, $z_k = \boldsymbol\theta_k^\top\mathbf{x}$. These scores are often called *logits*. The name comes from the two-class case, where the score is the log-odds; with more classes, only the *difference* between two scores is a log-odds, as we'll see. A high score means "this looks like class $k$". To turn the scores into probabilities, exponentiate them, which makes them all positive, and divide by the total, which makes them add up to 1:
+
+$$
+P(y = k \mid \mathbf{x};\, \boldsymbol\Theta) = p_k = \frac{e^{z_k}}{\sum_{j=1}^{K} e^{z_j}} = \frac{\exp(\boldsymbol\theta_k^\top\mathbf{x})}{\sum_{j=1}^{K}\exp(\boldsymbol\theta_j^\top\mathbf{x})} .
+$$ {#eq-linear-models-softmax}
+
+Here $\boldsymbol\Theta$ collects all $K$ weight vectors, one per column. This function of the scores is the *softmax*. The name, from @bridle1990probabilistic, comes from how it behaves: it's a smooth, "soft" version of picking the maximum. The largest score always gets the largest probability, and if you multiply all the scores by a big number, the probabilities approach a one-hot vector that picks the maximum outright. Dividing the scores by a number $T$, called the *temperature*, does the reverse when $T > 1$: it flattens the probabilities, a knob you'll meet again when language models sample text (@sec-pretrained-lms).
+
+Let's run it on a photo whose four scores are $0.7$, $-0.1$, $0.01$ and $0.03$, for cat, dog, car and bus:
+
+```{python}
+#| include: false
+logits_ex = np.array([0.7, -0.1, 0.01, 0.03])
+exps_ex = np.exp(logits_ex)
+probs_ex = exps_ex / exps_ex.sum()
+np.testing.assert_allclose(exps_ex, [2.014, 0.905, 1.010, 1.030], atol=5e-4)
+assert round(exps_ex.sum(), 3) == 4.959
+np.testing.assert_allclose(probs_ex, [0.406, 0.182, 0.204, 0.208], atol=5e-4)
+np.testing.assert_allclose(probs_ex, softmax(logits_ex))
+np.testing.assert_allclose(softmax(logits_ex + 5), probs_ex)          # shifting every score changes nothing
+np.testing.assert_allclose([-np.log(0.41), -np.log(0.56)], [0.89, 0.58], atol=5e-3)
+# Temperature: dividing the scores by T > 1 flattens the probabilities (higher entropy).
+entropy = lambda p: -np.sum(p * np.log(p))
+assert entropy(softmax(logits_ex / 2)) > entropy(probs_ex) > entropy(softmax(logits_ex * 10))
+grad_logits_ex = probs_ex - np.array([1, 0, 0, 0])
+np.testing.assert_allclose(grad_logits_ex, [-0.594, 0.182, 0.204, 0.208], atol=5e-4)
+assert abs(grad_logits_ex.sum()) < 1e-12
+# Categorical: the Hessian of A(eta) = log(1 + sum e^eta) is the top-left block of diag(p) - p p^T.
+eta_c = np.array([0.3, -0.5, 1.1])
+A_c = lambda e: np.log1p(np.exp(e).sum())
+p_c = softmax(np.r_[eta_c, 0.0])
+h_fd = 1e-4
+hess_fd = np.array([[(A_c(eta_c + h_fd * (np.eye(3)[i] + np.eye(3)[j])) - A_c(eta_c + h_fd * np.eye(3)[i])
+                      - A_c(eta_c + h_fd * np.eye(3)[j]) + A_c(eta_c)) / h_fd ** 2 for j in range(3)] for i in range(3)])
+np.testing.assert_allclose(hess_fd, (np.diag(p_c) - np.outer(p_c, p_c))[:3, :3], atol=1e-3)
+```
+
+| Class | Score $z_k$ | $e^{z_k}$ | Probability $e^{z_k}/4.959$ |
+|---|---|---|---|
+| cat | 0.70 | 2.014 | 0.41 |
+| dog | $-0.10$ | 0.905 | 0.18 |
+| car | 0.01 | 1.010 | 0.20 |
+| bus | 0.03 | 1.030 | 0.21 |
+
+The exponentials add up to $4.959$, and dividing by that gives probabilities that add up to 1. The model predicts "cat", but only with 41% confidence, because the scores are close together. Notice that $e^{-0.1}$ is about 0.9, not 0.1. For a small number $z$, $e^{z} \approx 1 + z$, so scores near zero all give exponentials near 1. A negative score doesn't mean a probability near zero, only a somewhat smaller one.
+
+#### Only differences between scores matter
+
+Add the same number to every score, say 5, and every exponential gets multiplied by $e^5$. That factor cancels between the top and the bottom of @eq-linear-models-softmax, so the probabilities don't change at all. Since $z_k = \boldsymbol\theta_k^\top\mathbf{x}$, adding the same vector $\mathbf{c}$ to every $\boldsymbol\theta_k$ adds $\mathbf{c}^\top\mathbf{x}$ to every score, and changes nothing either. So the model is *over-parameterized*: infinitely many sets of weights describe the same model. There are two standard fixes. You can pin one class's weights at zero, say $\boldsymbol\theta_K = \mathbf{0}$, as in the GLM derivation below. Or you can add an L2 penalty, which picks the set of weights with the smallest norm, the one where the $K$ weight vectors add up to zero. scikit-learn's `LogisticRegression` does the second.
+
+With $K = 2$ classes, softmax gives $p_1 = \frac{e^{z_1}}{e^{z_1} + e^{z_2}} = \frac{1}{1 + e^{-(z_1 - z_2)}} = \sigma\big((\boldsymbol\theta_1 - \boldsymbol\theta_2)^\top\mathbf{x}\big)$. That's logistic regression with the single weight vector $\boldsymbol\theta = \boldsymbol\theta_1 - \boldsymbol\theta_2$. Softmax regression is the many-class version of logistic regression, which is why it's also called *multinomial logistic regression*.
+
+The same fact tells you where the decision boundaries are. The model predicts the class with the highest score, $\arg\max_k \boldsymbol\theta_k^\top\mathbf{x}$, so the boundary between classes $i$ and $j$ is where their scores tie:
+
+$$
+(\boldsymbol\theta_i - \boldsymbol\theta_j)^\top\mathbf{x} = 0 .
+$$
+
+Every boundary is a straight line, or a hyperplane, and each class's region is a convex polygon, an intersection of half-planes. What isn't a boundary is the line where one class's score is zero, $\boldsymbol\theta_k^\top\mathbf{x} = 0$. It's tempting to read that line as "the line that separates cats from everything else", but it moves whenever you shift all the weights, while the predictions don't. @fig-linear-models-softmax shows this.
+
+```{python}
+#| include: false
+from sklearn.linear_model import LogisticRegression
+rng_soft = np.random.default_rng(3)
+centers_soft = np.array([[-1, 3], [2.5, 3.5], [3.5, 0], [0, -1]])
+X_soft = np.vstack([c + 0.9 * rng_soft.normal(size=(30, 2)) for c in centers_soft])
+y_soft = np.repeat(np.arange(4), 30)
+soft_clf = LogisticRegression().fit(X_soft, y_soft)
+W_soft, b_soft = soft_clf.coef_, soft_clf.intercept_
+g1, g2 = np.meshgrid(np.linspace(-4, 7, 400), np.linspace(-4, 7, 400))
+grid_soft = np.c_[g1.ravel(), g2.ravel()]
+shift_w, shift_b = np.array([0.0, 1.2]), -3.0
+scores_a = grid_soft @ W_soft.T + b_soft
+scores_b = grid_soft @ (W_soft + shift_w).T + (b_soft + shift_b)
+assert np.array_equal(scores_a.argmax(axis=1), scores_b.argmax(axis=1))          # same predictions everywhere
+np.testing.assert_allclose(W_soft.sum(axis=0), 0, atol=1e-8)                      # L2 penalty: weights sum to 0
+zero_line_moves = np.abs(grid_soft @ W_soft[0] + b_soft[0]) < 0.02
+assert not np.all(np.abs(grid_soft[zero_line_moves] @ (W_soft[0] + shift_w) + b_soft[0] + shift_b) < 0.02)
+```
+
+```{python}
+#| label: fig-linear-models-softmax
+#| echo: false
+#| fig-cap: "Softmax regression on four classes in two dimensions. The shaded regions show the predicted class, and their straight edges are the decision boundaries, where two classes' scores tie. The dashed line is where class 1's score is zero. Adding the same vector to every class's weights (right) moves the dashed line, but every region stays exactly where it was, so that line is not a decision boundary."
+#| fig-alt: "Two identical maps of four colored regions meeting at straight edges, with four clusters of points, one cluster in each region. Left: a dashed line runs steeply through the middle of the map. Right: the dashed line runs at a different angle, while the colored regions are unchanged."
+regions_soft = scores_a.argmax(axis=1).reshape(g1.shape)
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.4), sharey=True)
+xs = np.linspace(-4, 7, 2)
+for ax, (W_k, b_k, title) in zip(axes, [(W_soft, b_soft, "as fitted"),
+                                        (W_soft + shift_w, b_soft + shift_b, "same vector added to every $\\theta_k$")]):
+    ax.contourf(g1, g2, regions_soft, levels=[-0.5, 0.5, 1.5, 2.5, 3.5], cmap=LIGHT4)
+    for k, marker in enumerate("os^D"):
+        ax.scatter(*X_soft[y_soft == k].T, s=6, marker=marker, color=["#4477AA", "#EE6677", "#228833", "#998833"][k])
+    ax.plot(xs, -(b_k[0] + W_k[0, 0] * xs) / W_k[0, 1], ls="--", color="black", lw=1,
+            label="where class 1's score is 0")
+    ax.set(xlim=(-4, 7), ylim=(-4, 7), aspect="equal", title=title, xlabel="$x_1$")
+axes[0].set_ylabel("$x_2$")
+axes[0].legend(frameon=False, fontsize=7, loc="lower left")
+plt.show()
+```
+
+#### Training with cross-entropy
+
+Training follows the same recipe as before: maximize the likelihood. The probability the model gives a one-hot label is $\prod_k p_k^{y_k}$, which picks out the probability of the true class, since every other factor is raised to the power 0. Over all the examples, the log-likelihood is
+
+$$
+\log L(\boldsymbol\Theta) = \sum_{i=1}^{n}\sum_{k=1}^{K} y_k^{(i)}\log p_k^{(i)} ,
+$$
+
+where $y_k^{(i)}$ is the target probability of class $k$ for example $i$ (1 for the true class, 0 for the rest) and $p_k^{(i)}$ is the predicted probability from the softmax. Flip the sign and average, and you get the *cross-entropy loss*:
+
+$$
+J(\boldsymbol\Theta) = -\frac{1}{n}\sum_{i=1}^{n}\sum_{k=1}^{K} y_k^{(i)}\log p_k^{(i)} = -\frac{1}{n}\sum_{i=1}^{n}\log p_{\text{true class}}^{(i)} .
+$$ {#eq-linear-models-cross-entropy}
+
+Maximizing the log-likelihood and minimizing the cross-entropy are the same job, with opposite signs. Each example costs minus the log of the probability given to its true class, like the log loss, which is the two-class case. The cat photo above, with 0.41 on "cat", costs $-\log 0.41 = 0.89$. A more confident model that gives the cat 0.56 costs $-\log 0.56 = 0.58$. A perfect prediction costs 0.
+
+#### The gradient, and why it's so clean
+
+Here's another classic interview question: derive the gradient of the softmax cross-entropy. The answer has the same pattern as everything else in this chapter, and the derivation shows why.
+
+::: {.callout-note title="Derivation: the gradient of softmax cross-entropy"}
+Take one example whose true class is $c$, with scores $z_1, \dots, z_K$. Its loss is
+
+$$
+\ell = -\log p_c = -\log\frac{e^{z_c}}{\sum_j e^{z_j}} = -z_c + \log\sum_{j=1}^{K} e^{z_j} .
+$$
+
+The logarithm undid the exponential in the numerator. That's the whole reason the result is so clean.
+
+**Differentiate with respect to one score $z_k$.** The first term gives $-1$ if $k = c$ and 0 otherwise, which is $-y_k$. The second term gives $e^{z_k}/\sum_j e^{z_j} = p_k$. So
+
+$$
+\frac{\partial\ell}{\partial z_k} = p_k - y_k .
+$$
+
+**The same result, through the softmax's own derivative.** If you'd rather differentiate the softmax first: $\partial p_j/\partial z_k = p_j(\delta_{jk} - p_k)$, where $\delta_{jk}$ is 1 when $j = k$ and 0 otherwise. Then, for any one-hot $\mathbf{y}$,
+
+$$
+\frac{\partial}{\partial z_k}\left(-\sum_j y_j\log p_j\right) = -\sum_j y_j\,\frac{p_j(\delta_{jk} - p_k)}{p_j} = -y_k + p_k\sum_j y_j = p_k - y_k ,
+$$
+
+since the $y_j$ add up to 1.
+
+**The chain rule.** Since $z_k = \boldsymbol\theta_k^\top\mathbf{x}$, the gradient with respect to class $k$'s weights is $(p_k - y_k)\,\mathbf{x}$. Averaged over the examples, and written for all the classes at once,
+
+$$
+\nabla_{\boldsymbol\theta_k} J = \frac{1}{n}\sum_{i=1}^{n}\left(p_k^{(i)} - y_k^{(i)}\right)\mathbf{x}^{(i)}, \qquad
+\nabla_{\boldsymbol\Theta} J = \frac{1}{n}\mathbf{X}^\top\left(\mathbf{P} - \mathbf{Y}\right),
+$$ {#eq-linear-models-softmax-gradient}
+
+where $\mathbf{P}$ and $\mathbf{Y}$ are $n \times K$ matrices of predicted probabilities and one-hot targets, one row per example.
+:::
+
+Prediction minus target, times the input, once again. For the cat photo, the gradient with respect to the four scores is $\mathbf{p} - \mathbf{y} = (0.41 - 1,\ 0.18,\ 0.20,\ 0.21) = (-0.59,\ 0.18,\ 0.20,\ 0.21)$. A gradient-descent step moves against it: it raises the cat's score and lowers the other three, each in proportion to the probability it wrongly took. The four entries add up to zero, because $\mathbf{p}$ and $\mathbf{y}$ both add up to 1.
+
+Why does softmax pair so neatly with cross-entropy? The short answer is in the first line of the derivation: the log cancels the exponential. The deeper answer is that softmax regression is a GLM, with the softmax as the canonical response function of the categorical distribution, so the GLM result guarantees this gradient. The box below shows the details. The same pairing explains why single-label classification networks end with a softmax and a cross-entropy loss. Its last layer is softmax regression, applied to features the earlier layers learned (@sec-nn-fundamentals).
+
+::: {.callout-note title="Going deeper: softmax regression as a GLM" collapse="true"}
+The categorical distribution with class probabilities $p_1, \dots, p_K$ (adding up to 1, the same $p_k$ as in the softmax) has $p(\mathbf{y}) = \prod_k p_k^{y_k}$. Since $y_K = 1 - \sum_{k<K} y_k$, it can be written with $K - 1$ sufficient statistics, the first $K - 1$ entries of the one-hot vector:
+
+$$
+p(\mathbf{y}) = \exp\left(\sum_{k=1}^{K} y_k\log p_k\right) = \exp\left(\sum_{k=1}^{K-1} y_k\log\frac{p_k}{p_K} + \log p_K\right).
+$$
+
+So the natural parameters are $\eta_k = \log(p_k/p_K)$ for $k < K$: the log-odds of class $k$ against a reference class $K$, called the *generalized logit*. The log-partition function is $A(\boldsymbol\eta) = -\log p_K = \log\big(1 + \sum_{k<K} e^{\eta_k}\big)$. Inverting the natural parameters gives
+
+$$
+p_k = \frac{e^{\eta_k}}{1 + \sum_{j<K} e^{\eta_j}} ,
+$$
+
+which is the softmax with the reference class's score fixed at $\eta_K = 0$. A GLM sets $\eta_k = \boldsymbol\theta_k^\top\mathbf{x}$, with $\boldsymbol\theta_K = \mathbf{0}$, and the GLM gradient @eq-linear-models-glm-gradient becomes $\sum_i (y_k^{(i)} - p_k^{(i)})\,\mathbf{x}^{(i)}$ for each class, the same result as @eq-linear-models-softmax-gradient with the sign of the log-likelihood. The Hessian of $A$ is the covariance matrix of the first $K - 1$ one-hot entries: the top-left $(K - 1) \times (K - 1)$ block of $\operatorname{diag}(\mathbf{p}) - \mathbf{p}\mathbf{p}^\top$. It's positive semidefinite, so the cross-entropy of softmax regression is convex, like the log loss.
+:::
+
+#### Computing softmax without overflow
+
+The softmax formula has a numerical trap. Exponentials grow fast: $e^{1000}$ is far beyond the largest number a 64-bit float can hold, so it becomes infinity, and infinity divided by infinity is "not a number". Lower precision makes it worse: in the 32-bit floats most neural networks use, $e^{z}$ already overflows above $z \approx 88.7$, and in 16-bit floats above $z \approx 11.1$.
+
+The fix uses the shift invariance we just met. Subtract the largest score from every score before exponentiating. The probabilities don't change, the largest exponential becomes $e^0 = 1$, and nothing can overflow. For scores $(1000, 1001, 1002)$, the shifted scores are $(-2, -1, 0)$, and the probabilities are $(0.090, 0.245, 0.665)$.
+
+The loss needs the same care. Computing the softmax and then taking its log can still produce $\log 0$ for a tiny probability. Instead, compute the log-probabilities directly with the *log-sum-exp* trick:
+
+$$
+\log p_k = z_k - \log\sum_j e^{z_j}, \qquad \log\sum_j e^{z_j} = m + \log\sum_j e^{z_j - m}, \quad m = \max_j z_j .
+$$
+
+Libraries do this for you, as long as you hand them the scores rather than probabilities. PyTorch's `torch.nn.functional.cross_entropy` takes the raw scores and applies a stable log-softmax inside. So don't put a softmax layer in front of it, and don't take the log of a softmax yourself [@goodfellow2016dl, Section 4.1].
+
+```{python}
+#| include: false
+big = np.array([1000.0, 1001.0, 1002.0])
+with np.errstate(over="ignore", invalid="ignore"):
+    naive = np.exp(big) / np.exp(big).sum()
+assert np.all(np.isnan(naive))
+np.testing.assert_allclose([np.log(np.finfo(np.float32).max), np.log(np.finfo(np.float16).max)], [88.7, 11.1], atol=0.05)
+stable = np.exp(big - big.max()) / np.exp(big - big.max()).sum()
+np.testing.assert_allclose(stable, [0.090, 0.245, 0.665], atol=5e-4)
+np.testing.assert_allclose(big - logsumexp(big), np.log(stable))
+# Two classes: softmax is the sigmoid of the score difference.
+assert np.isclose(softmax(np.array([0.7, -0.4]))[0], expit(0.7 - (-0.4)))
+```
+
+#### One-vs-rest, and more than one label
+
+An older way to handle $K$ classes is *one-vs-rest*: train $K$ separate logistic regressions, each answering "class $k$ or not?", and predict the class whose model is most confident. It works, and it's easy to parallelize, but the $K$ models are trained separately. Their raw probabilities don't add up to 1 (scikit-learn's `OneVsRestClassifier` rescales them so they do), their scores aren't on a common scale, and each one faces a lopsided problem, one class against all the rest. Softmax regression trains all the classes together and gives proper probabilities. When the classes are mutually exclusive, prefer softmax. In scikit-learn, `LogisticRegression` fits the softmax model whenever there are three or more classes, with every solver except `liblinear`, which handles only two classes. If you want one-vs-rest, wrap the model in `OneVsRestClassifier`.
+
+Sometimes the classes *aren't* mutually exclusive: a photo can contain both a cat and a dog, and a news story can be about both sports and business. That's a *multi-label* problem. Softmax is the wrong tool for it, because it forces the probabilities to compete. Use $K$ independent sigmoids instead, one per label, each trained with the log loss. In PyTorch that's `BCEWithLogitsLoss`.
+
+## Worked example {#sec-linear-models-example}
+
+Let's fit a logistic regression by hand: one step of gradient descent and one step of Newton's method, on six students. Then we'll check everything in code.
+
+| Student | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Hours studied, $x$ | 1 | 2 | 3 | 4 | 5 | 6 |
+| Passed, $y$ | 0 | 0 | 1 | 0 | 1 | 1 |
+
+Students 3 and 4 make it interesting: one passed after 3 hours while the other failed after 4. So no threshold separates the passes from the fails, and the maximum-likelihood estimate exists (@sec-linear-models-logistic). Each student's input, with the constant feature, is $\mathbf{x} = (1, \text{hours})$.
+
+**Step 0: start at $\boldsymbol\theta = (0, 0)$.** Every score is 0, so every predicted probability is $\sigma(0) = 0.5$, and each student costs $-\log 0.5 = 0.693$. The average log loss is $J = 0.693$.
+
+**Step 1: the gradient.** From @eq-linear-models-logistic-gradient, $\nabla J = \frac{1}{n}\sum_i (h^{(i)} - y^{(i)})\,\mathbf{x}^{(i)}$. The errors $h - y$ are $0.5$ for the three students who failed and $-0.5$ for the three who passed: $(0.5,\ 0.5,\ -0.5,\ 0.5,\ -0.5,\ -0.5)$.
+
+- The intercept's component is the average error: $(0.5 + 0.5 - 0.5 + 0.5 - 0.5 - 0.5)/6 = 0$.
+- The slope's component is the average of error times hours: $(0.5 + 1 - 1.5 + 2 - 2.5 - 3)/6 = -3.5/6 = -0.583$.
+
+So $\nabla J = (0,\ -0.583)$. The negative slope component says: increase the slope, because more hours should mean a higher probability.
+
+**Step 2: a gradient-descent step.** With $\alpha = 1$, $\boldsymbol\theta = (0, 0) - (0,\ -0.583) = (0,\ 0.583)$. That's progress, but the intercept hasn't moved, so the boundary $-\theta_0/\theta_1$ sits at 0 hours and the model predicts that everyone passes. Gradient descent will need many more steps.
+
+**Step 3: the Hessian.** From @sec-linear-models-logistic, $\nabla^2 J = \frac{1}{n}\sum_i h^{(i)}(1 - h^{(i)})\,\mathbf{x}^{(i)}(\mathbf{x}^{(i)})^\top$. Every $h^{(i)}$ is 0.5, so every weight $h(1 - h)$ is 0.25, and the Hessian is $\frac{0.25}{6}\mathbf{X}^\top\mathbf{X}$, with
+
+$$
+\mathbf{X}^\top\mathbf{X} = \begin{pmatrix} 6 & 21 \\ 21 & 91 \end{pmatrix}.
+$$
+
+As before, the entries are sums: 6 students, 21 hours in total, and 91 for the sum of the squared hours.
+
+**Step 4: the Newton step.** The step is @eq-linear-models-newton, $\boldsymbol\theta := \boldsymbol\theta - (\nabla^2 J)^{-1}\nabla J$. The factors of $\frac{1}{6}$ cancel and $1/0.25 = 4$, so
+
+$$
+(\nabla^2 J)^{-1}\nabla J = 4\left(\mathbf{X}^\top\mathbf{X}\right)^{-1}\mathbf{X}^\top(\mathbf{h} - \mathbf{y}), \qquad
+\mathbf{X}^\top(\mathbf{h} - \mathbf{y}) = \begin{pmatrix} 0 \\ -3.5 \end{pmatrix}.
+$$
+
+The determinant of $\mathbf{X}^\top\mathbf{X}$ is $6 \times 91 - 21^2 = 546 - 441 = 105$, so
+
+$$
+\left(\mathbf{X}^\top\mathbf{X}\right)^{-1}\begin{pmatrix} 0 \\ -3.5 \end{pmatrix} = \frac{1}{105}\begin{pmatrix} 91 & -21 \\ -21 & 6 \end{pmatrix}\begin{pmatrix} 0 \\ -3.5 \end{pmatrix} = \frac{1}{105}\begin{pmatrix} 73.5 \\ -21 \end{pmatrix} = \begin{pmatrix} 0.7 \\ -0.2 \end{pmatrix}.
+$$
+
+Times 4, that's $(2.8,\ -0.8)$, and the new weights are $\boldsymbol\theta = (0, 0) - (2.8,\ -0.8) = (-2.8,\ 0.8)$. The boundary is now at $-\theta_0/\theta_1 = 2.8/0.8 = 3.5$ hours, right between students 3 and 4. One step, and the boundary is in place.
+
+**Step 5: did the loss go down?** The new scores, $-2.8 + 0.8 \times \text{hours}$, are $-2.0, -1.2, -0.4, 0.4, 1.2, 2.0$, so the probabilities of passing are $0.119, 0.231, 0.401, 0.599, 0.769, 0.881$. The students who failed cost $-\log(1 - p)$ and the ones who passed cost $-\log p$: $0.127, 0.263, 0.913, 0.913, 0.263, 0.127$. Students 3 and 4 are the expensive ones, since the model gives each of them only 0.401 for what actually happened. The average is $2.606/6 = 0.434$, down from 0.693.
+
+Here's a curious fact. At $\boldsymbol\theta = \mathbf{0}$, every IRLS weight is 0.25 and the working response is $\tilde{\mathbf{y}} = 4(\mathbf{y} - 0.5)$, so this first Newton step is an ordinary least-squares fit of $4(\mathbf{y} - 0.5)$ on the hours. Logistic regression's first Newton step from zero is linear regression in disguise.
+
+**Step 6: keep going.** Repeating the Newton step converges quickly, to an intercept of `{python} f"{THETA6[0]:.3f}"` and a slope of `{python} f"{THETA6[1]:.3f}"`, with an average log loss of `{python} f"{mean_log_loss(THETA6, X6, PASSED6):.3f}"`. The boundary stays at exactly 3.5 hours the whole way. That's no accident: the data are symmetric about 3.5 hours. Mirror the hours around 3.5 and swap passes with fails, and you get the same six students back, so every step keeps the boundary in the middle.
+
+The code checks each number, compares the gradient with a finite-difference estimate (a standard way to test any gradient you derive by hand), and runs Newton's method to convergence:
+
+```{python}
+#| label: linear-models-example
+import numpy as np
+from scipy.special import expit       # the sigmoid, 1 / (1 + e^-z)
+
+# The six students: hours studied, and pass (1) or fail (0)
+hours = np.array([1.0, 2, 3, 4, 5, 6])
+passed = np.array([0.0, 0, 1, 0, 1, 1])
+X = np.c_[np.ones(6), hours]           # constant feature first
+n = len(passed)
+
+def loss(theta):
+    """Average log loss of logistic regression at theta."""
+    # The log loss, written as log(1 + e^z) - y z: the same thing as
+    # -[y log p + (1 - y) log(1 - p)], but it never takes log(0)
+    z = X @ theta
+    return np.mean(np.logaddexp(0, z) - passed * z)
+
+def grad(theta):
+    """Gradient of the average log loss: X^T (p - y) / n."""
+    return X.T @ (expit(X @ theta) - passed) / n
+
+def hessian(theta):
+    """Hessian of the average log loss: X^T W X / n."""
+    p = expit(X @ theta)
+    # Scale each row of X by its weight p(1 - p), then multiply by
+    # X^T: that's X^T W X without building the n x n matrix W
+    return X.T @ (X * (p * (1 - p))[:, None]) / n
+
+theta = np.zeros(2)
+print("loss at zero:", round(loss(theta), 3))
+print("gradient:    ", np.round(grad(theta), 3))
+# Finite differences: nudge each weight both ways, see the change
+eps = 1e-6
+numeric = [(loss(theta + e) - loss(theta - e)) / (2 * eps)
+           for e in np.eye(2) * eps]
+print("numerically: ", np.round(numeric, 3))
+
+# Newton's method from zero; step 1 is the one we did by hand
+for step in range(1, 7):
+    theta = theta - np.linalg.solve(hessian(theta), grad(theta))
+    print(f"step {step}: theta = {np.round(theta, 4)}, "
+          f"loss = {loss(theta):.4f}")
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(numeric, grad(np.zeros(2)), atol=1e-8)
+np.testing.assert_allclose(grad(np.zeros(2)), [0, -3.5 / 6], atol=1e-12)
+np.testing.assert_allclose(X6.T @ X6, [[6, 21], [21, 91]])
+np.testing.assert_allclose(NEWTON6[1], [-2.8, 0.8], atol=1e-12)
+np.testing.assert_allclose(expit(X6 @ NEWTON6[1]), [0.119, 0.231, 0.401, 0.599, 0.769, 0.881], atol=5e-4)
+step_costs = -(PASSED6 * np.log(expit(X6 @ NEWTON6[1])) + (1 - PASSED6) * np.log(1 - expit(X6 @ NEWTON6[1])))
+np.testing.assert_allclose(step_costs, [0.127, 0.263, 0.913, 0.913, 0.263, 0.127], atol=5e-4)
+np.testing.assert_allclose([step_costs.sum(), step_costs.mean()], [2.606, 0.434], atol=5e-4)
+np.testing.assert_allclose(4 * np.linalg.solve(X6.T @ X6, X6.T @ (PASSED6 - 0.5)), [-2.8, 0.8])   # 4 x least squares
+np.testing.assert_allclose(-NEWTON6[1:, 0] / NEWTON6[1:, 1], 3.5)                                   # boundary at 3.5
+np.testing.assert_allclose(theta, THETA6, atol=1e-10)
+np.testing.assert_allclose(np.linalg.norm(grad(THETA6)), 0, atol=1e-10)
+# scikit-learn and statsmodels agree with the hand-built Newton fit.
+import statsmodels.api as sm
+sk6 = LogisticRegression(C=np.inf, tol=1e-10, max_iter=1000).fit(HOURS6[:, None], PASSED6)
+np.testing.assert_allclose(np.r_[sk6.intercept_, sk6.coef_.ravel()], THETA6, atol=1e-4)
+np.testing.assert_allclose(sm.Logit(PASSED6, X6).fit(disp=0).params, THETA6, atol=1e-6)
+```
+
+The gradient from the formula matches the finite-difference estimate, and the loss drops from 0.693 to 0.434 at the first step, as computed by hand. After that, each step roughly doubles the number of correct digits, the quadratic convergence of @sec-linear-models-newton, and by step 5 or 6 nothing changes in the fourth decimal.
+
+## In code {#sec-linear-models-code}
+
+### Least squares, four ways
+
+The listing fits the same least-squares problem four ways: by the normal equations, by an SVD-based solver, by gradient descent, and with scikit-learn. The data are synthetic, so we know the true weights: an intercept of 4 and weights of 2, $-1$ and 0.5.
+
+```{python}
+#| label: linear-models-least-squares
+from sklearn.linear_model import LinearRegression
+
+# Synthetic data: 200 examples, 3 features, known true weights
+rng = np.random.default_rng(0)
+n, d = 200, 3
+X = rng.normal(size=(n, d))
+# Noise: NumPy's normal() takes the standard deviation, here 0.3
+y = 4.0 + X @ np.array([2.0, -1.0, 0.5]) + rng.normal(0, 0.3, n)
+X1 = np.c_[np.ones(n), X]           # add the constant feature x0 = 1
+
+# 1. The normal equations, solved without forming an inverse
+theta_ne = np.linalg.solve(X1.T @ X1, X1.T @ y)
+
+# 2. Least squares by SVD, which never forms X^T X
+theta_svd, *_ = np.linalg.lstsq(X1, y, rcond=None)
+
+# 3. Gradient descent on J = (1/2n) ||y - X theta||^2
+theta_gd = np.zeros(d + 1)
+for _ in range(500):
+    grad = X1.T @ (X1 @ theta_gd - y) / n  # (prediction - target) x
+    theta_gd -= 0.1 * grad                 # learning rate 0.1
+
+# 4. scikit-learn, which adds the intercept itself
+sk = LinearRegression().fit(X, y)
+theta_sk = np.r_[sk.intercept_, sk.coef_]
+
+fits = [("normal equations", theta_ne), ("lstsq (SVD)", theta_svd),
+        ("gradient descent", theta_gd), ("scikit-learn", theta_sk)]
+for name, theta in fits:
+    print(f"{name:17s}", np.round(theta, 3))
+```
+
+```{python}
+#| include: false
+for _, th in fits:
+    np.testing.assert_allclose(th, theta_ne, atol=1e-8)
+assert np.abs(theta_ne - [4.0, 2.0, -1.0, 0.5]).max() < 0.1          # close to the true weights
+np.testing.assert_allclose(np.linalg.lstsq(X4, SCORES, rcond=None)[0], [0.5, 1.4])
+```
+
+All four agree to the last printed digit, and all land close to the true weights. They differ only in noise, since 200 noisy examples can't pin the weights down exactly. With standardized features like these, gradient descent converges quickly. With features on wildly different scales it would need a smaller learning rate and many more steps (@sec-linear-models-gd).
+
+### One Newton solver for logistic and Poisson regression
+
+Here's the GLM idea in code. `fit_glm` runs Newton's method, IRLS, for any GLM with a canonical link. You tell it two things: the response function, which turns scores into predicted means, and the variance of $y$ at a given mean, which supplies the IRLS weights. Everything else is shared.
+
+```{python}
+#| label: linear-models-glm-newton
+def fit_glm(X, y, mean_fn, var_fn, max_steps=50, tol=1e-10):
+    """Fit a canonical-link GLM by Newton's method (IRLS).
+
+    mean_fn turns scores into predicted means (the response
+    function); var_fn is the variance function V(mu).
+    Returns the weights, intercept first, and the steps taken.
+    """
+    X1 = np.c_[np.ones(len(X)), X]       # constant feature x0 = 1
+    theta = np.zeros(X1.shape[1])
+    for step in range(1, max_steps + 1):
+        mu = mean_fn(X1 @ theta)          # current predictions
+        # Gradient and Hessian of the summed loss. (Averaging would
+        # divide both by n, which cancels in the Newton step.)
+        grad = X1.T @ (mu - y)
+        w = var_fn(mu)                    # example weights: V(mu)
+        hess = X1.T @ (X1 * w[:, None])   # X^T W X, rows scaled by w
+        delta = np.linalg.solve(hess, grad)
+        theta -= delta                    # the Newton step
+        if np.max(np.abs(delta)) < tol:   # stop once steps are tiny
+            break
+    return theta, step
+```
+
+First, logistic regression: the response is the sigmoid and the variance is $\mu(1 - \mu)$. We use scikit-learn's breast cancer dataset, 569 tumors labeled benign (1) or malignant (0), and keep three measurements, standardized. Both libraries are told not to regularize, so all three fits solve the same problem:
+
+```{python}
+#| label: linear-models-logistic-fit
+import statsmodels.api as sm
+from sklearn.datasets import load_breast_cancer
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
+
+data = load_breast_cancer()
+cols = ["mean radius", "mean texture", "mean smoothness"]
+idx = [list(data.feature_names).index(c) for c in cols]
+X_bc = StandardScaler().fit_transform(data.data[:, idx])
+y_bc = data.target                       # 1 = benign, 0 = malignant
+
+ours, steps = fit_glm(X_bc, y_bc, expit, lambda m: m * (1 - m))
+# C=np.inf turns off scikit-learn's default L2 penalty; a small
+# tol makes it keep going until it agrees to many decimals
+sk = LogisticRegression(C=np.inf, tol=1e-10).fit(X_bc, y_bc)
+sm_fit = sm.Logit(y_bc, sm.add_constant(X_bc)).fit(disp=0)
+
+print(f"Newton ({steps} steps):", np.round(ours, 3))
+print("scikit-learn:      ",
+      np.round(np.r_[sk.intercept_, sk.coef_.ravel()], 3))
+print("statsmodels:       ", np.round(sm_fit.params, 3))
+print("odds ratios:       ", np.round(np.exp(ours[1:]), 3))
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(np.r_[sk.intercept_, sk.coef_.ravel()], ours, atol=1e-4)
+np.testing.assert_allclose(sm_fit.params, ours, atol=1e-6)
+assert 5 <= steps <= 15
+# Library defaults the text relies on
+assert LogisticRegression().C == 1.0 and LogisticRegression().solver == "lbfgs"
+assert "multi_class" not in LogisticRegression().get_params()
+assert PoissonRegressor().alpha == 1.0 and TweedieRegressor().link == "auto"
+assert ours[1] < -3 and np.exp(ours[1]) < 0.02                       # bigger radius: far lower odds of benign
+```
+
+All three agree. Newton's method needed `{python} steps` steps. Our version has none of the safeguards a library adds, though. It doesn't halve a step that makes the loss worse, and on separable data its Hessian becomes nearly singular as the weights run off to infinity. The odds ratios read naturally: a tumor whose mean radius is one standard deviation larger has about `{python} f"{1 / np.exp(ours[1]):.0f}"` times *lower* odds of being benign, with the other two measurements held fixed.
+
+Now Poisson regression, with the same function: the response is the exponential and the variance equals the mean. The data are synthetic support-ticket counts over 500 days, which rise with traffic and drop at weekends:
+
+```{python}
+#| label: linear-models-poisson-fit
+from sklearn.linear_model import PoissonRegressor
+
+# Tickets per day: more on busy days, fewer at weekends
+rng = np.random.default_rng(1)
+n_days = 500
+busy = rng.normal(size=n_days)              # standardized traffic
+weekend = (np.arange(n_days) % 7 >= 5).astype(float)
+X_t = np.c_[busy, weekend]
+tickets = rng.poisson(np.exp(1.0 + 0.5 * busy - 0.7 * weekend))
+
+ours, steps = fit_glm(X_t, tickets, np.exp, lambda m: m)
+# alpha=0 turns off PoissonRegressor's default L2 penalty
+sk = PoissonRegressor(alpha=0, tol=1e-10).fit(X_t, tickets)
+print(f"Newton ({steps} steps):", np.round(ours, 3))
+print("scikit-learn:      ",
+      np.round(np.r_[sk.intercept_, sk.coef_], 3))
+print("rate ratios:       ", np.round(np.exp(ours[1:]), 2))
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(np.r_[sk.intercept_, sk.coef_], ours, atol=1e-6)
+sm_pois = sm.GLM(tickets, sm.add_constant(X_t), family=sm.families.Poisson()).fit()
+np.testing.assert_allclose(sm_pois.params, ours, atol=1e-8)
+assert np.abs(ours - [1.0, 0.5, -0.7]).max() < 0.15                  # close to the true weights
+assert 1.4 < np.exp(ours[1]) < 1.9 and 0.4 < np.exp(ours[2]) < 0.6
+# With exposure: PoissonRegressor on the rate y/t with sample_weight=t matches statsmodels' exposure.
+rng_x = np.random.default_rng(7)
+t_exp = rng_x.uniform(0.2, 2.0, n_days)
+y_exp = rng_x.poisson(t_exp * np.exp(1.0 + 0.5 * busy - 0.7 * weekend))
+sk_exp = PoissonRegressor(alpha=0, tol=1e-12, max_iter=1000).fit(X_t, y_exp / t_exp, sample_weight=t_exp)
+sm_exp = sm.GLM(y_exp, sm.add_constant(X_t), family=sm.families.Poisson(), exposure=t_exp).fit()
+np.testing.assert_allclose(np.r_[sk_exp.intercept_, sk_exp.coef_], sm_exp.params, atol=1e-6)
+```
+
+The weights come out close to the true ones, 1.0, 0.5 and $-0.7$. Read as rate ratios: a day one standard deviation busier than usual brings about `{python} f"{np.exp(ours[1]):.2f}"` times as many tickets, and a weekend day about `{python} f"{np.exp(ours[2]):.2f}"` times as many, roughly half. Note the two defaults that bite people. scikit-learn's `LogisticRegression` and `PoissonRegressor` are both regularized unless you say otherwise, with `C=1` and `alpha=1` respectively. That's usually what you want for prediction, but it's not plain maximum likelihood, so their weights won't match a textbook fit or statsmodels until you turn the penalty off. @sec-generalization-practical explains the conventions behind `C` and `alpha`.
+
+### Softmax regression from scratch
+
+Softmax regression has a closed-form gradient, @eq-linear-models-softmax-gradient, so gradient descent takes a few lines. The only care needed is numerical: `log_softmax` subtracts each row's largest score before exponentiating.
+
+```{python}
+#| label: linear-models-softmax-scratch
+from sklearn.datasets import make_blobs
+
+def log_softmax(Z):
+    """Row-wise log of the softmax, computed without overflow."""
+    Z = Z - Z.max(axis=1, keepdims=True)   # shifting changes nothing
+    return Z - np.log(np.exp(Z).sum(axis=1, keepdims=True))
+
+def fit_softmax(X, y, K, alpha=0.5, steps=5000):
+    """Softmax regression by gradient descent; returns Theta."""
+    X1 = np.c_[np.ones(len(X)), X]         # constant feature x0 = 1
+    # Row y of the K x K identity is class y's one-hot vector, so
+    # indexing with the labels gives all the one-hot targets, n x K
+    Y = np.eye(K)[y]
+    Theta = np.zeros((X1.shape[1], K))     # one column per class
+    for _ in range(steps):
+        P = np.exp(log_softmax(X1 @ Theta))      # probabilities
+        Theta -= alpha * X1.T @ (P - Y) / len(y)  # the gradient
+    return Theta
+
+# Three overlapping classes in two dimensions
+X_s, y_s = make_blobs(n_samples=300, centers=3, cluster_std=2.0,
+                      random_state=0)
+X_s = StandardScaler().fit_transform(X_s)
+Theta = fit_softmax(X_s, y_s, K=3)
+
+P_ours = np.exp(log_softmax(np.c_[np.ones(300), X_s] @ Theta))
+sk = LogisticRegression(C=np.inf, tol=1e-10).fit(X_s, y_s)
+gap = np.abs(P_ours - sk.predict_proba(X_s)).max()
+print(f"largest difference from scikit-learn: {gap:.1e}")
+print("accuracy:", round(np.mean(P_ours.argmax(axis=1) == y_s), 3))
+print("each feature's weights sum to zero over the classes:",
+      np.allclose(Theta.sum(axis=1), 0))
+```
+
+```{python}
+#| include: false
+assert gap < 1e-5
+np.testing.assert_allclose(sk.coef_.T, Theta[1:], atol=1e-4)
+np.testing.assert_allclose(sk.intercept_, Theta[0], atol=1e-4)                     # the intercepts match too
+assert np.isclose(np.mean(P_ours.argmax(axis=1) == y_s), sk.score(X_s, y_s))
+```
+
+Our probabilities match scikit-learn's, and so do the weights themselves. That last part is no accident. Gradient descent started from zero, and every gradient sums to zero across the classes, because each row of $\mathbf{P} - \mathbf{Y}$ does. So the weights never leave the set of solutions whose class weights sum to zero, which is the same choice scikit-learn ends up making. The over-parameterization of @sec-linear-models-softmax is resolved by where you start.
+
+### Softmax regression in PyTorch
+
+In PyTorch, softmax regression is a single linear layer trained with `cross_entropy`. The listing trains it on the same three classes, then checks that automatic differentiation computes the gradient we derived, $\frac{1}{n}\mathbf{X}^\top(\mathbf{P} - \mathbf{Y})$. If you haven't used PyTorch, the loop's three calls are the whole training recipe: clear the old gradients, compute new ones from the loss, and take a step.
+
+```{python}
+#| label: linear-models-pytorch
+import torch
+import torch.nn.functional as F
+
+torch.manual_seed(0)
+Xt = torch.tensor(X_s, dtype=torch.float32)
+yt = torch.tensor(y_s)                    # class labels 0, 1, 2
+model = torch.nn.Linear(2, 3)             # 3 scores; bias = intercept
+opt = torch.optim.SGD(model.parameters(), lr=0.5)
+for step in range(3000):
+    opt.zero_grad()                       # clear the last gradients
+    # cross_entropy takes raw scores and applies log-softmax itself
+    loss = F.cross_entropy(model(Xt), yt)
+    loss.backward()                       # autograd fills in .grad
+    opt.step()                            # weights -= lr * gradient
+
+# Compute the gradient once more, and by hand, (P - Y)^T X / n.
+# PyTorch stores the weights as (classes, features), the transpose
+# of our Theta, so this is the transpose of X^T (P - Y) / n.
+opt.zero_grad()
+F.cross_entropy(model(Xt), yt).backward()
+P = torch.softmax(model(Xt), dim=1).detach()
+Y = F.one_hot(yt, num_classes=3).float()
+by_hand = (P - Y).T @ Xt / len(yt)        # shape (3, 2), like weight
+print("final loss:", round(loss.item(), 4))
+print("autograd matches the hand-derived gradient:",
+      torch.allclose(model.weight.grad, by_hand, atol=1e-6))
+```
+
+```{python}
+#| include: false
+from sklearn.metrics import log_loss
+sk_loss = log_loss(y_s, sk.predict_proba(X_s))
+assert abs(loss.item() - sk_loss) < 1e-3                               # SGD reaches the same minimum
+assert torch.allclose(model.weight.grad, by_hand, atol=1e-6)
+```
+
+The final loss matches scikit-learn's fit to three decimals, `{python} f"{sk_loss:.4f}"`. Note what the model *doesn't* contain: there's no softmax layer at the end. `cross_entropy` computes @eq-linear-models-cross-entropy from the raw scores, and you apply `torch.softmax` only when you want probabilities for a report or a decision.
+
+### Linear models on sparse, high-dimensional data
+
+Text is the classic case where linear models shine. A *bag-of-words* representation turns each document into a vector with one entry per word in the vocabulary, mostly zeros, so the data are wide and sparse. The documents here are synthetic, made in a hidden cell: 12,000 of them, about 40 words each, drawn from a 4,000-word vocabulary whose word frequencies fall off like a power law, as in real text. Each document is a row of zeros and ones saying which words it contains. Its label is a weighted coin flip: the odds of a 1 depend on a weighted sum over 800 of the words, and the other 3,200 carry no signal at all. The listing compares logistic regression with a random forest, and both accept scikit-learn's sparse matrices directly.
+
+```{python}
+#| include: false
+import scipy.sparse as sp
+
+
+def make_documents(n_docs=12_000, vocab=4_000, seed=0):
+    """Synthetic bag-of-words data: a sparse 0/1 matrix of which words appear in each document, and labels."""
+    rng = np.random.default_rng(seed)
+    freq = 1.0 / np.arange(1, vocab + 1) ** 1.1                  # power-law word frequencies, as in real text
+    lengths = rng.poisson(40, n_docs) + 1                         # words per document
+    rows = np.repeat(np.arange(n_docs), lengths)                  # the document index of every word drawn
+    cols = rng.choice(vocab, lengths.sum(), p=freq / freq.sum())  # which word each one is
+    X = sp.csr_matrix((np.ones(cols.size), (rows, cols)), shape=(n_docs, vocab))
+    X.sum_duplicates()
+    X.data[:] = 1.0                                               # present or not, however often
+    w = np.zeros(vocab)
+    signal = rng.choice(np.arange(20, vocab), 800, replace=False)  # skip the 20 commonest words, like "the"
+    w[signal] = rng.normal(0, 3.0, 800)
+    score = X @ w - np.median(X @ w)                              # centered, so about half the labels are 1
+    y = (rng.uniform(size=n_docs) < expit(score)).astype(int)
+    return X, y
+```
+
+```{python}
+#| label: linear-models-sparse
+import time
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+
+# 12,000 documents as a sparse 0/1 matrix, 4,000 words wide
+X_doc, y_doc = make_documents()
+X_tr, X_te, y_tr, y_te = train_test_split(X_doc, y_doc,
+                                          random_state=0)
+models = {"logistic regression": LogisticRegression(max_iter=1000),
+          "random forest": RandomForestClassifier(random_state=0)}
+timing = {}
+for name, model in models.items():
+    start = time.perf_counter()
+    model.fit(X_tr, y_tr)
+    timing[name] = time.perf_counter() - start
+    print(f"{name:19s} accuracy {model.score(X_te, y_te):.3f}, "
+          f"trained in {timing[name]:.2f} s")
+```
+
+```{python}
+#| include: false
+acc_lr = models["logistic regression"].score(X_te, y_te)
+acc_rf = models["random forest"].score(X_te, y_te)
+speedup = timing["random forest"] / timing["logistic regression"]
+assert acc_lr > acc_rf + 0.01                     # more accurate here
+assert speedup > 5                                # and much faster (about 50x on a laptop)
+nnz_per_doc = X_doc.nnz / X_doc.shape[0]
+assert 25 < nnz_per_doc < 35
+dense_mb = X_tr.shape[0] * X_tr.shape[1] * 8 / 1e6
+sparse_mb = (X_tr.data.nbytes + X_tr.indices.nbytes + X_tr.indptr.nbytes) / 1e6
+assert dense_mb > 50 * sparse_mb
+from sklearn.ensemble import HistGradientBoostingClassifier
+try:
+    HistGradientBoostingClassifier().fit(X_tr[:50], y_tr[:50])
+    raise AssertionError("HistGradientBoostingClassifier accepted sparse input")
+except TypeError:
+    pass
+```
+
+On this run, logistic regression was `{python} f"{100 * (acc_lr - acc_rf):.1f}"` points more accurate and trained `{python} f"{speedup:.0f}"` times faster. The exact times depend on the machine, but a gap that size doesn't go away. Why does the linear model do so well? Each document contains only about `{python} f"{nnz_per_doc:.0f}"` distinct words out of 4,000, and the signal is spread thinly over hundreds of them. A linear model adds up hundreds of small pieces of evidence in one weighted sum, touching only the words that appear, so a pass over the data costs time proportional to the number of nonzero entries. A tree can use only one word per split, and most words are absent from most documents, so it needs a huge number of splits to add up the same evidence. scikit-learn's histogram-based gradient boosting is awkward here too: `HistGradientBoostingClassifier` doesn't accept a sparse matrix at all, and a dense copy of these training documents would take about `{python} f"{dense_mb:.0f}"` MB instead of `{python} f"{sparse_mb:.1f}"` MB. (XGBoost and LightGBM do accept sparse input.) Large, sparse, high-dimensional data is where linear models are hardest to beat. On such data, linear classifiers come close to the accuracy of nonlinear ones, such as kernel SVMs, at a small fraction of the cost [@yuan2012recent], and this listing shows the same against a tree ensemble.
+
+## Practical notes {#sec-linear-models-practical}
+
+**Linear in the weights, not in the features.** A linear model can fit curves, as long as you give it curved features: $x^2$, $\log x$, splines, interactions such as $x_1 x_2$, one-hot encoded categories. The model stays linear in $\boldsymbol\theta$, so everything in this chapter still applies: least squares still has normal equations, and logistic regression's loss is still convex. That's how a polynomial fits the sine wave in @sec-generalization, and how a logistic regression draws a curved boundary in the original features. The catch is that *you* have to choose the features, which is what @sec-features is about. Trees and neural networks learn their own features, and pay for it with more data and more compute.
+
+**Scaling.** The normal equations and Newton's method don't care how the features are scaled. Gradient descent does, because badly scaled features stretch the loss into a narrow valley (@sec-linear-models-gd), and so does any penalty on the weights. Standardize the features, and fit the scaler on the training data only, inside a pipeline (@sec-generalization-practical).
+
+**Reading the weights.** A weight is the change in the prediction (or in the log-odds, or the log-rate) per unit of its feature, *with all the other features held fixed*. Three cautions come with that sentence.
+
+- Units: a weight on "income in dollars" and one on "age in years" can't be compared. Standardize first if you want to compare them.
+- Correlated features share the credit unpredictably. Two near-copies of the same measurement can end up with weights of $+10$ and $-9$ that add up to the real effect, and swap places on a fresh sample. The predictions are fine; the individual weights aren't. Ridge stabilizes them (@sec-generalization-regularization).
+- A weight describes an association in this data, given the other features. It isn't a causal effect. Standard errors, confidence intervals and tests for weights are the subject of @sec-regression-analysis.
+
+**Probabilities you can use.** Logistic regression's probabilities tend to be well calibrated: among examples given a probability of 0.8, about 80% are positive. That's because it maximizes the likelihood of the labels, which rewards getting the probabilities themselves right, not just the ranking [@niculescu2005predicting]. On the training data, one part of this holds exactly: with an intercept, the average predicted probability equals the fraction of positives, because the gradient with respect to the intercept, $\frac{1}{n}\sum_i (h^{(i)} - y^{(i)})$, is zero at the optimum. Calibration does depend on the model being roughly right, though, and three common practices break it: class weights, resampling, and strong regularization, which pulls every probability toward the overall fraction of positives (or toward one half, if the intercept is penalized too, as with `liblinear`). If you downsample the negative class, keeping a fraction $w$ of the negatives, the model's odds come out $1/w$ times too high, and the corrected probability is
+
+$$
+q = \frac{p}{p + (1 - p)/w},
+$$
+
+where $p$ is the model's output [@he2014practical]. Equivalently, add $\log w$ to the intercept. @sec-metrics-imbalance covers calibration curves, log loss as a metric, and other ways to handle imbalanced classes.
+
+**Outliers.** In the target, squared error lets one wild value drag the whole line, because the Gaussian's thin tails make large errors "very improbable" (@sec-linear-models-mle). Absolute or Huber losses resist this. In the features, points far from the rest, called high-leverage points, pull hard on a least-squares fit, and @sec-regression-analysis shows how to find them. Log loss is different again. It shrugs off points that are far away on the *correct* side, as @fig-linear-models-classify showed. But a mislabeled point far on the wrong side costs a lot, since its loss grows linearly with its distance from the boundary.
+
+**Extrapolation.** A linear model continues its trend beyond the data. That's useful when the trend is real, unlike a tree, which goes flat outside the data (@sec-decision-trees-regression). It's dangerous when it isn't. A linear model of demand against price will happily predict negative sales at a high enough price, and a log link (Poisson or gamma) at least keeps predictions positive.
+
+**Sparse, high-dimensional data.** This is where linear models are hardest to beat, as the listing in @sec-linear-models-code showed. Text, one-hot encoded IDs and other sparse features can have millions of columns, almost all zero in each row, and specialized solvers such as LIBLINEAR train on hundreds of thousands of documents in seconds [@fan2008liblinear]. When the vocabulary is unbounded, the *hashing trick* maps features into a fixed number of columns with a hash function [@weinberger2009hashing], and @sec-features covers it in detail. With this many features, regularization isn't optional: L2 to keep the weights stable, or L1 to select features (@sec-generalization-regularization).
+
+**Choosing a solver.** For scikit-learn's `LogisticRegression`:
+
+| Situation | Solver |
+|---|---|
+| a small or medium dense problem | `lbfgs`, the default |
+| many more examples than features, especially with one-hot features | `newton-cholesky` |
+| large or sparse data, or an L1 or elastic-net penalty (set with `l1_ratio`) | `saga` |
+| small two-class problems, especially with an L1 penalty | `liblinear` |
+| one-vs-rest instead of softmax | any solver, wrapped in `OneVsRestClassifier` |
+| data that doesn't fit in memory, or arrives as a stream | `SGDClassifier(loss="log_loss")`, with `partial_fit` |
+
+For statistical output, such as standard errors, p-values and an R-style summary table, use statsmodels: `sm.Logit`, `sm.OLS` or `sm.GLM` with a family. Remember that these array-based functions add no intercept unless you add the constant column yourself, with `sm.add_constant`. (statsmodels' formula interface, as in `smf.logit("y ~ x1 + x2", data)`, adds one for you.)
+
+**Prediction is cheap.** Training costs are in the table in @sec-linear-models-gd and in @sec-linear-models-newton. Prediction costs $O(d)$ per example, or $O(dK)$ for softmax with $K$ classes, and the whole model is $d + 1$ numbers, or $(d + 1)K$.
+
+::: {.callout-important title="In production"}
+For years, click-through-rate prediction for online ads ran on logistic regression at the largest companies, and it's still a common baseline and building block. Google's ad-click system trained logistic regression on billions of examples with an enormous, sparse feature space, updating the weights online as new clicks arrived, with an algorithm called FTRL-Proximal that also kept most weights at exactly zero [@mcmahan2013ad]. Facebook fed the leaves of boosted trees into a logistic regression: the trees learned which combinations of features mattered, and the linear model handled the scale and the calibration [@he2014practical]. Why logistic regression? It scores a request with one dot product over the features that are present, in microseconds. It updates online. And its probabilities are calibrated, which matters when you multiply them by bid prices. Modern ranking models (@sec-recsys-ranking) have replaced it with neural networks, but most of them still end in a sigmoid trained with log loss.
+:::
+
+```{python}
+#| include: false
+np.testing.assert_allclose(expit(X6 @ THETA6).mean(), PASSED6.mean())       # average probability = positive rate
+# Strong regularization pulls probabilities toward the positive rate, or toward 1/2 if the intercept is penalized.
+rng_reg = np.random.default_rng(12)
+x_reg = rng_reg.normal(size=(2000, 3))
+y_reg = (rng_reg.uniform(size=2000) < expit(-2 + x_reg @ [1.0, -0.5, 0.8])).astype(int)
+p_lbfgs = LogisticRegression(C=1e-6).fit(x_reg, y_reg).predict_proba(x_reg)[:, 1]
+p_liblin = LogisticRegression(C=1e-6, solver="liblinear").fit(x_reg, y_reg).predict_proba(x_reg)[:, 1]
+assert np.abs(p_lbfgs - y_reg.mean()).max() < 0.01 and np.abs(p_liblin - 0.5).max() < 0.01
+# liblinear handles two classes only; one-vs-rest needs OneVsRestClassifier.
+try:
+    LogisticRegression(solver="liblinear").fit(x_reg, rng_reg.integers(0, 3, 2000))
+    raise AssertionError("liblinear accepted three classes")
+except ValueError:
+    pass
+# Downsampling correction: keeping a fraction w of negatives multiplies the odds by 1/w.
+rng_ds = np.random.default_rng(11)
+x_ds = rng_ds.normal(size=200_000)
+y_ds = (rng_ds.uniform(size=x_ds.size) < expit(-3 + 1.5 * x_ds)).astype(float)
+keep = (y_ds == 1) | (rng_ds.uniform(size=x_ds.size) < 0.1)
+fit_full = sm.Logit(y_ds, sm.add_constant(x_ds)).fit(disp=0).params
+fit_down = sm.Logit(y_ds[keep], sm.add_constant(x_ds[keep])).fit(disp=0).params
+assert abs((fit_down[0] + np.log(0.1)) - fit_full[0]) < 0.1 and abs(fit_down[1] - fit_full[1]) < 0.1
+p_down = expit(fit_down @ [1, 0.5])
+q_corr = p_down / (p_down + (1 - p_down) / 0.1)
+assert abs(q_corr - expit(fit_full @ [1, 0.5])) < 0.01
+assert np.isclose(q_corr, expit(fit_down @ [1, 0.5] + np.log(0.1)))
+# Log loss on a point far on the wrong side grows linearly with its score.
+z_far = np.array([-10.0, -20.0])
+np.testing.assert_allclose(np.logaddexp(0, -z_far), -z_far, rtol=1e-4)
+```
+
+## How it compares {#sec-linear-models-compare}
+
+| | GLMs | Boosted trees | Neural networks | Naive Bayes |
+|---|---|---|---|---|
+| Assumes | the mean is linear in the features, after the link | little | little, but needs lots of data | features independent, given the class |
+| Nonlinear effects and interactions | only from features you build | learned | learned | none |
+| Training | convex, no local optima; $O(nd)$ per pass | greedy, tree after tree | non-convex, costly | one counting pass |
+| Prediction | $O(d)$, less if the data are sparse | grows with the trees | matrix products | $O(d)$ |
+| Interpretability | weights, odds ratios | feature attributions | hard | per-feature likelihoods |
+| Probabilities | usually well calibrated | often need calibrating | often overconfident | pushed toward 0 or 1 |
+| Sparse, wide data | excellent | awkward and slow | good, with embeddings | good |
+| Prefer for | baselines, interpretability, calibration, online updates, sparse data | tabular data with nonlinear effects | images, audio, text, huge datasets | tiny datasets, fast text baselines |
+
+Naive Bayes, the generative cousin of logistic regression, is the subject of @sec-generative-classifiers. The two make a classic pair: with little data, naive Bayes often wins because it needs fewer examples to settle, and with more data, logistic regression wins because its assumptions are weaker [@ng2001discriminative].
+
+## Interview questions {#sec-linear-models-questions}
+
+::: {.callout-tip title="Q1 (easy). Why does linear regression minimize squared error rather than absolute error?" collapse="true"}
+**Answer.** Least squares is the maximum-likelihood estimate when the target is a linear function plus IID Gaussian noise with constant variance. The log-likelihood is a constant minus the sum of squared errors divided by $2\sigma^2$, so maximizing one minimizes the other, whatever $\sigma$ is. On top of that, the loss is smooth and convex and has a closed-form solution. The trade-off is that squaring weights large errors heavily, so outliers pull the line. If the noise has heavy tails, absolute error, which is maximum likelihood under Laplace noise, or the Huber loss is more robust. So choosing the loss means choosing a noise model.
+
+**Likely follow-up.** *What does the fitted line estimate under each loss?* Under squared error, the conditional mean of $y$ given $\mathbf{x}$. Under absolute error, the conditional median. Quantile losses give any other percentile.
+
+**Red flag.** "Because squares are differentiable" as the whole answer.
+:::
+
+::: {.callout-tip title="Q2 (easy). Why not use linear regression for a classification problem?" collapse="true"}
+**Answer.** Three reasons. Its predictions aren't probabilities: they go below 0 and above 1. It's sensitive to examples that are far away on the correct side: one such example tilts the line and moves the 0.5 threshold, so examples near the boundary get misclassified. And its Gaussian noise assumption makes no sense for labels that are always 0 or 1. Logistic regression models the log-odds as linear, so its outputs are valid probabilities, and examples that are already confidently right contribute almost nothing to its gradient.
+
+**Likely follow-up.** *Is least squares on 0/1 labels ever used?* Yes. Economists call it the linear probability model and use it because its weights read directly as changes in probability. For prediction, though, logistic regression is the safer default.
+:::
+
+::: {.callout-tip title="Q3 (easy). How do you interpret a coefficient in logistic regression?" collapse="true"}
+**Answer.** Logistic regression is linear in the log-odds. So increasing feature $x_j$ by one unit, with the other features held fixed, adds $\theta_j$ to the log-odds, which multiplies the odds by $e^{\theta_j}$, the odds ratio. A weight of 0.7, for example, roughly doubles the odds. The effect on the probability isn't constant: it's largest near a probability of one half and small near 0 or 1. I'd only compare coefficients after standardizing the features, and I'd remember that correlated features share credit unpredictably and that a coefficient isn't a causal effect.
+
+**Likely follow-up.** *What's the most one unit of $x_j$ can change the probability?* The derivative of $\sigma(z)$ with respect to $x_j$ is $\theta_j\,\sigma(z)(1 - \sigma(z))$, which is at most $\theta_j/4$, reached at $p = 0.5$. That's the "divide by 4" rule of thumb.
+:::
+
+::: {.callout-tip title="Q4 (medium). Derive the normal equations. When do they fail, and what do you do then?" collapse="true"}
+**Answer.** Write the loss as $\frac{1}{2}\lVert\mathbf{y} - \mathbf{X}\boldsymbol\theta\rVert_2^2$. Its gradient is $-\mathbf{X}^\top(\mathbf{y} - \mathbf{X}\boldsymbol\theta)$. Setting that to zero gives $\mathbf{X}^\top\mathbf{X}\boldsymbol\theta = \mathbf{X}^\top\mathbf{y}$, so $\hat{\boldsymbol\theta} = (\mathbf{X}^\top\mathbf{X})^{-1}\mathbf{X}^\top\mathbf{y}$. Geometrically, the residuals are orthogonal to every column of $\mathbf{X}$, and the fitted values are the projection of $\mathbf{y}$ onto the column space. The formula fails when $\mathbf{X}^\top\mathbf{X}$ is singular: more features than examples, or redundant features such as a full one-hot encoding plus an intercept. Then I'd drop the redundant columns, take the minimum-norm solution with the pseudo-inverse, or add a ridge penalty, which makes the matrix $\mathbf{X}^\top\mathbf{X} + \lambda\mathbf{I}$ invertible. In practice I wouldn't invert anything: a QR- or SVD-based solver is more accurate, and with hundreds of thousands of features, gradient descent is cheaper than the $O(nd^2 + d^3)$ solve.
+
+**Likely follow-up.** *If $\mathbf{X}^\top\mathbf{X}$ is singular, what does gradient descent from zero converge to?* The minimum-norm solution, because every gradient lies in the span of the training inputs (@sec-generalization-implicit).
+:::
+
+::: {.callout-tip title="Q5 (medium). Derive the gradient of the logistic regression loss." collapse="true"}
+**Answer.** For one example, the loss is $\ell = -[y\log\sigma(z) + (1 - y)\log(1 - \sigma(z))]$ with $z = \boldsymbol\theta^\top\mathbf{x}$. The key identity is $\sigma'(z) = \sigma(z)(1 - \sigma(z))$, which gives $\frac{d}{dz}\log\sigma(z) = 1 - \sigma(z)$ and $\frac{d}{dz}\log(1 - \sigma(z)) = -\sigma(z)$. Plugging in, $\frac{d\ell}{dz} = \sigma(z) - y$. By the chain rule, $\frac{\partial\ell}{\partial\boldsymbol\theta} = (\sigma(\boldsymbol\theta^\top\mathbf{x}) - y)\,\mathbf{x}$, and averaging gives $\frac{1}{n}\mathbf{X}^\top(\mathbf{h} - \mathbf{y})$. It has the same form as the least-squares gradient, prediction minus target times the input, because both models are GLMs with canonical links.
+
+**Likely follow-up.** *What's the Hessian, and what does it tell you?* $\frac{1}{n}\mathbf{X}^\top\mathbf{W}\mathbf{X}$ with $\mathbf{W} = \operatorname{diag}(h_i(1 - h_i))$. It's positive semidefinite, so the loss is convex and any minimum is global, and it's exactly what Newton's method needs.
+
+**Red flag.** Dropping the chain rule through the sigmoid, or getting the sign of the update wrong.
+:::
+
+::: {.callout-tip title="Q6 (medium). Why train logistic regression with log loss instead of squared error?" collapse="true"}
+**Answer.** First, log loss is the negative log-likelihood of the Bernoulli model, so minimizing it is maximum likelihood. Second, it's convex in the weights, while squared error through a sigmoid isn't. Third, and most important in practice, its gradient, $(\sigma(z) - y)\,\mathbf{x}$, doesn't vanish when the model is confidently wrong. The squared-error gradient carries an extra factor $\sigma(z)(1 - \sigma(z))$, which goes to zero exactly there, so learning stalls when it's most needed. For a positive example with a score of $-10$, the squared-error gradient with respect to the score is about $-4.5 \times 10^{-5}$, while the log-loss gradient is about $-1$.
+
+**Likely follow-up.** *Does the same argument apply to neural networks?* Yes. It's why classification networks pair a softmax output with cross-entropy rather than mean squared error: the gradient with respect to the scores is $\mathbf{p} - \mathbf{y}$, with no saturating factor.
+:::
+
+::: {.callout-tip title="Q7 (medium). What happens if you fit logistic regression to linearly separable data?" collapse="true"}
+**Answer.** The maximum-likelihood estimate doesn't exist. Scaling up the weights along a separating direction always lowers the loss, so the weights grow without bound and the predicted probabilities head for 0 and 1; in floating point, many come out as exactly 0 or 1. Depending on the library, you get a warning that the fit separated perfectly or failed to converge, or nothing but huge coefficients, which are meaningless either way. The fix is regularization: an L2 penalty makes the optimum finite and unique, which is why scikit-learn regularizes by default. Early stopping or fewer features also help. A nice fact: gradient descent's *direction* still converges, to the maximum-margin separator, the same one a hard-margin SVM finds.
+
+**Likely follow-up.** *How would you spot it?* Huge coefficients or standard errors, perfect training accuracy, predicted probabilities of exactly 0 or 1 on the training data, and convergence warnings. A milder form, quasi-separation, often comes from a rare category that appears with only one label.
+:::
+
+::: {.callout-tip title="Q8 (medium). Softmax regression or one-vs-rest logistic regression? And what if an example can have several labels?" collapse="true"}
+**Answer.** One-vs-rest trains $K$ separate binary classifiers. It's simple, parallel and works with any binary learner, but its probabilities don't add up to 1, its scores aren't on a common scale, and each classifier faces a lopsided one-against-the-rest problem. Softmax regression trains one model for all the classes jointly, with a proper multinomial likelihood, and its probabilities add up to 1. When the classes are mutually exclusive, I'd use softmax. When several labels can be true at once, a multi-label problem, softmax is wrong, because it makes the labels compete. Then I'd use $K$ independent sigmoids, each trained with log loss.
+
+**Likely follow-up.** *What does softmax regression become with two classes?* Logistic regression, with the weight vector $\boldsymbol\theta_1 - \boldsymbol\theta_2$, because only differences between scores matter.
+:::
+
+::: {.callout-tip title="Q9 (medium). How would you model the number of insurance claims a customer makes in a year?" collapse="true"}
+**Answer.** It's a count, so I'd start with Poisson regression with a log link: $\log\mathbb{E}[y \mid \mathbf{x}] = \boldsymbol\theta^\top\mathbf{x}$, so each coefficient is a log rate ratio. Customers are observed for different lengths of time, so I'd include the exposure as an offset, $\log t_i$, with its weight fixed at 1. Then I'd check for overdispersion. If the variance is much larger than the mean, I'd switch to a negative binomial or quasi-Poisson model, because the Poisson's standard errors would be too small. For the *size* of a claim I'd use a gamma GLM with a log link, and for the total cost per policy, which is often exactly zero, a Tweedie model with a power between 1 and 2. If there are far more zeros than a Poisson or negative binomial allows, say from customers who never claim at all, I'd look at a zero-inflated model [@lambert1992zero] or a hurdle model [@mullahy1986specification], which add a separate model for the zeros.
+
+**Likely follow-up.** *Why not least squares on the counts, or on $\log(y + 1)$?* Least squares can predict negative counts and assumes a constant variance, while count data vary more as the mean grows. Least squares on $\log(y + 1)$ is a workaround: the $+1$ is arbitrary, and transforming the prediction back gives at best something like the median of the counts, not their mean. Poisson regression models the mean directly.
+:::
+
+::: {.callout-tip title="Q10 (hard). Derive the gradient of softmax cross-entropy. Why is it so simple?" collapse="true"}
+**Answer.** For one example with true class $c$ and scores $z_k = \boldsymbol\theta_k^\top\mathbf{x}$, the loss is $\ell = -\log p_c = -z_c + \log\sum_j e^{z_j}$. Differentiating with respect to $z_k$: the first term gives $-1$ if $k = c$ and 0 otherwise, which is $-y_k$, and the second gives $e^{z_k}/\sum_j e^{z_j} = p_k$. So $\partial\ell/\partial z_k = p_k - y_k$, and by the chain rule the gradient for class $k$'s weights is $(p_k - y_k)\,\mathbf{x}$. In matrix form it's $\frac{1}{n}\mathbf{X}^\top(\mathbf{P} - \mathbf{Y})$. It's simple because the log in cross-entropy cancels the exponential in softmax. The deeper reason is that softmax is the canonical response function of the categorical distribution, so softmax regression is a GLM, and every canonical GLM has the gradient prediction minus target, times the input.
+
+**Likely follow-up.** *How do you compute it without overflow?* Subtract the largest score before exponentiating, compute the log-probabilities directly with log-sum-exp, and in PyTorch pass the raw scores to `cross_entropy` instead of applying softmax yourself. If they ask for the softmax's own Jacobian: $\partial p_j/\partial z_k = p_j(\delta_{jk} - p_k)$.
+:::
+
+::: {.callout-tip title="Q11 (hard). Explain Newton's method for logistic regression. Why don't we train deep networks this way?" collapse="true"}
+**Answer.** Newton's method updates $\boldsymbol\theta := \boldsymbol\theta - \mathbf{H}^{-1}\nabla J$, with the gradient $\frac{1}{n}\mathbf{X}^\top(\mathbf{h} - \mathbf{y})$ and the Hessian $\frac{1}{n}\mathbf{X}^\top\mathbf{W}\mathbf{X}$, where $W_{ii} = h_i(1 - h_i)$. Each step is a weighted least-squares solve with the working response $\tilde{\mathbf{y}} = \mathbf{X}\boldsymbol\theta + \mathbf{W}^{-1}(\mathbf{y} - \mathbf{h})$ (@eq-linear-models-irls), which is why it's called iteratively reweighted least squares. It converges quadratically near the optimum, usually in 5 to 10 steps, and it isn't bothered by badly scaled features. But each step costs $O(nd^2 + d^3)$ time and $O(d^2)$ memory, which is fine for hundreds of features and hopeless for millions. Deep networks have millions or billions of weights, so the Hessian can't even be stored. Their losses are non-convex, so Newton's method can head for saddle points or maxima. And minibatch estimates of curvature are noisy. So deep learning uses first-order methods, such as SGD and Adam, which need only gradients (@sec-dl-optimization).
+
+**Likely follow-up.** *What's L-BFGS?* A quasi-Newton method. It approximates the inverse Hessian from the last few gradient differences, so it needs only $O(md)$ memory for $m$ stored pairs. It's scikit-learn's default solver for logistic regression.
+:::
+
+::: {.callout-tip title="Q12 (hard). What is a GLM, and why do linear, logistic and Poisson regression share one update rule?" collapse="true"}
+**Answer.** A GLM makes three choices. The target, given the features, follows an exponential-family distribution $p(y;\, \eta) = b(y)\exp(\eta\, y - A(\eta))$. The natural parameter is linear in the features, $\eta = \boldsymbol\theta^\top\mathbf{x}$. And the model predicts the mean, $h(\mathbf{x}) = \mathbb{E}[y \mid \mathbf{x}] = A'(\eta)$. The log-likelihood of one example is $\eta\, y - A(\eta) + \log b(y)$, and its gradient with respect to $\boldsymbol\theta$ is $(y - A'(\boldsymbol\theta^\top\mathbf{x}))\,\mathbf{x} = (y - h(\mathbf{x}))\,\mathbf{x}$, because $A'$ is the mean. So every GLM with a canonical link has the same gradient: target minus prediction, times the input, for the log-likelihood, which is the chapter's prediction minus target once you flip the sign for the loss. Only the response function changes: the identity, the sigmoid or the exponential. The Hessian is $-\mathbf{X}^\top\mathbf{W}\mathbf{X}$ with the variance function as the weights, so the log-likelihood is concave and Newton's method is IRLS for all of them.
+
+**Likely follow-up.** *What changes with a non-canonical link, such as probit for yes-or-no data or a log link for gamma data?* It's still a GLM and still fit by IRLS, but each example's gradient picks up an extra factor $(d\mu/d\eta)/\operatorname{Var}(y)$, so the clean form is lost.
+:::
+
+## Common mistakes {#sec-linear-models-mistakes}
+
+I made each of these mistakes in my own notes while preparing for interviews. They're common, so here they are in one place, each with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: dropping the minus sign in the normal density"}
+Written from memory, the exponent easily loses its minus sign, and $\mathcal{N}(\mu, \sigma)$ easily gets the standard deviation as its second argument. Without the minus sign the "density" grows without limit, and in this book the second argument of $\mathcal{N}$ is the variance (@eq-linear-models-gaussian).
+:::
+
+::: {.callout-warning title="Mistake: reading zero-mean noise as noise with no pattern"}
+"The errors average zero" sounds like "the errors are random". But noise can average zero overall and still rise with a feature; least squares needs zero mean at every input, $\mathbb{E}[\varepsilon \mid \mathbf{x}] = 0$.
+:::
+
+::: {.callout-warning title="Mistake: treating the likelihood as a distribution over the weights"}
+"Pick the most likely $\boldsymbol\theta$" sounds right. But the likelihood is a probability of the *data*, read as a function of $\boldsymbol\theta$; a distribution over $\boldsymbol\theta$ would need a prior.
+:::
+
+::: {.callout-warning title="Mistake: saying the maximum log-likelihood equals the minimum squared error"}
+The two problems share their best $\boldsymbol\theta$, so it's easy to equate them. Their *values* differ: the log-likelihood is a constant minus the sum of squares over $2\sigma^2$ (@eq-linear-models-loglik).
+:::
+
+::: {.callout-warning title="Mistake: thinking least squares minimizes the distance to the line"}
+A picture of points and a line suggests the shortest distance from each point to the line. Least squares measures the gaps vertically, in the units of $y$; perpendicular gaps give the first principal component (@fig-linear-models-residuals).
+:::
+
+::: {.callout-warning title="Mistake: getting the sign of the update wrong"}
+Descent on the loss, $\boldsymbol\theta := \boldsymbol\theta - \alpha\nabla J$, and ascent on the log-likelihood, $\boldsymbol\theta := \boldsymbol\theta + \alpha\nabla\log L$, look opposite but are the same step. Mixing the two makes the model learn backwards.
+:::
+
+::: {.callout-warning title="Mistake: calling the sigmoid the link function"}
+The sigmoid connects the score to the probability, so "link" sounds right. But the sigmoid is the *response* function; the link goes from the mean to the linear predictor, and for logistic regression it's the logit (@sec-linear-models-glm).
+:::
+
+::: {.callout-warning title="Mistake: assuming every distribution has an exponential-family form"}
+So many familiar ones do that it's natural to assume they all do. The uniform on $[0, \theta]$, Student's $t$, the Cauchy and mixtures don't.
+:::
+
+::: {.callout-warning title="Mistake: confusing variance with standard deviation"}
+Formulas full of $\sigma$ invite the slip. $A''(\eta)$ is the *variance* of $T(y)$, and a gamma's variance is $\phi\mu^2$, so its standard deviation grows like $\mu$; the inverse Gaussian's variance is $\mu^3/\kappa$.
+:::
+
+::: {.callout-warning title="Mistake: calling the log-likelihood convex in the natural parameter"}
+Convexity is the property everyone remembers, so it gets attached to the wrong function. $A$ is convex, so the log-likelihood $\eta\, T(y) - A(\eta) + \log b(y)$ is *concave*, and its negative, the loss, is convex.
+:::
+
+::: {.callout-warning title="Mistake: saying a Poisson's variance is about its mean"}
+It's exactly its mean, since $A''(\eta) = e^\eta = \lambda$. Counts that vary more than that call for a negative binomial or quasi-Poisson model.
+:::
+
+::: {.callout-warning title="Mistake: reading the lines where scores are zero as softmax boundaries"}
+A line per class looks like "class $k$ against the rest". But classes $i$ and $j$ meet where their scores tie, $(\boldsymbol\theta_i - \boldsymbol\theta_j)^\top\mathbf{x} = 0$, and the line $\boldsymbol\theta_k^\top\mathbf{x} = 0$ moves when every $\boldsymbol\theta_k$ is shifted, while no prediction changes (@fig-linear-models-softmax).
+:::
+
+::: {.callout-warning title="Mistake: treating $e^{-0.1}$ as 0.1"}
+A negative score feels like it should give a tiny exponential. But $e^{z} \approx 1 + z$ for a small $z$, so $e^{-0.1} \approx 0.9$, and scores near zero all give probabilities close together.
+:::
+
+::: {.callout-warning title="Mistake: taking the log of a softmax"}
+It's the formula on paper, so it's tempting to code it that way. The probabilities can overflow or round to 0 first; compute log-probabilities with log-sum-exp, or pass raw scores to the library's cross-entropy.
+:::
+
+## Cheat sheet {#sec-linear-models-cheatsheet}
+
+| Concept | Formula or fact |
+|---|---|
+| Least squares | $J = \frac{1}{2n}\lVert\mathbf{y} - \mathbf{X}\boldsymbol\theta\rVert_2^2$; maximum likelihood under IID Gaussian noise |
+| Normal equations | $\mathbf{X}^\top\mathbf{X}\boldsymbol\theta = \mathbf{X}^\top\mathbf{y}$, so $\hat{\boldsymbol\theta} = (\mathbf{X}^\top\mathbf{X})^{-1}\mathbf{X}^\top\mathbf{y}$; residuals orthogonal to the columns of $\mathbf{X}$; $O(nd^2 + d^3)$ |
+| Gradient descent, LMS | batch: $\boldsymbol\theta := \boldsymbol\theta - \frac{\alpha}{n}\mathbf{X}^\top(\mathbf{X}\boldsymbol\theta - \mathbf{y})$, stable for $\alpha < 2/\lambda_{\max}(\frac{1}{n}\mathbf{X}^\top\mathbf{X})$; LMS, one example at a time: $\boldsymbol\theta := \boldsymbol\theta + \alpha(y - \boldsymbol\theta^\top\mathbf{x})\mathbf{x}$; standardize features |
+| Sigmoid | $\sigma(z) = 1/(1 + e^{-z})$; $\sigma' = \sigma(1 - \sigma)$; $\sigma(-z) = 1 - \sigma(z)$ |
+| Logistic regression | log-odds $= \boldsymbol\theta^\top\mathbf{x}$; odds ratio $e^{\theta_j}$; boundary $\boldsymbol\theta^\top\mathbf{x} = 0$ |
+| Log loss | $-\frac{1}{n}\sum[y\log h + (1 - y)\log(1 - h)]$; gradient $\frac{1}{n}\mathbf{X}^\top(\mathbf{h} - \mathbf{y})$; Hessian $\frac{1}{n}\mathbf{X}^\top\mathbf{W}\mathbf{X}$, $W_{ii} = h_i(1 - h_i)$; convex; no closed form; no MLE on separable data |
+| Newton's method, IRLS | $\boldsymbol\theta := \boldsymbol\theta - \mathbf{H}^{-1}\nabla J$; quadratic convergence, 5 to 10 steps; $O(nd^2 + d^3)$ per step |
+| Exponential family | $p(y;\, \eta) = b(y)\exp(\eta\, T(y) - A(\eta))$; $A' = \mathbb{E}[T]$, $A'' = \operatorname{Var}(T)$; negative log-likelihood convex in $\eta$ |
+| GLM | $y \mid \mathbf{x} \sim$ exponential family; $\eta = \boldsymbol\theta^\top\mathbf{x}$; $h(\mathbf{x}) = \mathbb{E}[y \mid \mathbf{x}]$; gradient $\sum_i (y^{(i)} - h^{(i)})\mathbf{x}^{(i)}$ for canonical links |
+| Canonical links | Gaussian: identity; Bernoulli: logit; Poisson: log; categorical: generalized logit (softmax response) |
+| Choosing a family | variance constant: Gaussian; $\mu$: Poisson; more than $\mu$: negative binomial; $\mu^2$: gamma (log link in practice) |
+| Softmax | $p_k = e^{z_k}/\sum_j e^{z_j}$; unchanged by shifting every score; two classes give the sigmoid; boundaries where scores tie |
+| Cross-entropy | $-\frac{1}{n}\sum_i\log p^{(i)}_{\text{true class}}$; gradient $\frac{1}{n}\mathbf{X}^\top(\mathbf{P} - \mathbf{Y})$; compute with log-sum-exp |
+| Five things to remember | the loss is a noise assumption; prediction minus target, times the input; logistic regression is linear in the log-odds; separable data means no MLE, so regularize; pass raw scores to the loss |
+
+## Further reading {#sec-linear-models-reading}
+
+- The CS229 lecture notes [@ma-ng-cs229-2026], in their first three chapters, cover least squares and its probabilistic interpretation, logistic regression and Newton's method, and GLMs. This chapter's framing of GLMs follows them.
+- @hastie2009esl, Sections 3.2 and 4.4, treats least squares, logistic regression and IRLS. @bishop2006prml, Sections 2.4, 3.1 and 4.3, covers the exponential family, least squares, IRLS and softmax regression, and @murphy2022pml1, Chapters 10 to 12, covers logistic regression, linear regression and GLMs from a probabilistic point of view.
+- @nelder1972glm introduced GLMs and the IRLS algorithm, and @mccullagh1989glm is the standard book on them. @cox1958regression is the classic early paper on logistic regression, and @albert1984existence settled when its maximum-likelihood estimate exists.
+- @yuan2012recent survey large-scale linear classification, and @fan2008liblinear describe LIBLINEAR. @mcmahan2013ad and @he2014practical show logistic regression in production ad-click prediction at Google and Facebook.
