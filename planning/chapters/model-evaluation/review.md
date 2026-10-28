@@ -80,4 +80,12 @@ Not adopted: a TimeSeriesSplit diagram, and a visible simulation for the stratif
 
 ## Author review (step 9)
 
-_Pending._
+27 Oct 2026. The author answered the three open questions from the hand-over and kept the chapter as drafted:
+
+| Question | Answer |
+|---|---|
+| Is 65 printed pages acceptable, or should the .632+ and 5x2cv material become optional reading? | 65 pages is fine; both stay in the main text. |
+| Keep the first-person "I made each of these mistakes in my own notes" opening to Common mistakes, as in the pilot? | Keep it. |
+| The two McNemar example tables reuse the numbers of Raschka (2018), with credit. Replace them with our own? | Keep them. |
+
+No change to the chapter. It stays at stage 8 until the author approves it.
