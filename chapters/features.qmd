@@ -1,11 +1,1946 @@
 # Feature engineering & feature selection {#sec-features}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** filter/wrapper/embedded selection, permutation importance, RFE, SFS.
+```{python}
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
 
-**Source notes:** r054–r066 (Raschka notebook).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#AA3377", "#66CCEE"]   # Paul Tol "bright"
 
-**Not in the notes, to add:** encoding categorical/high-cardinality features, leakage.
+# Scores of fitted models are printed in the text from the run itself, with these two
+# helpers. Forests, nearest neighbors and iterative solvers break exact ties with
+# last-bit rounding, which differs between machines, so such a score can move by an
+# example or two. The hidden checks test the claims the text makes instead.
+pct = lambda v, d=1: f"{100 * v:.{d}f}%".replace("100.0%", "100%")   # 0.96 -> "96.0%"
+num = lambda v, d=2: f"{v:.{d}f}".replace(f"-0.{'0' * d}", f"0.{'0' * d}")   # 0.8139 -> "0.81"
+```
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** a model can only learn from the columns you give it, and on real projects most of the work goes into those columns. Questions like "How would you encode a zip code?", "Your validation AUC is 0.99. What do you check?" and "Which features does your model rely on?" show quickly whether you've shipped models on messy data.\
+**You should be able to:** pick an encoding for a categorical feature with 5 values or 50,000, and explain how target encoding leaks and how cross-fitting stops it; say which models need scaled features, and why; spot target, temporal and preprocessing leakage; explain filter, embedded and wrapper selection, and why L1 regularization selects features but L2 doesn't; compute permutation importance on held-out data and explain why it beats a tree's impurity importance; run recursive feature elimination and sequential selection, and say what each costs.\
+**Prerequisites:** decision trees and impurity (@sec-decision-trees), regularization (@sec-generalization), and cross-validation with pipelines (@sec-model-evaluation)\
+**How often it comes up:** in most ML breadth rounds, and in nearly every ML system-design round, where "What features would you use?" is a standard step · **Reading time:** about 2 hours
 :::
+
+## The 60-second answer {#sec-features-short}
+
+Feature engineering turns raw data into numbers a model can learn from. Numeric columns may need scaling, for models that measure distances or penalize weights, and a log or similar transform when they're skewed. Categories need encoding: one-hot for a handful of values, and target encoding, hashing or learned embeddings when there are thousands. Missing values get filled in, often with an extra column that records that the value was missing. The biggest wins usually come from new features built with domain knowledge: ratios, counts over recent time windows, the time since the last event. Every one of these steps learns its numbers from the training data only, and is reused unchanged at prediction time.
+
+The biggest danger is *leakage*: a feature that carries information the model won't have when it makes real predictions. Sometimes it's a column that only exists because of the label, like a "refund issued" flag in a model that predicts late deliveries. Sometimes it's an average that quietly includes the future. Leaky features make offline scores look wonderful and production performance collapse. So for every feature, ask: would I have this exact value at the moment of prediction?
+
+Feature selection keeps the inputs that help and drops the rest, which makes models cheaper, easier to explain and sometimes more accurate. *Filter* methods score each feature on its own, with a statistic such as correlation or mutual information. *Embedded* methods select while training, the way the lasso sets weights to exactly zero. *Wrapper* methods search over subsets by retraining the model: recursive feature elimination drops the weakest feature again and again, and sequential selection adds or removes one feature at a time. To ask which features a trained model relies on, shuffle each one in held-out data and watch the score drop. That's permutation importance, and it's more trustworthy than a tree's built-in importance. Whatever you do, select features inside cross-validation, or the score you report will be too good.
+
+## Intuition {#sec-features-intuition}
+
+Suppose you're building a model that predicts whether a food delivery will arrive late. Each order comes in as a raw record like these:
+
+| order time | restaurant | zip code | order value | items | distance | courier rating | refund issued | late? |
+|---|---|---|---|---|---|---|---|---|
+| Sat 19:42 | 48213 | 94110 | \$23.50 | 2 | 3.1 km | 4.8 | no | no |
+| Sat 19:44 | 7731 | 94103 | \$187.20 | 9 | 6.4 km | (missing) | yes | yes |
+| Sun 08:05 | 48213 | 94110 | \$12.00 | 1 | 1.2 km | 4.6 | no | no |
+
+The last column is the label. Which of the others could a model use as they are?
+
+Fewer than you'd think. A model multiplies, adds and compares numbers, so every column has to become a number that *means* something:
+
+- **Order time.** Stored as a timestamp, it's a number that grows forever. What matters for lateness is the hour, the day of the week, maybe a holiday flag. Those have to be pulled out.
+- **Restaurant and zip code.** They look like numbers, but they're names. Restaurant 48213 isn't "bigger" than restaurant 7731 in any useful sense. And there may be 30,000 restaurants, most with only a few orders.
+- **Order value.** A real quantity, but lopsided: most orders cost \$15 to \$40, and a few catering orders cost \$500. A handful of huge values can dominate some models.
+- **Courier rating.** Missing for new couriers. Most models can't take a blank, and the blank itself may be informative: new couriers might be slower.
+- **Refund issued.** This one is a trap. Refunds are issued *because* an order was late, so the column predicts the label almost perfectly in historical data. But when the order is placed, which is when the model makes its prediction, no refund exists yet. A model trained with this column looks brilliant offline and fails in production. That's *leakage*, and it gets its own section.
+
+Turning records like these into good model inputs is **feature engineering**. It often matters more than the choice of algorithm. In @sec-decision-trees, a tree needed a deep staircase of splits to follow a diagonal boundary, until one engineered column, $x_1 + x_2$, let a single split do the whole job.
+
+### More features aren't always better
+
+If features help, why not throw in every column you can find? Because each extra input is also extra noise for the model to sift through. @fig-features-noise shows what happens when we take a problem with two useful features and add more and more columns of pure noise.
+
+```{python}
+#| label: fig-features-noise
+#| echo: false
+#| fig-cap: "Cross-validated accuracy on a two-class problem with 2 informative features, as columns of pure noise are added. k-nearest neighbors falls apart quickly, because every noise column adds to every distance. Logistic regression degrades more slowly, and the random forest, which picks a feature at every split, holds up best."
+#| fig-alt: "Line plot of accuracy against the number of added noise features, with evenly spaced ticks at 0, 2, 5, 10, 20, 50, 100 and 200. Three lines start near 0.9. The k-nearest-neighbor line drops steadily, ending below 0.65 at 200 noise features. The logistic regression line stays near 0.9 up to about 20 and then falls to about 0.7. The random forest line declines least, ending above 0.8. A dotted line marks 0.5, a coin flip."
+from sklearn.datasets import make_classification
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold, cross_val_score
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+X_two, y_two = make_classification(n_samples=300, n_features=2, n_informative=2, n_redundant=0,
+                                   n_clusters_per_class=1, random_state=0)
+noise_cols = np.random.default_rng(0).normal(size=(300, 200))
+cv5 = StratifiedKFold(n_splits=5, shuffle=True, random_state=0)
+n_noise = [0, 2, 5, 10, 20, 50, 100, 200]
+noise_models = {"k-nearest neighbors": make_pipeline(StandardScaler(), KNeighborsClassifier(5)),
+                "logistic regression": make_pipeline(StandardScaler(), LogisticRegression()),
+                "random forest": RandomForestClassifier(n_estimators=100, random_state=0)}
+noise_scores = {name: [cross_val_score(model, np.c_[X_two, noise_cols[:, :k]], y_two, cv=cv5).mean()
+                       for k in n_noise] for name, model in noise_models.items()}
+
+fig, ax = plt.subplots(figsize=(4.8, 2.8))
+positions = np.arange(len(n_noise))                  # evenly spaced, labeled with the counts
+for (name, scores), color, marker in zip(noise_scores.items(), COLORS, "os^"):
+    ax.plot(positions, scores, marker=marker, ms=3, color=color, label=name)
+ax.axhline(0.5, color="grey", lw=0.8, ls=":")
+ax.set_xticks(positions, [str(k) for k in n_noise])
+ax.set(xlabel="noise features added", ylabel="accuracy (5-fold CV)", ylim=(0.4, 1.0))
+ax.legend(frameon=False, loc="lower left", fontsize=7)
+plt.show()
+```
+
+```{python}
+#| include: false
+knn_s, lr_s, rf_s = (noise_scores[k] for k in noise_models)
+# The text and caption: all three start high; k-NN falls apart; LR degrades more slowly;
+# the forest holds up best; k-NN ends far below its start (printed from the run)
+assert min(knn_s[0], lr_s[0], rf_s[0]) > 0.85
+assert knn_s[-1] < knn_s[0] - 0.2 and knn_s[-1] < 0.65
+assert lr_s[4] > lr_s[0] - 0.05 and abs(lr_s[-1] - 0.7) < 0.08 and rf_s[-1] > 0.78   # alt text
+assert lr_s[-1] < lr_s[0] - 0.1 and lr_s[-1] > knn_s[-1] + 0.05
+assert rf_s[-1] > lr_s[-1] + 0.05 and rf_s[-1] > rf_s[0] - 0.15
+assert lr_s[3] > lr_s[0] - 0.05                       # LR barely notices the first 10
+```
+
+With no noise, all three models score about `{python} pct(np.mean([knn_s[0], lr_s[0], rf_s[0]]), 0)`. With 200 noise columns, k-nearest neighbors is down to `{python} pct(knn_s[-1], 0)`, not far above a coin flip. Logistic regression has dropped to `{python} pct(lr_s[-1], 0)`, while the random forest still scores `{python} pct(rf_s[-1], 0)`.
+
+Why does k-nearest neighbors suffer most? It classifies a point by its closest training points, and the distance adds up the squared differences over *all* features. Two features carry the signal, but 200 carry noise, and their contribution to every distance is much larger and varies a lot from pair to pair. The "nearest" neighbors end up near only by chance. Logistic regression can learn small weights for the noise columns, but with 300 examples it can't tell them apart from real signal perfectly, so the noise adds error. The forest copes best because every split *chooses* a feature: it takes the best of the few features it considers, so an informative feature wins whenever it's in the running, and averaging 100 trees washes out the many splits made on noise.
+
+This is one face of the *curse of dimensionality* [@bellman1961adaptive]: as the number of features grows, data spreads thin, distances lose their meaning, and models need far more examples to tell signal from noise. You'll meet it again in @sec-dim-reduction.
+
+::: {.callout-note title="Going deeper: how noise drowns a distance" collapse="true"}
+Let's put numbers on it. Take two points whose noise features are independent draws from $\mathcal{N}(0, 1)$. For one noise feature, the difference $a - b$ is $\mathcal{N}(0, 2)$, so the squared difference has mean 2 and variance 8. (If $u = (a - b)/\sqrt{2}$ is standard normal, $(a - b)^2 = 2u^2$, and $u^2$ has mean 1 and variance 2.) Add up $k$ of them, and the noise part of a squared distance has mean $2k$ and standard deviation $\sqrt{8k}$.
+
+With $k = 200$, that's a mean of 400 and a standard deviation of 40. Meanwhile the two informative features, after standardizing, contribute a few units to the squared distance between points of different classes. A signal of a few units can't compete with random swings of 40. In high dimensions, the nearest and farthest neighbors of a point end up almost the same distance away, under fairly general conditions [@beyer1999nearest].
+:::
+
+### Selection and extraction
+
+Sometimes, then, we want fewer inputs. There are two ways to get them, and the difference matters:
+
+- **Feature selection** keeps some of the original columns and drops the others. The model still speaks the original language: it uses "distance" and "hour", and you can explain it in those terms.
+- **Feature extraction** builds a smaller set of *new* columns out of combinations of the old ones. Principal component analysis (PCA) is the best-known example (@sec-dim-reduction), and linear discriminant analysis (LDA), which uses the labels to choose its combinations, is another (@sec-generative-classifiers). The new columns can work well, but each one mixes many original features, so they're harder to explain, and you still have to collect every original feature to compute them.
+
+This chapter covers feature selection. Together with feature engineering, that gives it three jobs:
+
+1. **Make good features** from raw data: scale, transform, encode, fill in and combine.
+2. **Keep them honest:** make sure no feature leaks information the model won't have in production.
+3. **Keep the useful ones:** measure which features matter, and drop the ones that don't.
+
+## How it works {#sec-features-how}
+
+### The golden rule: learn every transform from the training data {#sec-features-fit-on-train}
+
+Most feature steps come in two halves. First the step *fits*: it learns some numbers from data. A scaler learns each feature's mean and standard deviation, an encoder learns the list of categories, and an imputer learns the value to fill in for blanks. Then the step *transforms*: it applies those numbers to any data you give it.
+
+The rule is short. **Fit on the training data only, then apply the same fitted numbers everywhere else:** to validation and test data, and to every request in production. There are two reasons.
+
+- **Honest evaluation.** If the scaler's mean already includes the test data, the test data has shaped the model, and its score is no longer a fair preview of new data. @sec-model-evaluation-pipelines shows how much this matters inside cross-validation, and how a scikit-learn `Pipeline` keeps every step inside the loop.
+- **Consistency in production.** At serving time a single order arrives, and there's no "test set mean" to compute. The model must see each feature computed exactly as it was during training, with the same mean, the same category list and the same fill value. The fitted steps have to be saved and shipped with the model. A pipeline does that too: it's one object that holds every fitted step plus the model.
+
+When the serving code computes a feature even slightly differently from the training code, the model receives inputs it never saw during training. This is called *training–serving skew*. Typical causes are a different time window, a different default for missing values, or a feature reimplemented in another language for the production service. The safest fix is to compute each feature with one shared piece of code. @sec-feature-stores-serving shows how feature stores do this, and @sec-monitoring-mlops how to catch skew once a model is live.
+
+### Numeric features: scaling {#sec-features-scaling}
+
+Does it matter whether order values are stored in dollars or in cents? For some models it changes nothing. For others it changes everything.
+
+A decision tree splits on the *order* of a feature's values, and multiplying by 100 keeps the order, so the tree comes out the same (@sec-decision-trees). Distance-based models are the opposite. Here's a quick test on the wine dataset that ships with scikit-learn: 178 wines from three grape cultivars, with 13 chemical measurements each. We'll score the same 5-nearest-neighbor classifier twice, once on the raw measurements and once after *standardizing* each feature, which means shifting it to mean 0 and scaling it to standard deviation 1:
+
+```{python}
+#| label: features-scaling-knn
+from sklearn.datasets import load_wine
+from sklearn.model_selection import StratifiedKFold, cross_val_score
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+# 178 wines from three cultivars, 13 chemical measurements each
+X_wine, y_wine = load_wine(return_X_y=True)
+cv5 = StratifiedKFold(n_splits=5, shuffle=True, random_state=0)
+
+# The same model without and with scaling. Inside the pipeline,
+# the scaler is refit on the training folds of each split.
+raw = KNeighborsClassifier(n_neighbors=5)
+scaled = make_pipeline(StandardScaler(),
+                       KNeighborsClassifier(n_neighbors=5))
+knn_acc = {}
+for name, model in [("raw", raw), ("standardized", scaled)]:
+    knn_acc[name] = cross_val_score(model, X_wine, y_wine,
+                                    cv=cv5).mean()
+    print(f"{name:12s} accuracy = {knn_acc[name]:.3f}")
+```
+
+```{python}
+#| include: false
+# The text prints both from the run; check its claims: a big jump, and the ranges quoted
+assert knn_acc["standardized"] > knn_acc["raw"] + 0.2 and knn_acc["standardized"] > 0.9
+assert X_wine.shape == (178, 13)
+lo_w, hi_w = X_wine.min(axis=0), X_wine.max(axis=0)
+np.testing.assert_allclose([lo_w[12], hi_w[12], lo_w[10], hi_w[10]], [278, 1680, 0.48, 1.71])
+```
+
+Scaling lifts accuracy from `{python} pct(knn_acc["raw"], 0)` to `{python} pct(knn_acc["standardized"], 0)`. Look at the ranges to see why. *Proline*, an amino acid, ranges from 278 to 1680 in this data. *Hue* ranges from 0.48 to 1.71. A distance adds up squared differences, so a gap of a few hundred in proline swamps everything else, and the raw model is close to a one-feature model. After standardizing, each feature counts in proportion to how unusual a value is for *that* feature.
+
+Which models care about scale? The ones that compare features with each other:
+
+- **Distances:** $k$-nearest neighbors, $k$-means clustering and support vector machines with an RBF kernel.
+- **Penalties:** ridge, the lasso and regularized logistic regression. The penalty treats all weights alike, but a weight's size depends on its feature's units. Order values stored in cents are large numbers, so they need only a tiny weight, which the penalty barely touches. The same values in dollars need a weight 100 times bigger, which the penalty punishes hard.
+- **Gradient descent:** neural networks and linear models trained by gradient steps. Features on wildly different scales stretch the loss surface into a long, narrow valley, and gradient descent zigzags down it slowly.
+- **PCA:** it looks for the directions of largest variance, and a feature in big units has the biggest variance.
+
+Trees and tree ensembles don't care, and neither does ordinary least squares solved exactly: its predictions stay the same, and its weights rescale to match the new units.
+
+#### Four common scalers
+
+Each scaler learns one or two numbers per feature from the training data. Take five order values, in dollars, with one big catering order: 20, 30, 40, 50 and 160.
+
+| Scaler | Formula | 20 | 30 | 40 | 50 | 160 |
+|---|---|---|---|---|---|---|
+| Standardization (z-score) | $(x - \mu) / \sigma$ | $-0.78$ | $-0.59$ | $-0.39$ | $-0.20$ | $1.96$ |
+| Min-max | $(x - \min) / (\max - \min)$ | $0$ | $0.07$ | $0.14$ | $0.21$ | $1$ |
+| Robust | $(x - \text{median}) / \text{IQR}$ | $-1$ | $-0.5$ | $0$ | $0.5$ | $6$ |
+| Max-abs | $x / \max \lvert x \rvert$ | $0.13$ | $0.19$ | $0.25$ | $0.31$ | $1$ |
+
+Let's check the first row. The mean is $\mu = 300/5 = 60$. The squared deviations are 1600, 900, 400, 100 and 10,000, which average to 2,600, so $\sigma = \sqrt{2600} = 51.0$. Then 160 becomes $(160 - 60)/51.0 = 1.96$, and 20 becomes $-40/51.0 = -0.78$. (scikit-learn's `StandardScaler` divides by $n$, not $n - 1$, when it computes $\sigma$.)
+
+For the robust row, the median is 40. The *interquartile range* (IQR) is the distance between the 25th and 75th percentiles, here 30 and 50, so the IQR is 20. Then 160 becomes $(160 - 40)/20 = 6$.
+
+Now compare how each scaler treats the four ordinary orders:
+
+- **Min-max** squeezes them into $[0, 0.21]$, because the one outlier claims most of the $[0, 1]$ range. It's a good choice for features with natural bounds, such as pixel intensities, and a poor one when outliers are possible.
+- **Standardization** also lets the outlier inflate $\sigma$, so the ordinary values sit within 0.6 of each other. It's the default choice for most models.
+- **Robust scaling** uses the median and IQR, which one outlier can't move. The ordinary orders keep a healthy spread from $-1$ to $0.5$, and the outlier sits far out at 6.
+- **Max-abs** divides by the largest absolute value. It doesn't shift the data, so zeros stay zero, which keeps sparse data sparse (in text features, say, most entries are 0).
+
+```{python}
+#| include: false
+from sklearn.preprocessing import MaxAbsScaler, MinMaxScaler, RobustScaler
+vals = np.array([[20.0], [30], [40], [50], [160]])
+np.testing.assert_allclose([vals.mean(), vals.std(), (vals ** 0).sum()], [60, np.sqrt(2600), 5])
+np.testing.assert_allclose(StandardScaler().fit_transform(vals).ravel(), [-0.78, -0.59, -0.39, -0.20, 1.96], atol=5e-3)
+np.testing.assert_allclose(MinMaxScaler().fit_transform(vals).ravel(), [0, 0.07, 0.14, 0.21, 1], atol=5e-3)
+np.testing.assert_allclose(RobustScaler().fit_transform(vals).ravel(), [-1, -0.5, 0, 0.5, 6])
+np.testing.assert_allclose(MaxAbsScaler().fit_transform(vals).ravel(), [0.125, 0.1875, 0.25, 0.3125, 1])
+np.testing.assert_allclose(np.percentile(vals, [25, 50, 75]), [30, 40, 50])
+np.testing.assert_allclose(sorted((vals.ravel() - 60) ** 2), [100, 400, 900, 1600, 10000])
+```
+
+### Numeric features: transforms, outliers and bins {#sec-features-transforms}
+
+Scaling changes a feature's units but keeps its shape. Sometimes the shape is the problem.
+
+Money, counts, durations and populations are often *skewed*: most values are small, and a long tail stretches far to the right. Our order values are like that, as the left panel of @fig-features-transforms shows. A skewed feature causes two kinds of trouble. A linear model assumes each extra dollar has the same effect, whether the order costs \$20 or \$2,000, which is rarely true. And under squared error, the few huge values pull the fit toward themselves.
+
+**The log transform** is the usual fix. It turns multiplication into addition: each tenfold step in $x$ adds the same amount to $\log x$. With natural logs, 10, 100 and 1,000 become 2.30, 4.61 and 6.91, equal steps of 2.30. A model working on $\log x$ treats "twice as expensive" the same way at every price level, which is often how the world works. For counts that can be zero, use $\log(1 + x)$, which NumPy calls `np.log1p`.
+
+**Power transforms** pick the best curve from a family. The *Box–Cox* transform [@box1964analysis] is
+
+$$
+x^{(\lambda)} =
+\begin{cases}
+\dfrac{x^{\lambda} - 1}{\lambda} & \text{if } \lambda \neq 0, \\[1ex]
+\log x & \text{if } \lambda = 0.
+\end{cases}
+$$ {#eq-features-box-cox}
+
+The parameter $\lambda$ sets the curve. With $\lambda = 1$ the shape doesn't change (the result is $x - 1$), with $\lambda = 0.5$ it's a square root, shifted and scaled, and as $\lambda$ approaches 0 it becomes the log. The $-1$ and the division by $\lambda$ are there to make the family join up smoothly at $\lambda = 0$. With $\lambda = 0.5$, for example, 4 becomes $(\sqrt{4} - 1)/0.5 = 2$ and 100 becomes $(10 - 1)/0.5 = 18$, so a gap of 96 shrinks to 16.
+
+Box–Cox chooses $\lambda$ by maximum likelihood, to make the transformed feature as close to normally distributed as it can. Most models don't need normal features. What helps them is the absence of a long tail, and "as close to normal as possible" is a convenient way to ask for that. Box–Cox needs positive values. The *Yeo–Johnson* transform [@yeo2000new] extends the idea to zero and negative values: it applies a Box–Cox-like curve to $x + 1$ for nonnegative $x$, and a mirrored curve for negative $x$. scikit-learn's `PowerTransformer` uses Yeo–Johnson by default, then standardizes the result.
+
+**Quantile transforms** go further. Each value is replaced by its percentile in the training data, so the result is spread evenly between 0 and 1. Optionally, the percentiles are then mapped onto a bell curve, so that the 50th percentile becomes 0, the 84th about 1 and the 16th about $-1$, as in a standard normal distribution. Outliers can't hurt it, since the largest value becomes the 100th percentile, however large it is. The price is that it's nonlinear and distorts distances. And the most extreme training values, along with anything beyond them, map to fixed edges. With the normal output, scikit-learn puts those edges at about $\pm 5.2$, the points beyond which a standard normal value falls only once in 10 million draws. That's why the right-hand panel's axis stretches out to $\pm 5.2$: the smallest and largest order values land there. That's scikit-learn's `QuantileTransformer`.
+
+```{python}
+#| label: fig-features-transforms
+#| echo: false
+#| fig-cap: "One skewed feature, three ways. Raw order values (left) have a long right tail. Their logarithm (middle) is roughly symmetric. A quantile transform to a normal distribution (right) makes the shape normal whatever it was before."
+#| fig-alt: "Three histograms. Left: order value in dollars, a tall peak near 20 to 30 dollars with a long tail to the right beyond 150. Middle: log of order value, a symmetric bell shape. Right: the quantile-transformed values, a symmetric bell centered on zero."
+from scipy import stats
+from sklearn.preprocessing import QuantileTransformer
+
+order_value = np.exp(np.random.default_rng(1).normal(3.3, 0.6, 2000))     # median about $27
+quantile = QuantileTransformer(output_distribution="normal", n_quantiles=500)
+panels = [("order value ($)", order_value), ("log(order value)", np.log(order_value)),
+          ("quantile transform", quantile.fit_transform(order_value[:, None]).ravel())]
+fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.2))
+for ax, (title, v) in zip(axes, panels):
+    ax.hist(v, bins=40, color=COLORS[0], alpha=0.85)
+    ax.set(xlabel=title, yticks=[])
+plt.show()
+```
+
+```{python}
+#| include: false
+# The figure's claims: a long right tail before, roughly symmetric after
+assert stats.skew(order_value) > 1.5 and abs(stats.skew(np.log(order_value))) < 0.2
+q_out = panels[2][1]                                   # the lone edge bars sit at about +-5.2
+np.testing.assert_allclose([q_out.min(), q_out.max()], [-5.2, 5.2], atol=5e-3)
+np.testing.assert_allclose(stats.norm.ppf([0.5, 0.84, 0.16]), [0, 1, -1], atol=0.01)   # percentiles -> bell curve
+np.testing.assert_allclose(-stats.norm.ppf(1e-7), 5.2, atol=5e-3)                      # the edges: 1 in 10 million
+np.testing.assert_allclose([(4 ** 0.5 - 1) / 0.5, (100 ** 0.5 - 1) / 0.5], [2, 18])    # Box-Cox at lambda = 0.5
+assert np.exp(np.mean(np.log(order_value))) < np.mean(order_value)                      # exp(mean log) is below the mean
+np.testing.assert_allclose(np.log([10, 100, 1000]), [2.30, 4.61, 6.91], atol=5e-3)
+np.testing.assert_allclose(np.diff(np.log([10, 100, 1000])), np.log(10))
+lam = 0.5                                     # Box-Cox at lambda = 0.5 is a shifted, scaled square root
+np.testing.assert_allclose((4.0 ** lam - 1) / lam, 2 * (np.sqrt(4.0) - 1))
+np.testing.assert_allclose((3.0 ** 1e-8 - 1) / 1e-8, np.log(3.0), atol=1e-6)   # lambda -> 0 gives the log
+```
+
+You can transform the target as well. A model that predicts $\log(\text{price})$ is often more accurate than one that predicts the price, because errors become relative, so a \$10,000 miss on a cheap house counts for more than on a mansion. scikit-learn's `TransformedTargetRegressor` applies the inverse transform to the predictions for you. One catch: turning a predicted *average log price* back into a price, with $e^x$, gives something closer to the *median* price than the average, so predictions come out low on average when the errors are spread out.
+
+**Outliers** deserve a decision before a transform. If a value is an error, like a delivery distance of 9,000 km, fix it or drop it. If it's real but extreme, keep it but limit its pull. Three ways to do that:
+
+- **Cap it** at a percentile learned from the training data, say the 1st and 99th. Anything above the 99th percentile is set to that value. This is called *winsorizing*.
+- **Transform it** with a log, which shrinks the tail, or scale it with the robust scaler.
+- **Bin it**, so that every value above some threshold lands in the same bin.
+
+**Binning**, or *discretization*, replaces a number with the bin it falls in, usually one-hot encoded. Bins can be equal-width (every bin spans, say, \$10) or equal-frequency (each bin holds the same number of training examples, using quantiles). Why throw information away? Because it lets a linear model fit shapes it otherwise couldn't. Lateness might peak at dinner time and again at lunch, which no single weight on "hour" can express, but a weight per hour bin can. The costs are that differences within a bin vanish and that predictions jump at bin edges. *Splines* fit smooth curves instead, built from pieces of polynomials that join up without jumps (scikit-learn's `SplineTransformer`). Trees don't need any of this: they choose their own cut points.
+
+### Creating features {#sec-features-creating}
+
+Cleaning and rescaling only go so far. Often the biggest gains come from *new* features that put domain knowledge into a form the model can use:
+
+- **Ratios and differences:** price per square meter, minutes since the customer's last order, this order's value divided by the customer's typical order.
+- **Counts and averages over recent windows:** orders the restaurant received in the last 30 minutes, its average preparation time over the last 7 days. Raw event streams, like a feed of orders, become features through aggregations like these. They're among the most predictive features in practice, and also the easiest place to leak the future. Each window must end at the moment of the prediction, as @sec-features-leakage explains.
+- **Interactions and polynomials,** which let simple models capture effects that depend on two features at once, or that curve.
+- **Cyclical encodings** for quantities that wrap around, such as the hour of the day.
+- **Text and images,** which become numbers through word counts (such as TF-IDF) or through embeddings computed by a pretrained network (@sec-vector-search).
+
+Interactions and cyclical encodings need a closer look.
+
+::: {.callout-tip title="Interview tip: what features would you use?"}
+In a system-design round, this question comes right after you've framed the problem, and a structured answer stands out. Group the features by what they describe: the *user* (history, preferences), the *item* (here the restaurant: its recent preparation times, its cuisine), the *context* (time of day, weather, distance) and *crosses* between them (this user's past orders from this restaurant). For each group, say how fresh it must be: computed nightly in a batch job, or updated within seconds from a stream. Then name the leakage risks, such as anything recorded after the order is placed. @sec-mlsd-framework and @sec-feature-stores-serving go further.
+:::
+
+#### Interactions and polynomial features
+
+An *interaction feature* combines two or more features with arithmetic, most often by multiplying them. Why would a model need that? Consider data where the label is 1 when two features have the same sign: both positive or both negative. It's a version of the XOR pattern from @sec-decision-trees. Logistic regression draws a single straight boundary, and no straight line can separate the two diagonal quadrants from the other two. But the product $x_1 x_2$ is positive exactly when the signs agree, so it turns the problem into a one-feature threshold:
+
+```{python}
+#| label: features-interaction
+from sklearn.linear_model import LogisticRegression
+
+# Label 1 when x1 and x2 have the same sign (an XOR-like pattern)
+rng = np.random.default_rng(0)
+X_xor = rng.normal(size=(400, 2))
+y_xor = (X_xor[:, 0] * X_xor[:, 1] > 0).astype(int)
+
+# Add the product x1 * x2 as a third column: an interaction feature.
+# np.c_[...] glues columns side by side into one array.
+X_inter = np.c_[X_xor, X_xor[:, 0] * X_xor[:, 1]]
+xor_acc = {}
+for name, X_in in [("x1, x2", X_xor), ("x1, x2, x1*x2", X_inter)]:
+    xor_acc[name] = cross_val_score(LogisticRegression(), X_in,
+                                    y_xor, cv=cv5).mean()
+    print(f"{name:14s} accuracy = {xor_acc[name]:.3f}")
+```
+
+```{python}
+#| include: false
+# The text: a coin flip without the interaction, near-perfect with it (printed from the run)
+assert abs(xor_acc["x1, x2"] - 0.5) < 0.1 and xor_acc["x1, x2, x1*x2"] > 0.95
+```
+
+Without the product, the model scores `{python} pct(xor_acc["x1, x2"], 0)`, about a coin flip. With it, `{python} pct(xor_acc["x1, x2, x1*x2"], 0)`. Trees and neural networks can discover interactions on their own, but linear models need them spelled out.
+
+*Polynomial features* go further and add every power and product up to some degree $p$: for degree 2, that's $x_1^2$, $x_1 x_2$, $x_2^2$ and so on. They let a linear model fit curves. They also multiply quickly. With degree 2 and $d$ features, you get the $d$ originals, $d$ squares and one product for every pair, which is
+
+$$
+d + d + \frac{d(d - 1)}{2} = \frac{d(d + 3)}{2}
+$$
+
+columns. For the 13 wine features, that's $13 \times 16 / 2 = 104$. In general, the number of terms of degree at most $p$ in $d$ features, counting the constant term, is $\binom{d + p}{p}$. For 100 features and degree 3, that's $\binom{103}{3} = 176{,}851$ columns. Polynomial features therefore almost always come with strong regularization or feature selection. scikit-learn's `PolynomialFeatures` builds them, and `interaction_only=True` drops the powers, keeping the original columns and the products of different features.
+
+```{python}
+#| include: false
+from math import comb
+from sklearn.preprocessing import PolynomialFeatures
+assert PolynomialFeatures(degree=2, include_bias=False).fit(X_wine).n_output_features_ == 104
+assert 13 * 16 // 2 == 104 == comb(13 + 2, 2) - 1
+assert comb(103, 3) == 176_851
+assert PolynomialFeatures(degree=3).fit(np.zeros((1, 100))).n_output_features_ == 176_851
+```
+
+#### Cyclical features
+
+Hours wrap around. 11 p.m. and midnight are one hour apart, but as numbers, 23 and 0 are 23 apart, so a model would think late evening and midnight are as different as they can be. The fix is to place the hours on a circle, like a clock face, and use the two coordinates of each point:
+
+$$
+\left(\sin\frac{2\pi h}{24},\ \cos\frac{2\pi h}{24}\right).
+$$ {#eq-features-cyclical}
+
+Now every pair of neighboring hours is the same distance apart, including 23 and 0. Two points on a unit circle that are an angle $\theta$ apart are $2\sin(\theta/2)$ apart in a straight line. One hour is $\theta = 2\pi/24$, so neighbors are $2 \sin(\pi/24) = 0.26$ apart, while opposite hours, such as midnight and noon, are 2 apart, the most possible. The same trick works for the day of the week, with 7 in place of 24, and for the month.
+
+Why two columns? One isn't enough to tell hours apart. The sine alone gives midnight and noon the same value, 0, and the cosine alone gives 6 a.m. and 6 p.m. the same value. Together they pin down each hour exactly. Trees need this less: they can carve out late night with two splits on the raw hour, though the wrap-around still costs them an extra split.
+
+```{python}
+#| include: false
+clock = lambda h: np.array([np.sin(2 * np.pi * h / 24), np.cos(2 * np.pi * h / 24)])
+gaps = [np.linalg.norm(clock(h) - clock((h + 1) % 24)) for h in range(24)]
+np.testing.assert_allclose(gaps, 2 * np.sin(np.pi / 24))
+np.testing.assert_allclose([2 * np.sin(np.pi / 24), np.linalg.norm(clock(0) - clock(12))], [0.26, 2], atol=5e-3)
+assert np.isclose(clock(0)[0], clock(12)[0], atol=1e-12) and np.isclose(clock(6)[1], clock(18)[1], atol=1e-12)   # one column isn't enough
+```
+
+### Missing values {#sec-features-missing}
+
+Real data has holes. A courier with no rating yet, a sensor that dropped out, a form field nobody filled in. Most scikit-learn models refuse to train on a missing value (`NaN`), so you need a plan. Here are the usual options, roughly from simplest to most elaborate:
+
+- **Drop the rows** with missing values. That's fine if there are few of them and they're missing at random. But production data will have missing values too, and the model still needs an answer for those requests.
+- **Fill in a constant learned from the training data**: the mean, or the median, which skewed values can't drag around. For a categorical feature, use the most frequent category, or a category of its own such as "unknown".
+- **Fill in a random value** drawn from the observed values, which keeps the feature's spread instead of piling everyone onto one value.
+- **Predict the missing value** from the other features, with a model. scikit-learn's `KNNImputer` averages the values of the most similar rows, and `IterativeImputer` fits a regression for each feature in turn.
+- **Let the model handle it.** Decision trees, random forests and histogram-based gradient boosting in recent scikit-learn versions accept `NaN` and learn where to send it (@sec-ensembles).
+
+Two habits matter more than which option you pick.
+
+First, **missingness is often informative.** A missing courier rating means a new courier. A blank income field on a loan application may mean the applicant preferred not to say. Add a 0/1 column that records whether the value was missing: `SimpleImputer(add_indicator=True)` does it for you. Then the model can use both the filled-in value and the fact that it was filled in.
+
+Second, **the fill values are part of the model.** The median used at training time must be stored and reused at serving time. Recomputing it from whatever data is at hand, the test set or a day of production traffic, both leaks information and gives the model inputs it wasn't trained on.
+
+::: {.callout-note title="Going deeper: why values go missing" collapse="true"}
+Statisticians distinguish three cases [@rubin1976inference]. Values are *missing completely at random* (MCAR) when the chance of being missing has nothing to do with any data, such as a sensor dropping out at random. They're *missing at random* (MAR) when the chance depends only on things you observe, such as new couriers, identified by their start date, having no rating. They're *missing not at random* (MNAR) when it depends on the missing value itself, such as people with the highest incomes declining to report them.
+
+In general, dropping rows is safe only under MCAR. Imputation from the other features works under MAR. Under MNAR, no method that looks only at the observed data can fully recover the truth, though the missing-value indicator lets a predictive model at least use the fact that the value is missing. In practice, ask why the values are missing before you choose how to fill them.
+:::
+
+### Categorical features {#sec-features-categorical}
+
+Restaurants, cities, device types, product categories: a *categorical* feature takes one of a fixed set of values, its *categories*. How do you feed a name to a model that multiplies numbers?
+
+**Ordinal encoding** maps each category to an integer: blue to 0, green to 1, red to 2. It's the right choice when the categories have a real order, such as small < medium < large, or a rating from one to five stars. When they don't, it invents an order: a linear model would conclude that "green" sits halfway between "blue" and "red". Trees are more forgiving, since they can isolate any range of codes with two splits, so ordinal codes often work well for tree models (@sec-decision-trees-data).
+
+**One-hot encoding** gives every category its own 0/1 column. Blue becomes $(1, 0, 0)$, green $(0, 1, 0)$ and red $(0, 0, 1)$. No order is invented, and a linear model learns one weight per category. It's the standard choice for a handful of categories. Four details come up in practice and in interviews:
+
+- **The dummy-variable trap.** In every row, the one-hot columns add up to exactly 1, which is the same as the intercept's column of ones. So for a linear model with an intercept, the columns are perfectly collinear, and unregularized least squares has no unique solution. The fix is to drop one column, which makes that category the baseline that the intercept represents: `OneHotEncoder(drop="first")`. Regularized models don't need this, because the penalty picks one solution.
+- **Sparse output.** `OneHotEncoder` returns a SciPy sparse matrix by default, which stores only the nonzero entries. With 1,000 categories, each row has 999 zeros, so this saves a lot of memory. Call `.toarray()` if you need an ordinary NumPy array, for printing say, or pass `sparse_output=False`.
+- **Categories never seen in training.** By default, `OneHotEncoder` raises an error when production data contains a new category, such as a restaurant that opened last week. `handle_unknown="ignore"` encodes it as all zeros instead, so the model falls back on the baseline.
+- **Rare categories.** `min_frequency` (or `max_categories`) groups the rare categories into a single "infrequent" column. That keeps the number of columns down, and the model doesn't learn weights from three examples. With `handle_unknown="infrequent_if_exist"`, new categories land in that column too.
+
+```{python}
+#| label: features-one-hot
+from sklearn.preprocessing import OneHotEncoder
+
+colors = np.array([["blue"], ["green"], ["blue"], ["red"]])
+onehot = OneHotEncoder().fit_transform(colors)
+print(type(onehot).__name__)          # a SciPy sparse matrix
+dense = onehot.toarray()              # columns: blue, green, red
+print(dense)
+
+# With a column of ones for the intercept, the four columns are
+# linearly dependent: blue + green + red = 1 in every row
+design = np.c_[np.ones(len(dense)), dense]
+print("rank:", np.linalg.matrix_rank(design), "of", design.shape[1])
+```
+
+```{python}
+#| include: false
+assert np.linalg.matrix_rank(design) == 3 and design.shape[1] == 4
+assert np.allclose(dense.sum(axis=1), 1)
+dropped = OneHotEncoder(drop="first").fit_transform(colors).toarray()
+assert np.linalg.matrix_rank(np.c_[np.ones(4), dropped]) == 3 == dropped.shape[1] + 1
+```
+
+Another simple option is **count encoding**: replace each category with how many training rows it has. It captures popularity in one column, which can be useful (a restaurant with 10,000 orders behaves differently from one with 10), but two categories with the same count become indistinguishable.
+
+### High-cardinality categories: target encoding and hashing {#sec-features-high-cardinality}
+
+One-hot encoding is fine for a handful of categories. What about 30,000 restaurants? You'd get 30,000 columns, most of them nearly empty: a restaurant with three orders puts a 1 in its column three times. And new restaurants open every day, which a fixed list of columns can't represent. A feature like this, with many distinct values, is called *high-cardinality*. User IDs, product IDs, zip codes and search queries are all examples. There are three standard ways to handle one.
+
+#### Target encoding
+
+Here's a tempting idea. What we want to know about a restaurant is how often its orders are late. Why not replace each restaurant with that number? This is *target encoding*: replace each category with the average label of its training rows [@micci2001preprocessing]. You get one column, however many categories there are, and it carries exactly the signal we care about.
+
+Raw averages are noisy for small categories, though. A restaurant with one order, which happened to be late, would get a lateness rate of 1.0, which is surely too extreme. We pull each category's average toward the overall average instead, more for small categories and less for big ones:
+
+$$
+\operatorname{enc}(c) = \frac{n_c\, \bar{y}_c + m\, \bar{y}}{n_c + m} .
+$$ {#eq-features-target-encoding}
+
+Here $n_c$ is the number of training rows in category $c$, $\bar{y}_c$ is their average label, $\bar{y}$ is the average label over all training rows, and $m \geq 0$ sets how strong the pull is. One way to read the formula: pretend every category has $m$ extra rows whose labels average to the overall rate, then take the ordinary average. Pulling estimates toward an overall average like this is called *shrinkage*. It's the same idea as regularization.
+
+Let's plug in numbers. Say 20% of all orders are late, and $m = 10$.
+
+- Restaurant A had 3 late orders out of 4. Its raw rate is 0.75, but its encoding is $(3 + 10 \times 0.2)/(4 + 10) = 5/14 = 0.36$. Four orders aren't much evidence, so the encoding stays closer to 0.2 than to 0.75.
+- Restaurant B had 300 late orders out of 400, the same raw rate. Its encoding is $(300 + 2)/(400 + 10) = 0.74$. Four hundred orders are plenty of evidence, so it keeps nearly its own rate.
+- A restaurant that opened today has no orders, so its encoding is the overall rate, 0.2.
+
+```{python}
+#| include: false
+te_m, te_prior = 10, 0.2
+np.testing.assert_allclose([(3 + te_m * te_prior) / (4 + te_m), (300 + te_m * te_prior) / (400 + te_m), 5 / 14],
+                           [0.36, 0.74, 0.357], atol=5e-3)
+```
+
+Now the trap, and interviewers love it. Look at any training row: its own label went into its category's average. In a category with a single row and no smoothing, the encoding *is* that row's label. A model trained on such rows learns that the encoding predicts the label extremely well. On new data, the encoding comes from *other* rows, and the promise doesn't hold.
+
+How bad can it get? Let's build a dataset where the answer is obvious. One numeric feature has real signal. A "city" column with 1,000 values has nothing to do with the label at all. We train logistic regression on the numeric feature plus the encoded city, and compare AUC on the training and test data. (AUC is the probability that the model ranks a random late order above a random on-time one: 0.5 is guessing, 1 is perfect; see @sec-metrics-imbalance.)
+
+```{python}
+#| label: features-target-leak-data
+from sklearn.metrics import roc_auc_score
+
+# 4,000 orders: one useful feature, x, and a "city" with 1,000
+# values that has nothing to do with the label
+rng = np.random.default_rng(0)
+n, n_train = 4000, 3000
+x = rng.normal(size=n)
+# Late with probability sigmoid(1.5 x): x matters, the city doesn't
+y = (rng.random(n) < 1 / (1 + np.exp(-1.5 * x))).astype(int)
+city = rng.integers(0, 1000, size=n)
+tr, te = slice(0, n_train), slice(n_train, n)    # train, test rows
+
+def mean_encode(cats_fit, y_fit, cats_apply, m=0.0):
+    """Smoothed mean label per category, learned from the fit rows."""
+    groups = pd.DataFrame({"c": cats_fit, "y": y_fit}).groupby("c")
+    prior = y_fit.mean()
+    enc = (groups["y"].sum() + m * prior) / (groups["y"].count() + m)
+    # Categories that never appeared in the fit rows get the prior
+    return pd.Series(cats_apply).map(enc).fillna(prior).to_numpy()
+
+def train_test_auc(features_train, features_test):
+    """Fit logistic regression; return its training and test AUC."""
+    model = LogisticRegression().fit(features_train, y[tr])
+    return [roc_auc_score(labels, model.predict_proba(F)[:, 1])
+            for F, labels in [(features_train, y[tr]),
+                              (features_test, y[te])]]
+```
+
+Now four versions of the model: one that ignores the city, and three ways to encode it. The naive and smoothed encoders learn their averages from all the training rows and apply them to those same rows. The cross-fitted one uses scikit-learn's `TargetEncoder`, which we'll unpack in a moment:
+
+```{python}
+#| label: features-target-leak
+from sklearn.model_selection import StratifiedKFold
+from sklearn.preprocessing import TargetEncoder
+
+cities_tr, cities_te = city[tr], city[te]
+naive = (mean_encode(cities_tr, y[tr], cities_tr),
+         mean_encode(cities_tr, y[tr], cities_te))
+smooth = (mean_encode(cities_tr, y[tr], cities_tr, m=10),
+          mean_encode(cities_tr, y[tr], cities_te, m=10))
+# fit_transform encodes each training row out of fold. Encoders
+# want a 2-D input, so [:, None] makes the cities one column, and
+# .ravel() flattens the encoded column back to 1-D.
+encoder = TargetEncoder(cv=StratifiedKFold(5, shuffle=True,
+                                           random_state=0))
+cross = (encoder.fit_transform(cities_tr[:, None], y[tr]).ravel(),
+         encoder.transform(cities_te[:, None]).ravel())
+
+aucs = {"x only": train_test_auc(x[tr, None], x[te, None])}
+for name, (enc_tr, enc_te) in [("naive", naive),
+                               ("smoothed, m=10", smooth),
+                               ("cross-fitted", cross)]:
+    aucs[name] = train_test_auc(np.c_[x[tr], enc_tr],
+                                np.c_[x[te], enc_te])
+for name, (auc_tr, auc_te) in aucs.items():
+    print(f"{name:15s} train AUC = {auc_tr:.3f}, test {auc_te:.3f}")
+```
+
+```{python}
+#| include: false
+# The claims in the text, with margins (each value is printed from the run)
+base_tr, base_te = aucs["x only"]
+assert aucs["naive"][0] > base_tr + 0.05 and aucs["naive"][1] < base_te - 0.05
+assert aucs["naive"][1] < aucs["smoothed, m=10"][1] < base_te - 0.01
+assert aucs["smoothed, m=10"][0] > base_tr + 0.03
+assert abs(aucs["cross-fitted"][0] - base_tr) < 0.02 and abs(aucs["cross-fitted"][1] - base_te) < 0.02
+```
+
+The city tells us nothing, yet the naive encoding lifts the training AUC from `{python} num(aucs["x only"][0], 3)` to `{python} num(aucs["naive"][0], 3)`. The model has learned to lean on the city. On the test data, where each city's average comes from other rows, the test AUC drops to `{python} num(aucs["naive"][1], 3)`, well below the `{python} num(aucs["x only"][1], 3)` we get by ignoring the city. Smoothing softens the damage, to `{python} num(aucs["smoothed, m=10"][1], 3)`, but doesn't remove it, because each row's own label still pulls its city's average toward itself.
+
+The fix is **cross-fitting**, the same out-of-fold trick that keeps stacking from leaking (@sec-ensembles). Split the training rows into $k$ folds. Encode the rows in each fold with averages computed from the other $k - 1$ folds only, so no row's own label ever touches its encoding. For new data, test rows and production requests alike, use averages from all the training rows. With cross-fitting, the city looks as useless during training as it is, and both AUCs match the model that ignores it.
+
+scikit-learn's `TargetEncoder` does this for you, with two details worth knowing:
+
+- **The cross-fitting happens only in `fit_transform`.** Calling `fit` and then `transform` on the same training data gives the leaky, in-sample encodings. So use `fit_transform` on the training data and `transform` on everything else. Inside a pipeline this happens automatically.
+- **Pass the folds explicitly.** By default the folds are shuffled differently on every run. Passing a splitter, as we did with `StratifiedKFold(5, shuffle=True, random_state=0)`, makes the encodings reproducible.
+
+For a regression target it averages the target values, and with more than two classes it makes one column per class, each holding that class's share of the category's rows.
+
+::: {.callout-note title="Going deeper: scikit-learn's automatic smoothing, and CatBoost's alternative" collapse="true"}
+`TargetEncoder` uses `smooth="auto"` by default, which chooses the shrinkage for each category from the data instead of using one $m$ for all. Category $c$'s own average gets the weight
+
+$$
+\lambda_c = \frac{n_c}{n_c + s_c^2 / \sigma^2},
+$$
+
+and the overall average gets $1 - \lambda_c$. Here $s_c^2$ is the variance of the labels within the category and $\sigma^2$ is their variance over all training rows. So a category whose labels vary a lot is pulled strongly toward the overall average. Compared with @eq-features-target-encoding, each category gets its own $m = s_c^2 / \sigma^2$.
+
+There's a catch. A category whose labels all agree has $s_c^2 = 0$, so $\lambda_c = 1$ and no shrinkage at all, *even if it has a single row*. Its encoding is its own label, which is the worst case of the leak. Cross-fitting is what makes this safe: when that row is encoded, its own label isn't in the averages, and a category it alone belongs to counts as unseen. In a benchmark of encoders for high-cardinality features, target encoding that combined regularization with cross-fitting beat the traditional alternatives [@pargent2022regularized].
+
+CatBoost avoids the leak in another way, with *ordered target statistics*: each row is encoded using only the rows before it in a random order (@sec-ensembles).
+:::
+
+#### The hashing trick
+
+Target encoding needs the labels and a table of averages. The *hashing trick* needs neither [@weinberger2009hashing]. Pick a number of columns $k$, say $2^{18} = 262{,}144$. Run each category's name through a *hash function*, a fixed function that turns any string into a large, random-looking integer. The remainder after dividing by $k$ is the category's column:
+
+$$
+\text{column}(c) = h(c) \bmod k .
+$$
+
+There's no list of categories to store, and memory stays fixed however many categories exist. A category nobody has seen before gets a column the moment it appears. Hashing is popular for huge, growing vocabularies for these reasons: user IDs, ad IDs, words, and *feature crosses* such as "this user and this ad together", which can have billions of values.
+
+The price is *collisions*: two categories can land in the same column, and then the model can't tell them apart. How often does that happen? Take one category, and say there are $q$ categories in all. Each of the other $q - 1$ categories misses its column with probability $1 - 1/k$, independently. The category has its column to itself only if all of them miss, so the chance that it shares its column with at least one other is
+
+$$
+P(\text{collision}) = 1 - \left(1 - \frac{1}{k}\right)^{q - 1} \approx 1 - e^{-(q - 1)/k} .
+$$ {#eq-features-hash-collision}
+
+The approximation uses $(1 - 1/k)^{q-1} \approx e^{-(q-1)/k}$, which is accurate when $k$ is large. With $q = 10{,}000$ categories and $k = 2^{18}$ columns, $(q - 1)/k = 0.038$, so the chance is $1 - e^{-0.038} = 3.7\%$. With only $2^{14} = 16{,}384$ columns, it's $1 - e^{-0.61} = 46\%$. Let's check the first number by hashing 10,000 names:
+
+```{python}
+#| label: features-hashing
+from sklearn.feature_extraction import FeatureHasher
+
+# 10,000 distinct category names, hashed into 2**18 columns.
+# Each row is a list of strings; here, one name per row.
+q, k = 10_000, 2 ** 18
+rest_names = [[f"restaurant_{i}"] for i in range(q)]
+# alternate_sign=False keeps every entry +1, which is all we need
+# to count collisions
+hasher = FeatureHasher(n_features=k, input_type="string",
+                       alternate_sign=False)
+# The result is sparse, with one nonzero per row; .indices holds
+# the column of each nonzero, so here, the column of each name
+column = hasher.transform(rest_names).indices
+
+# How many names share their column with at least one other name?
+# For each name, which[i] says which distinct column it landed in,
+# and count[...] says how many names landed there
+_, which, count = np.unique(column, return_inverse=True,
+                            return_counts=True)
+print(f"shared, measured: {np.mean(count[which] > 1):.4f}")
+print(f"shared, formula:  {1 - (1 - 1 / k) ** (q - 1):.4f}")
+```
+
+```{python}
+#| include: false
+shared = np.mean(count[which] > 1)
+np.testing.assert_allclose(1 - np.exp(-(q - 1) / k), 0.037, atol=5e-4)
+np.testing.assert_allclose(1 - np.exp(-(q - 1) / 2 ** 14), 0.46, atol=5e-3)
+assert abs(shared - (1 - (1 - 1 / k) ** (q - 1))) < 0.005
+```
+
+A few collisions among rare categories rarely hurt, so $k$ is usually set as large as memory allows. One more refinement helps: a second hash, or another bit of the same one, gives each category a sign, $+1$ or $-1$. When two categories collide, their contributions then cancel about as often as they add up, which keeps dot products between hashed vectors unbiased [@weinberger2009hashing]. That matters because a linear model's prediction, and many similarity measures, are dot products. scikit-learn's `FeatureHasher` does this by default (`alternate_sign=True`), and uses $2^{20}$ columns unless you say otherwise.
+
+#### Learned embeddings, and native support
+
+Neural networks offer a third way: learn a short vector of numbers for each category, an *embedding*, along with the rest of the model. Categories that behave alike end up with similar vectors. Embeddings are the standard way to represent users and items in recommender systems (@sec-recsys-retrieval). And gradient-boosting libraries can split on categories directly, with no encoding at all (@sec-ensembles).
+
+### Leakage: when a feature knows the answer {#sec-features-leakage}
+
+Your first model on a new problem scores an AUC of 0.99. Should you celebrate? Almost never. On a hard problem, a score that good on the first try usually means some feature knows the answer.
+
+*Leakage* is information about the target that's in your training data but that the model won't legitimately have when it makes real predictions [@kaufman2011leakage]. The model learns to rely on it, offline scores look superb, and production performance falls apart. It's common, too: a survey of machine-learning-based research found leakage in 17 scientific fields, affecting 294 papers [@kapoor2023leakage].
+
+One question catches most leaks. For every feature, ask:
+
+> **At the moment the model makes this prediction, would this exact value exist?**
+
+Not "is it in the database", but would it exist, computed this way, at that moment. Leaks come in four main kinds. @sec-model-evaluation covers the leaks that happen inside cross-validation. Here we focus on the features themselves.
+
+#### Target leakage: features caused by the label
+
+Some features are consequences of the label. In our delivery data, the refund is issued *because* the order was late. @kaufman2011leakage collect classic examples:
+
+- an *account number*, in a model that predicts which prospects will open a bank account. Only people who opened an account have one;
+- the number of work days a person missed, in a model that predicts who is sick;
+- keywords on companies' websites, in a model that predicts which companies will buy a product. The pages had been collected *after* the companies became customers, and some mentioned the product they had bought.
+
+The fix is to drop such a feature, or to rebuild it from information available before the label was decided.
+
+#### Temporal leakage: features from the future
+
+Most data arrives in time order, and a feature can quietly use information from after the moment of prediction:
+
+- **Totals that include the future.** A web-analytics dataset stored each visit's *total* session length on every page view. A model predicting whether a visitor would leave after the current page could read off whether the session was about to end. The safe version is the number of pages viewed *so far* [@kaufman2011leakage].
+- **Averages over all time.** A restaurant's lateness rate computed over the whole dataset includes orders placed after the one being predicted. The fix is to average only the earlier orders, which makes it a *point-in-time* feature.
+- **Today's snapshot of a table.** Joining a customer's current loyalty tier, instead of the tier they had when the event happened.
+- **Random splits of time-ordered data.** If the training set contains next week, the model can learn from the future even when every feature is legitimate. Split by time instead, for example with scikit-learn's `TimeSeriesSplit` (@sec-model-evaluation).
+
+Data-mining competitions have fallen into this trap. In the INFORMS 2010 challenge, teams predicted whether a stock's price would rise over the next hour. About 30 teams reached an AUC above 0.9 and the best passed 0.99, mostly because the data let them use prices from the future [@kaufman2011leakage].
+
+Here's a leak that's easy to commit with pandas. We'll simulate a *random walk*, a series in which each day's value is the previous day's plus an independent random step. Tomorrow's step is pure chance, so nothing can predict whether the series goes up or down, and a legitimate model should score 50%. We compare today's value with its 3-day moving average, a typical feature, computed two ways. `rolling(3)` averages the day before yesterday, yesterday and today. `rolling(3, center=True)` averages yesterday, today *and tomorrow*:
+
+```{python}
+#| label: features-temporal-leak
+# A random walk: each day's value is the last one plus a random step
+rng = np.random.default_rng(0)
+walk = pd.Series(np.cumsum(rng.normal(size=10_001)))
+up = (walk.shift(-1) > walk).astype(int)      # does tomorrow go up?
+
+# "Today versus its 3-day average", computed two ways
+leaky = walk.rolling(3, center=True).mean() - walk   # uses tomorrow
+honest = walk.rolling(3).mean() - walk               # past only
+
+days = pd.DataFrame({"leaky": leaky, "honest": honest, "up": up})
+days = days.iloc[2:-1]          # drop days with incomplete windows
+cut = int(0.7 * len(days))      # train on the past, test on the future
+time_acc = {}
+for col in ["leaky", "honest"]:
+    model = LogisticRegression().fit(days[[col]][:cut],
+                                     days["up"][:cut])
+    time_acc[col] = model.score(days[[col]][cut:], days["up"][cut:])
+    print(f"{col:6s} test accuracy = {time_acc[col]:.3f}")
+```
+
+```{python}
+#| include: false
+# The text: the leaky feature lands near 3/4 and the honest one near a coin flip
+assert abs(time_acc["leaky"] - 0.75) < 0.04 and abs(time_acc["honest"] - 0.5) < 0.05
+# Monte Carlo check of the 3/4 derived below: P(sign(a - b) == sign(a)) for iid normals
+ab = np.random.default_rng(1).normal(size=(2, 200_000))
+assert abs(np.mean(np.sign(ab[0] - ab[1]) == np.sign(ab[0])) - 0.75) < 0.005
+```
+
+The honest feature scores `{python} pct(time_acc["honest"])`, a coin flip, as it should. The leaky one scores `{python} pct(time_acc["leaky"])` on a market that can't be predicted. Notice that the test was a proper time-ordered split, training on the past and testing on the future. The split was honest; the feature wasn't. A time split stops the model from learning from future *rows*, but it can't stop a feature that peeks ahead within a row. In production, tomorrow's value doesn't exist yet, so the centered average can't even be computed.
+
+::: {.callout-note title="Derivation: why the centered window scores 3/4" collapse="true"}
+Write $\varepsilon_t$ for the random step that ends on day $t$, so the walk's value is $w_t = w_{t-1} + \varepsilon_t$. The steps are independent draws from $\mathcal{N}(0, 1)$.
+
+The leaky feature is
+
+$$
+\frac{w_{t-1} + w_t + w_{t+1}}{3} - w_t = \frac{(w_{t+1} - w_t) - (w_t - w_{t-1})}{3} = \frac{\varepsilon_{t+1} - \varepsilon_t}{3},
+$$
+
+and the label is "up" exactly when $\varepsilon_{t+1} > 0$. Tomorrow's step sits right inside the feature. A model that predicts "up" when the feature is positive is right when $\varepsilon_{t+1} - \varepsilon_t$ and $\varepsilon_{t+1}$ have the same sign. Call them $a = \varepsilon_{t+1}$ and $b = \varepsilon_t$. By symmetry,
+
+$$
+P(\text{right}) = 2\, P(a > 0 \text{ and } a > b) .
+$$
+
+Split the event by the sign of $b$. If $b < 0$, then $a > 0$ already implies $a > b$, and $P(a > 0, b < 0) = 1/4$. If $b > 0$, we need $0 < b < a$. Given that both are positive, $b < a$ half the time, so that piece is $\tfrac{1}{4} \times \tfrac{1}{2} = \tfrac{1}{8}$. Altogether, $P(\text{right}) = 2\left(\tfrac{1}{4} + \tfrac{1}{8}\right) = \tfrac{3}{4}$.
+
+The honest feature, $(w_{t-2} + w_{t-1} + w_t)/3 - w_t = -(\varepsilon_{t-1} + 2\varepsilon_t)/3$, contains only past steps. Those are independent of $\varepsilon_{t+1}$, so no rule built on it can beat 1/2 on average.
+:::
+
+#### Group leakage: the same thing on both sides
+
+If the same patient, user or product appears in both the training and the test data, a model can score well by recognizing it instead of learning anything general. Five photos of the same mole, three in training and two in testing, make a skin-cancer classifier look far better than it is. Split by group, so that each patient's rows all land on one side (@sec-model-evaluation).
+
+#### Preprocessing leakage
+
+The last kind comes from your own pipeline: a step that learns from data it shouldn't see. Fitting a scaler, an imputer or a feature selector on all the data before splitting is the textbook case, and @sec-model-evaluation-pipelines shows how a pipeline prevents it. Two cases from this chapter belong here too: target encoding without cross-fitting, as we saw above, and choosing features with all the data before cross-validating, which can make pure noise look predictive [@ambroise2002selection].
+
+#### How to catch a leak
+
+Leaks hide well, so check in several ways:
+
+- **Distrust scores that are too good.** Compare them with a simple baseline and with what's known about the problem. Nobody predicts hourly stock moves with an AUC of 0.99.
+- **Look hard at the most important features.** If one feature dominates, find out what it means and when it's recorded. In the KDD Cup 2008 breast-cancer competition, the patient ID turned out to be highly predictive. The likeliest explanation was that the data had been merged from several sources with different rates of cancer, each with its own range of IDs [@kaufman2011leakage].
+- **Write down when each feature becomes known**, relative to the moment of prediction. Anything recorded later is suspect.
+- **Train on older data and test on newer data**, and check that the score holds up.
+- **Compare offline and online performance early**, with a shadow deployment or a small pilot.
+
+When you find one leak, look for more. Removing the obvious column may leave traces behind: in the cancer data, the different sources may also have used different imaging equipment, which can show up in the images themselves [@kaufman2011leakage]. The lasting fix is to build the training data the way production will see it. Timestamp everything, and compute each feature only from data that existed before the prediction time. Feature stores automate these point-in-time joins (@sec-feature-stores-serving).
+
+::: {.callout-tip title="Interview tip: offline great, online poor"}
+"The model did great offline but poorly after launch. Why?" is a favorite question. Name leakage and training–serving skew first, since they're the two most common causes, then distribution shift (the world changed since the training data was collected), and then a mismatch between the offline metric and the business metric. Say how you'd tell them apart: check feature timestamps for leakage, compare the feature values logged in production with the ones computed offline for skew, and compare recent production data with the training data for shift (@sec-monitoring-mlops).
+:::
+
+### Feature selection: why, and the three families {#sec-features-selection}
+
+Now suppose you've built a few hundred candidate features. Which ones should the model keep? There are five good reasons to keep fewer:
+
+1. **Better generalization.** Every useless input is extra noise, as @fig-features-noise showed. Models that can't ignore inputs on their own, such as $k$-nearest neighbors, gain the most.
+2. **Faster training and prediction.** Fewer columns means less computation, which matters when a model answers thousands of requests a second.
+3. **Easier data collection.** Every feature in production needs a pipeline to compute it, monitoring to check it and someone to fix it when it breaks. Dropping a feature can retire a whole upstream system.
+4. **Less storage.** Fewer columns to log, store and ship.
+5. **Easier explanations.** A model with 10 inputs is easier to understand, debug and defend than one with 300.
+
+Keep in mind what selection is *not*. Feature extraction methods such as PCA also reduce the number of inputs, but by building new ones (@sec-features-intuition). PCA can help distance-based models such as $k$-nearest neighbors, which suffer most from many dimensions.
+
+Selection methods come in three families [@guyon2003introduction]:
+
+| Family | How it judges features | Trains the model | Cost | Examples |
+|---|---|---|---|---|
+| Filter | a statistic of each feature, often against the label | no | lowest | variance threshold, correlation, mutual information |
+| Embedded | as a by-product of training | once | low | L1 penalty, tree importances |
+| Wrapper | the model's score on subsets of features | many times | highest | recursive feature elimination, sequential selection |
+
+*Filters* use properties of the data itself, so they're fast and independent of the model, but blind to how the model will use the features. *Embedded* methods select as part of fitting the model: the lasso sets weights to zero, and a tree only ever uses the features it splits on. *Wrappers* treat the model as a black box: they train it on candidate subsets and keep the subset that scores best on held-out data [@kohavi1997wrappers]. They're the most expensive, and the most faithful to the model you'll actually deploy. Because they try so many subsets, they're also the most likely to overfit the validation score [@kohavi1997wrappers]. Recursive feature elimination sits on the border: it retrains the model many times, like a wrapper, but ranks features by the model's weights, like an embedded method, and authors file it both ways.
+
+*Permutation importance*, which we'll meet in @sec-features-permutation, is often filed with the wrappers. Strictly, it's a way to measure how much one trained model relies on each feature, on held-out data. It searches no subsets, but you can rank features by it and drop the weakest.
+
+### Filter methods {#sec-features-filter}
+
+Filter methods judge each feature by statistics of the data, without training the model you'll eventually use. They're cheap, so they make a sensible first cut when there are thousands of features, such as the words in a text dataset or the genes in a gene-expression study.
+
+#### Variance threshold
+
+The simplest filter drops features that barely vary. A column that has the same value in every row can't help any model. The variance measures how much a feature varies around its mean $\mu_j$:
+
+$$
+\operatorname{Var}(x_j) = \frac{1}{n} \sum_{i=1}^{n} \left(x_j^{(i)} - \mu_j\right)^2 .
+$$ {#eq-features-variance}
+
+You may have seen it divided by $n - 1$ instead, which gives the unbiased sample variance. scikit-learn's `VarianceThreshold` divides by $n$, and for spotting nearly constant columns the difference doesn't matter.
+
+For a 0/1 feature, such as a one-hot column, the variance has a neat form. If a fraction $p$ of the rows are 1, the mean is $p$, and the variance is $p(1 - p)$, the variance of a Bernoulli variable. It's largest, 0.25, at $p = 0.5$, and falls to 0 as the column becomes all 0s or all 1s. So `VarianceThreshold(threshold=0.8 * (1 - 0.8))`, a threshold of 0.16, drops any binary feature that takes the same value in more than 80% of the rows. That's because $p(1 - p) < 0.16$ exactly when $p < 0.2$ or $p > 0.8$. @sec-features-example applies it to a small dataset.
+
+Be careful what the threshold means, though. High variance doesn't make a feature informative, and low variance doesn't make it useless. Variance ignores the label entirely, and it depends on units: the same distances have a variance a million times larger in meters than in kilometers. Use a variance threshold only to drop constant or nearly constant columns, or to compare features on the same scale, such as binary ones.
+
+#### Scores against the label
+
+Most filters measure how strongly each feature is related to the label. You don't need their formulas to use them, only what each one asks. scikit-learn provides these in `sklearn.feature_selection`:
+
+- **Correlation** (`r_regression`), for a numeric target: do the feature and the target rise and fall together, along a straight line?
+- **ANOVA $F$** (`f_classif`), for classes: are the feature's average values in the different classes far apart, compared with how much the feature varies within each class?
+- **Chi-squared** (`chi2`), for counts or 0/1 features: does the feature show up in some classes more often than chance would explain?
+- **Mutual information** (`mutual_info_classif`, `mutual_info_regression`): how much does knowing the feature reduce your uncertainty about the label? It's the information gain from @sec-decision-trees, and unlike the others it catches relationships of any shape.
+
+::: {.callout-note title="Going deeper: the statistics behind the filters" collapse="true"}
+All four are classic statistics, and @sec-hypothesis-tests covers the tests behind them.
+
+- `r_regression` returns Pearson's correlation $r$. `f_regression` turns it into an $F$ statistic, $F = \frac{r^2}{1 - r^2}(n - 2)$, with a p-value, for testing whether the true correlation is zero.
+- `f_classif` is the one-way ANOVA $F$: the spread of the class means divided by the average spread within the classes, each suitably scaled. With two classes it's the square of the two-sample $t$ statistic, in the version of the t-test that pools the two classes' variances.
+- `chi2` compares each feature's total in each class with the total you'd expect if the feature and the class were unrelated. It only makes sense for values that can't be negative.
+
+The p-values are tempting but treacherous for selection. With thousands of features, many pass a 5% threshold by chance alone, so use the scores to rank features, and choose how many to keep by cross-validation.
+:::
+
+Let's compute a mutual information by hand. Of 100 customers, 40 got a coupon and 20 of those bought something. Of the 60 without a coupon, 10 bought. Overall, 30 of 100 bought, so the label's entropy is
+
+$$
+H(Y) = -\left(0.3 \log_2 0.3 + 0.7 \log_2 0.7\right) = 0.881 \text{ bits}.
+$$
+
+Among coupon holders it's 20 of 40, a 50/50 split with entropy 1 bit. Among the others it's 10 of 60, one in six, with entropy 0.650 bits. Weighting by group size, $0.4 \times 1 + 0.6 \times 0.650 = 0.790$ bits of uncertainty remain once we know about the coupon. The mutual information is the difference:
+
+$$
+I(X; Y) = H(Y) - H(Y \mid X) = 0.881 - 0.790 = 0.091 \text{ bits}.
+$$ {#eq-features-mutual-information}
+
+For continuous features there are no groups to count, so scikit-learn estimates mutual information from the distances between nearest neighbors [@kraskov2004estimating; @ross2014mutual]. The estimate adds a tiny amount of random noise to the data, which is why the functions take a `random_state`. scikit-learn reports the result in *nats*, using natural logarithms, rather than in bits; divide by $\ln 2 \approx 0.693$ to convert.
+
+```{python}
+#| include: false
+H2 = lambda p: -(p * np.log2(p) + (1 - p) * np.log2(1 - p))
+np.testing.assert_allclose([H2(0.3), H2(0.5), H2(1 / 6)], [0.881, 1.0, 0.650], atol=5e-4)
+np.testing.assert_allclose(0.4 * H2(0.5) + 0.6 * H2(1 / 6), 0.790, atol=5e-4)
+np.testing.assert_allclose(H2(0.3) - (0.4 * H2(0.5) + 0.6 * H2(1 / 6)), 0.091, atol=5e-4)
+from sklearn.metrics import mutual_info_score
+coupon = np.repeat([1, 1, 0, 0], [20, 20, 10, 50]); bought = np.repeat([1, 0, 1, 0], [20, 20, 10, 50])
+np.testing.assert_allclose(mutual_info_score(coupon, bought) / np.log(2), 0.0913, atol=5e-4)   # nats -> bits
+```
+
+To keep the top features, `SelectKBest` keeps the $k$ highest scores, `SelectPercentile` keeps a top percentage, and `GenericUnivariateSelect` lets you choose the rule as a parameter. Filters can also look at pairs of features: if two features are almost perfectly correlated, say above 0.95, they carry nearly the same information, and you can drop one. Scores that look at one feature at a time can't notice this. They rate both copies highly and keep both.
+
+#### What filters miss
+
+Scoring features one at a time has a blind spot: features that only matter *together*. Let's go back to the XOR-like data from @sec-features-creating, where the label depends on whether $x_1$ and $x_2$ have the same sign, and add a third feature that's a noisy copy of the label:
+
+```{python}
+#| label: features-filter-xor
+from sklearn.feature_selection import f_classif, mutual_info_classif
+
+# The XOR-like data from before, plus "weak": the label plus a lot
+# of noise, which is mildly useful on its own
+weak = y_xor + np.random.default_rng(1).normal(scale=1.0, size=400)
+X_filter = np.c_[X_xor, weak]
+F, p_values = f_classif(X_filter, y_xor)
+mi = mutual_info_classif(X_filter, y_xor, random_state=0)
+for name, f_j, mi_j in zip(["x1", "x2", "weak"], F, mi):
+    print(f"{name:5s} F = {f_j:5.1f}   mutual information = {mi_j:.3f}")
+```
+
+```{python}
+#| include: false
+# The text: both filters rate x1 and x2 near zero and prefer the weak copy
+assert F[2] > 5 * max(F[0], F[1]) and mi[2] > 3 * max(mi[0], mi[1])
+assert max(mi[0], mi[1]) < 0.03
+```
+
+Both filters rate $x_1$ and $x_2$ far below the weak copy. A filter that keeps one feature would keep `weak`, and drop the two features that, together, determine the label perfectly. Each of them alone is useless: knowing $x_1$ tells you nothing about the label until you also know $x_2$. Only a method that judges features together can find them: a tree, a model with an interaction feature, or a backward or exhaustive search with a model that can represent the interaction. Forward selection is as blind as a filter at its first step, because each feature alone scores no better than chance.
+
+Filters, in short, are a fast first pass, good for discarding thousands of useless columns, and a weak final word.
+
+### Embedded methods: L1 penalties and tree importances {#sec-features-embedded}
+
+Embedded methods get their selection as a by-product of training. The two you'll be asked about are L1-regularized linear models and tree-based importances.
+
+#### L1 regularization
+
+Logistic regression computes a weighted sum of the features, $z = \mathbf{w}^\top \mathbf{x} + b$, turns it into a probability with the sigmoid, $\sigma(z) = 1/(1 + e^{-z})$, and predicts class 1 when that probability passes 0.5. Drawn as a diagram, it's a single artificial neuron: inputs, weights, a sum and an activation. It's trained by minimizing the *log loss*, the average of $-\log$ of the probability the model gave the true label:
+
+$$
+J(\mathbf{w}, b) = -\frac{1}{n} \sum_{i=1}^{n} \left[ y^{(i)} \log \sigma\big(z^{(i)}\big) + \big(1 - y^{(i)}\big) \log\big(1 - \sigma(z^{(i)})\big) \right].
+$$
+
+The *lasso* penalty [@tibshirani1996lasso] adds $\lambda \lVert \mathbf{w} \rVert_1 = \lambda \sum_{j=1}^{d} \lvert w_j \rvert$ to this loss, where $\lambda \geq 0$ sets its strength. Its name is short for "least absolute shrinkage and selection operator", and the selection is the point. @sec-generalization-regularization derives why this penalty sets weights to *exactly* zero. Here's the short version. Take the simplest case: one weight $w$, a squared-error loss $\tfrac{1}{2}(w - \hat{w})^2$, so that the best weight without a penalty is $\hat{w}$. Adding the L1 penalty $\lambda \lvert w \rvert$ moves the best weight to
+
+$$
+\operatorname{sign}(\hat{w})\, \max\big(\lvert \hat{w} \rvert - \lambda,\ 0\big) .
+$$
+
+The penalty subtracts a fixed amount and stops at zero. So any weight whose pull from the data is weaker than $\lambda$ lands exactly at zero, and its feature drops out of the model. A squared (L2) penalty, $\tfrac{\lambda}{2} w^2$, gives $\hat{w} / (1 + \lambda)$ instead: every weight shrinks and none reaches zero. With $\lambda = 0.5$, a weight of 2 becomes 1.5 under L1 and 1.33 under L2, while a weight of 0.3 becomes exactly 0 under L1 but only shrinks to 0.2 under L2. Both penalties regularize, but only L1 selects. For the log loss there's no formula this simple, but the same thing happens: a weight stays exactly at zero whenever the slope of the loss at zero is smaller than $\lambda$. There's a picture behind this too: the region of weights the L1 penalty allows is a diamond with its corners on the axes, and the best fit tends to land on a corner, where some weights are zero (@sec-generalization-regularization draws it).
+
+@fig-features-l1-path shows the selection at work on the wine data. For the next few examples, we'll use the setup of a well-known lecture on feature selection [@raschka-stat451-2020]: 70% of the wines for training and 30% for testing, stratified so that each cultivar keeps its share:
+
+```{python}
+#| label: features-wine-split
+from sklearn.model_selection import train_test_split
+
+wine = load_wine()
+names = [f.replace("_", " ") for f in wine.feature_names]
+names[11] = "OD280/OD315"           # shorten the longest name
+wine_names = np.array(names)
+Xw_tr, Xw_te, yw_tr, yw_te = train_test_split(
+    wine.data, wine.target, test_size=0.3, random_state=0,
+    stratify=wine.target)
+```
+
+We fit an L1-penalized logistic regression that separates the first cultivar from the other two, for a range of penalty strengths. scikit-learn's `C` is the *inverse* strength. It minimizes $C \sum_i \ell_i + \lVert \mathbf{w} \rVert_1$, where $\ell_i$ is example $i$'s log loss, so a small `C` means a strong penalty.
+
+```{python}
+#| label: fig-features-l1-path
+#| echo: false
+#| fig-cap: "The L1 regularization path for logistic regression on the standardized wine training data (first cultivar against the other two). Each line is one feature's weight. With a strong penalty (small C, left) every weight is zero. As the penalty weakens, features enter one at a time; the four earliest are colored, and the legend lists them in the order they enter."
+#| fig-alt: "Line plot of 13 coefficient paths against C on a log scale from about 0.003 to 10. All weights are zero at the left. Moving right, colored lines leave zero one after another, the first near C of 0.02, while gray lines for later features leave zero further right or stay at zero. By C equal to 10, most weights are nonzero."
+Xw_tr_std = StandardScaler().fit(Xw_tr).transform(Xw_tr)
+Cs = np.logspace(-2.5, 1, 60)
+path = np.array([LogisticRegression(l1_ratio=1.0, solver="liblinear", C=C)
+                 .fit(Xw_tr_std, yw_tr == 0).coef_.ravel() for C in Cs])
+enters = [np.argmax(path[:, j] != 0) if (path[:, j] != 0).any() else len(Cs) for j in range(13)]
+first4 = np.argsort(enters, kind="stable")[:4]
+
+fig, ax = plt.subplots(figsize=(4.8, 2.9))
+for j in range(13):
+    if j not in first4:
+        ax.plot(Cs, path[:, j], color="0.7", lw=0.8)
+for k, j in enumerate(first4):                       # the legend lists them in order of entry
+    ax.plot(Cs, path[:, j], color=COLORS[k], lw=1.4, label=wine_names[j])
+ax.axhline(0, color="black", lw=0.5)
+ax.set_xscale("log")
+ax.set(xlabel="C (inverse penalty strength)", ylabel="weight")
+ax.legend(frameon=False, fontsize=7, loc="upper left")
+plt.show()
+```
+
+```{python}
+#| include: false
+# Printed in the text from the run: how many features survive at C = 0.1 in the
+# three-class model, and its cross-validated accuracy
+from sklearn.feature_selection import SelectFromModel
+l1_model = LogisticRegression(l1_ratio=1.0, solver="saga", C=0.1, max_iter=20_000)
+l1_pipe = make_pipeline(StandardScaler(), l1_model).fit(wine.data, wine.target)
+l1_used = int((np.abs(l1_pipe[-1].coef_) > 0).any(axis=0).sum())
+l1_cv = cross_val_score(make_pipeline(StandardScaler(), l1_model), wine.data, wine.target, cv=cv5).mean()
+nonzero = (path != 0).sum(axis=1)
+# The figure: all zero at the left, features enter one at a time, 8 nonzero at the right
+assert nonzero[0] == 0 and nonzero[-1] >= 7 and 0.01 < Cs[np.argmax(nonzero > 0)] < 0.035
+assert 3 <= l1_used <= 9 and l1_cv > 0.9
+soft = lambda w_hat, lam: np.sign(w_hat) * max(abs(w_hat) - lam, 0)             # the soft threshold
+np.testing.assert_allclose([soft(2, 0.5), 2 / 1.5, soft(0.3, 0.5), 0.3 / 1.5], [1.5, 1.33, 0, 0.2], atol=5e-3)
+assert SelectFromModel(l1_model).fit(StandardScaler().fit_transform(wine.data), wine.target).threshold_ == 1e-5
+```
+
+Read the figure from left to right. At the far left, the penalty is so strong that the best model has no features at all: every weight is zero. As the penalty weakens, features enter one at a time, the most useful first. Here the path ranks the features by when they enter, and choosing `C` chooses how many to keep. (With correlated features, the order can change from one sample of the data to the next, and a feature can even leave the path again.) For the full three-class problem, `C` = 0.1 keeps `{python} l1_used` of the 13 features, and the model still reaches a cross-validated accuracy of `{python} pct(l1_cv, 0)`.
+
+In practice:
+
+- **Standardize first.** The penalty treats all weights alike, so without scaling it punishes features with small values, which need big weights, much more than features with large values (@sec-features-scaling).
+- **Choose `C` by cross-validation**, or let `LogisticRegressionCV` do it, then keep the features with nonzero weights. `SelectFromModel` wraps this up: for an L1-penalized model it keeps every feature whose weight is at least $10^{-5}$ in absolute value. (With several classes, it adds up the absolute weights of each feature across the classes first.)
+- **Expect instability with correlated features.** Among a group of correlated features, the lasso tends to keep one and drop the rest, and which one can change from one sample of the data to the next. Elastic net, which mixes the L1 and L2 penalties, keeps correlated groups together (@sec-generalization-regularization).
+
+::: {.callout-note title="Going deeper: L1 shines when most features are irrelevant" collapse="true"}
+How many training examples do you need when most of your features are noise? For L1-regularized logistic regression, the number grows only with the *logarithm* of the number of irrelevant features. Going from 100 to 10,000 irrelevant features barely changes it. For L2-regularized logistic regression, and any other method that isn't affected by rotating the feature space, the number can grow *linearly* in the worst case [@ng2004feature]. This is the formal version of the intuition: L1 can switch features off one at a time, while L2 spreads its attention across all of them.
+:::
+
+#### Tree-based importance
+
+A decision tree selects features as it grows. At every node it picks the split, on any feature, that reduces impurity the most, so a feature that never wins a split plays no part in the predictions. A random forest grows hundreds of trees, and each one differs for two random reasons [@breiman2001rf]: it's trained on a bootstrap sample of the rows, and at each split it considers only a random subset of the features. For classification that subset has $\sqrt{d}$ features (`max_features="sqrt"`, the default).
+
+After training, scikit-learn summarizes how much each feature helped as its *mean decrease in impurity* (MDI), sometimes called the Gini importance. For each tree, add up the impurity decreases of all the splits on feature $j$, each weighted by the share of the training examples that reached the split:
+
+$$
+\operatorname{MDI}_j = \sum_{\text{splits } t \text{ on } j} \frac{N_t}{N}
+\left[ I(t) - \frac{N_{t_L}}{N_t} I(t_L) - \frac{N_{t_R}}{N_t} I(t_R) \right].
+$$ {#eq-features-mdi}
+
+Here $N$ is the number of training examples (in a forest, those in the tree's bootstrap sample), $N_t$ is the number that reach node $t$, and $t_L$ and $t_R$ are its two children. $I$ is the impurity, Gini or entropy (@sec-decision-trees). The bracket is the split's gain, and the factor $N_t/N$ makes splits near the root count for more, because they act on more examples. Each tree's totals are scaled to add up to 1, the forest averages them over its trees, and the averages are scaled to add up to 1 again. @sec-features-example works through a split by hand.
+
+MDI comes free with every trained forest, which is why it's so widely used. It has two well-known problems.
+
+**It favors features with many distinct values** [@strobl2007bias]. MDI is computed on the training data, from splits the trees chose because they fit the training data. A continuous feature offers hundreds of candidate thresholds, and a deep tree can always find some that fit noise in its small nodes. A binary feature offers one threshold, so it has far fewer chances to get lucky. Here's a quick test with three informative features, made noisy by reassigning 30% of the labels at random (so about 15% end up wrong), and two columns of pure noise: one continuous, one a coin flip.
+
+```{python}
+#| label: features-mdi-bias
+from sklearn.datasets import make_classification
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.inspection import permutation_importance
+
+# 3 informative features, 30% of labels reassigned at random, two noise
+# columns: a continuous one and a 0/1 coin flip
+X_syn, y_syn = make_classification(n_samples=1000, n_features=3,
+                                   n_informative=3, n_redundant=0,
+                                   flip_y=0.3, random_state=0)
+noise_rng = np.random.default_rng(0)
+X_syn = np.c_[X_syn, noise_rng.normal(size=1000),
+              noise_rng.integers(0, 2, size=1000)]
+syn_names = ["x1", "x2", "x3", "random number", "random coin"]
+Xs_tr, Xs_te, ys_tr, ys_te = train_test_split(
+    X_syn, y_syn, test_size=0.3, random_state=0, stratify=y_syn)
+
+syn_forest = RandomForestClassifier(n_estimators=100, random_state=0)
+syn_forest.fit(Xs_tr, ys_tr)
+mdi = syn_forest.feature_importances_       # from the training data
+perm = permutation_importance(syn_forest, Xs_te, ys_te, n_repeats=20,
+                              random_state=0).importances_mean
+for name, a, b in zip(syn_names, mdi, perm):
+    print(f"{name:14s} MDI = {a:.3f}   permutation = {b:+.3f}")
+```
+
+```{python}
+#| include: false
+# The text's claims, with margins (values are printed from the run)
+assert mdi[3] > 4 * mdi[4] and mdi[3] > 0.08              # the random number gets real MDI
+assert mdi[3] > 0.4 * mdi[:3].min()                        # a sizable fraction of a real feature's
+assert abs(perm[3]) < 0.03 and abs(perm[4]) < 0.03         # permutation: about zero for both
+assert perm[:3].min() > 0.05                               # real features clearly positive
+```
+
+The random number collects `{python} pct(mdi[3], 0)` of the total MDI, `{python} f"{mdi[3] / mdi[4]:.0f}"` times as much as the random coin, and about `{python} pct(mdi[3] / mdi[:3].mean(), 0)` of what an average informative feature gets. Nothing about it is real: the trees split on it deep down, to fit the wrong labels. The last column, *permutation importance*, measures something different: how much the trained forest's accuracy on *held-out* data drops when we scramble that feature. It gives both noise columns about zero, and the informative features clear positive scores. The next section explains how it works.
+
+One-hot encoding has the opposite effect: it spreads a category's importance across many weak 0/1 columns, each of which can look unimportant. The categories MDI inflates are those with many levels encoded as a single column, which behave like continuous features.
+
+**Correlated features share importance.** If two features carry the same information, a tree splits on one or the other more or less at random, so the credit is divided between them, and each looks less important than the information it carries. We'll measure this in the next section, because permutation importance has a version of the same problem.
+
+### Permutation importance {#sec-features-permutation}
+
+Here's a simple way to ask a trained model how much it relies on a feature: break the feature, and see how much worse the model gets. "Breaking" means shuffling the feature's column in the held-out data, so each row gets another row's value. The column still holds the very same values, with the same mean and spread, but their link to the label is destroyed. If the model's score barely moves, the model wasn't using the feature. If it drops a lot, the model relied on it [@breiman2001rf; @fisher2019all].
+
+The procedure:
+
+1. Train the model on the training data.
+2. Score it on held-out data, such as a validation set. That's the *baseline* score $s$.
+3. For each feature $j$:
+   a. shuffle column $j$ of the held-out data, leaving the labels and every other column in place;
+   b. score the same model, without retraining, on the shuffled data;
+   c. repeat with $R$ different shuffles and average.
+
+The importance of feature $j$ is the average drop:
+
+$$
+\operatorname{PI}_j = s - \frac{1}{R} \sum_{r=1}^{R} s_{j,r} ,
+$$ {#eq-features-permutation}
+
+where $s_{j,r}$ is the score with column $j$ shuffled for the $r$-th time. For example, a forest that scores 0.99 on the validation data and 0.85 with one feature shuffled gets an importance of $0.99 - 0.85 = 0.14$ for that feature.^[These numbers are from @raschka-stat451-2020, lecture 13.] Repeating the shuffle, typically 5 to 50 times, smooths out the luck of any single shuffle, and the spread of the drops tells you how much to trust the average. An importance can even come out slightly negative: if the model barely uses a feature, a shuffle can improve the score by chance.
+
+Notice what stays fixed. The model is never retrained, and only one column of the held-out data changes at a time. That makes permutation importance cheap: $d \times R$ predictions on the held-out set, and no extra training.
+
+::: {.callout-note title="Going deeper: the out-of-bag version for random forests" collapse="true"}
+Random forests have a built-in version that needs no separate validation set [@breiman2001rf]. Each tree is trained on a bootstrap sample, which leaves out about $1/e \approx 36.8\%$ of the training examples on average (@sec-ensembles derives this). The examples a tree didn't see are its *out-of-bag* (OOB) examples. For each example, a vote among only the trees that didn't train on it gives a fair prediction. The fraction of examples those votes get right is the forest's *OOB accuracy*.
+
+For OOB importance, take each tree, count how many of its OOB examples it classifies correctly, then shuffle feature $j$ among those examples and count again. The drop, averaged over all trees, is the feature's importance. scikit-learn computes the OOB accuracy (`oob_score=True`) but not the OOB importance, so in practice people use a held-out set with `permutation_importance`, which works for any model.
+:::
+
+#### A variant: drop the column and retrain
+
+Instead of shuffling a feature, you can remove it and retrain the model without it, then compare validation scores. This is *drop-column importance*. It costs one extra training run per feature, $d + 1$ runs in all, so it's much more expensive. It also answers a different question. Permutation importance asks how much *this trained model* relies on the feature. Drop-column importance asks how much *this kind of model* needs it, given the other features, because the retrained model can learn to work around the missing column.
+
+#### Correlated features fool both
+
+What happens when two features carry the same information? Let's test it with a target that depends equally on $x_1$ and $x_2$, and a third feature $x_3$ that's a near-copy of $x_1$:
+
+```{python}
+#| label: features-correlated
+from sklearn.ensemble import RandomForestRegressor
+
+# y depends equally on x1 and x2; x3 is a near-copy of x1
+rng_c = np.random.default_rng(0)
+x1, x2 = rng_c.normal(size=1000), rng_c.normal(size=1000)
+y_cor = x1 + x2 + rng_c.normal(scale=0.5, size=1000)
+x3 = x1 + rng_c.normal(scale=0.1, size=1000)
+
+def forest_r2(X_a, y_a, X_b, y_b):
+    """Fit a random forest on (X_a, y_a); return it and its R^2 on b."""
+    rf = RandomForestRegressor(n_estimators=100, min_samples_leaf=5,
+                               random_state=0).fit(X_a, y_a)
+    return rf, rf.score(X_b, y_b)
+
+cor_res = {}
+for X_c in (np.c_[x1, x2], np.c_[x1, x2, x3]):
+    Xa, Xb, ya, yb = train_test_split(X_c, y_cor, test_size=0.3,
+                                      random_state=0)
+    rf, r2 = forest_r2(Xa, ya, Xb, yb)
+    pi = permutation_importance(rf, Xb, yb, n_repeats=10,
+                                random_state=0).importances_mean
+    # Drop-column importance of x1: retrain without column 0
+    _, r2_without = forest_r2(Xa[:, 1:], ya, Xb[:, 1:], yb)
+    d = X_c.shape[1]
+    cor_res[d] = (rf.feature_importances_, pi, r2 - r2_without)
+    print(f"{d} features: MDI {np.round(cor_res[d][0], 2)}, "
+          f"permutation {np.round(pi, 2)}, "
+          f"drop x1 {round(r2 - r2_without, 2) + 0.0:.2f}")
+```
+
+```{python}
+#| include: false
+mdi2, pi2, drop2 = cor_res[2]
+mdi3, pi3, drop3 = cor_res[3]
+assert pi3[0] < 0.7 * pi2[0] and pi3[0] < 0.7 * pi3[1]     # x1's permutation importance shrinks
+assert drop2 > 0.2 and abs(drop3) < 0.03                    # drop-column: large, then about zero
+assert mdi3[0] < mdi2[0] - 0.05 and mdi3[2] > 0.05          # MDI is shared with the copy
+assert abs(pi2[0] - pi2[1]) < 0.25                          # equal roles without the copy
+```
+
+With only $x_1$ and $x_2$, both features get large importances, as they should, since they play equal roles in the target. Add the near-copy $x_3$, and $x_1$'s permutation importance falls from `{python} num(pi2[0])` to `{python} num(pi3[0])`. Shuffling $x_1$ hurts less now, because the forest also splits on $x_3$, which still carries the same information. The MDI is shared out too. And the drop-column importance of $x_1$ falls from `{python} num(drop2)` to `{python} num(drop3)`: a forest retrained without $x_1$ uses $x_3$ instead and loses almost nothing.
+
+With correlated features, then, a low importance doesn't mean a feature is useless. It means the model can get the same information elsewhere. Two remedies help. You can group correlated features, say by clustering them on their correlations, and shuffle or drop each group together; mlxtend's permutation importance takes a `feature_groups` argument for this. Or you can keep one representative per group before computing importances. Linear models suffer from the same problem, under the name *multicollinearity*: their weights for correlated features become unstable, and the *variance inflation factor* measures how badly (@sec-regression-analysis).
+
+#### Pros and cons
+
+What permutation importance does well:
+
+- **It works for any model** and any metric you choose, because it only needs predictions and a score.
+- **It's computed on held-out data,** so it measures what the model relies on for new data, not what it used to memorize the training set. This is why it gave the noise columns zero in the MDI test above.
+- **It's easy to explain:** "if we scramble this column, accuracy drops by 3 points".
+
+What to watch for:
+
+- **The importances belong to one model.** A feature can matter a lot to one model and not at all to another. Compute them for a model worth explaining, ideally your best one; the importances of a poor model say little about the data.
+- **It needs held-out data,** and with a small validation set the drops are noisy. Report the spread over repeats, not only the average.
+- **Correlated features mask each other,** as we saw above.
+- **Shuffling creates impossible rows.** When features are related, a shuffled row can pair a tiny apartment with eight bedrooms, and the model is then judged on inputs it never saw anything like. Methods that shuffle each feature only among similar rows, or that retrain, avoid this extrapolation [@hooker2021unrestricted].
+- **Use it for selection with care.** If you drop features based on their importances on the test set, the test set has helped build the model, and its score is no longer a fair estimate. Compute the importances on a validation set, or on the validation folds of cross-validation, and keep the test set for the end.
+
+::: {.callout-tip title="Interview tip: permutation importance or SHAP?"}
+They answer different questions. Permutation importance is *global*: how much the model's score depends on each feature, over a whole dataset. SHAP values are *local*: for one prediction, how much each feature pushed it above or below the model's average prediction, with the pushes adding up exactly to the gap [@lundberg2020local]. Use permutation importance to decide which features to keep, or to check that the model relies on sensible ones. Use SHAP to explain one decision, such as why a particular order was flagged as likely late. Averaging the absolute SHAP values over many rows also ranks features globally, but it measures how much each feature *moves the predictions*, which isn't the same as how much it *helps the score* on new data (@sec-ensembles).
+:::
+
+### Recursive feature elimination {#sec-features-rfe}
+
+*Recursive feature elimination* (RFE) uses a model's own weights to prune features, one round at a time [@guyon2002gene]:
+
+1. Fit the model on all the current features.
+2. Rank the features by importance: the size of their weights for a linear model, or their importances for a tree model.
+3. Remove the `step` least important features (often only one).
+4. Refit on the remaining features and repeat, until `n_features_to_select` remain.
+
+Refitting after every round matters. When a feature is removed, the weights of the others change, especially of features correlated with it, so the ranking has to be recomputed each time. And ranking by the size of the weights only makes sense when the features share a scale, so standardize them first; otherwise a weight reflects its feature's units as much as its usefulness.
+
+Notice what RFE does *not* do: it never checks the model's accuracy while it eliminates. It trusts the weights to say which feature is least useful. Removing features one at a time and *scoring* each candidate removal is a different method, sequential backward selection (@sec-features-sequential). RFE needs only one fit per round, so with step 1, going from $d$ features down to $k$ takes $d - k$ fits, plus one final fit on the $k$ survivors.
+
+Let's run it on the wine data with the lecture's setup: 70% of the wines for training, standardized features, logistic regression, and one feature removed per round until 5 remain:
+
+```{python}
+#| label: features-rfe
+from sklearn.feature_selection import RFE
+
+# Standardize, then eliminate one feature per round until 5 remain.
+# RFE ranks features by their squared logistic regression weights.
+rfe = make_pipeline(StandardScaler(),
+                    RFE(LogisticRegression(), n_features_to_select=5,
+                        step=1))
+rfe.fit(Xw_tr, yw_tr)
+# rfe[-1] is the pipeline's last step: the fitted RFE
+print("kept:", wine_names[rfe[-1].support_].tolist())
+# ranking_: 1 for kept features; larger numbers were dropped earlier
+print("ranking:", rfe[-1].ranking_)
+```
+
+```{python}
+#| include: false
+class CountingLR(LogisticRegression):
+    """Logistic regression that counts how many times it is fitted."""
+    fits = 0
+    def fit(self, X, y, **kw):
+        CountingLR.fits += 1
+        return super().fit(X, y, **kw)
+make_pipeline(StandardScaler(), RFE(CountingLR(), n_features_to_select=5, step=1)).fit(Xw_tr, yw_tr)
+assert CountingLR.fits == (13 - 5) + 1 == 9
+rfe_kept = list(wine_names[rfe[-1].support_])
+assert len(rfe_kept) == 5 and sorted(rfe[-1].ranking_) == [1] * 5 + list(range(2, 10))
+assert set(rfe_kept) == {"alcohol", "flavanoids", "color intensity", "hue", "proline"}   # as in the notes
+```
+
+RFE keeps `{python} ", ".join(rfe_kept)`, and from now on the fitted pipeline's `transform` passes only those five columns to whatever comes next. These are the same five features the lecture's example found, with an older scikit-learn and a different solver, which is reassuring: the ranking reflects the data more than the software, though it also depends on the model and its penalty. The ranking also tells the story of the elimination: the feature ranked 9 went first, and the one ranked 2 was the last to go.
+
+RFE works with any model that exposes `coef_` or `feature_importances_`: linear and logistic regression, linear support vector machines (the setting in which RFE was introduced, to pick genes from gene-expression data [@guyon2002gene]), random forests and gradient boosting. For linear models it ranks by the squared weights, summed over classes when there are several. Generalized linear models, the family that includes linear and logistic regression (@sec-linear-models), are the traditional choice, because they're cheap to refit. A cheap model can even rank the features for an expensive one: in the next example, logistic regression chooses the features and $k$-nearest neighbors uses them.
+
+#### How many features to keep?
+
+RFE needs to be told how many features to keep, and nothing in it says what the right number is. The usual answer is cross-validation. `RFECV` runs the elimination inside each cross-validation fold, scores the model at every size, and keeps the size with the best average score, preferring fewer features when scores tie. Then it reruns RFE on all the training data to choose the features:
+
+```{python}
+#| label: features-rfecv
+from sklearn.feature_selection import RFECV
+
+# The scaler goes inside the model that RFE refits, so every fold
+# standardizes with its own training rows only. RFECV then needs to
+# be told where the weights live inside that pipeline.
+scaled_lr = make_pipeline(StandardScaler(), LogisticRegression())
+rfecv = RFECV(
+    scaled_lr,
+    importance_getter="named_steps.logisticregression.coef_",
+    cv=StratifiedKFold(5, shuffle=True, random_state=0))
+rfecv.fit(Xw_tr, yw_tr)
+res = rfecv.cv_results_        # scores for every number of features
+print("features kept:", rfecv.n_features_)
+```
+
+@fig-features-rfecv shows the curve behind that choice.
+
+```{python}
+#| label: fig-features-rfecv
+#| echo: false
+#| fig-cap: "Cross-validated accuracy of logistic regression on the wine training data as RFE keeps fewer features (5-fold CV, with the scaler refit inside every fold). The bars show one standard deviation across the five folds. Accuracy is flat from 13 features down to about 8, then falls off. The vertical line marks the size RFECV chooses."
+#| fig-alt: "Line plot of mean cross-validated accuracy against the number of features kept, from 1 to 13, with gray error bars. Accuracy is about 0.77 with one feature, rises steeply to above 0.9 with 2 to 4 features, and reaches a plateau of about 0.97 to 0.98 from 7 or 8 features up to 13. A dashed vertical line marks the chosen number of features near the left end of the plateau."
+fig, ax = plt.subplots(figsize=(4.6, 2.6))
+ax.errorbar(res["n_features"], res["mean_test_score"], yerr=res["std_test_score"],
+            fmt="o-", ms=3, color=COLORS[0], ecolor="0.7", capsize=2)
+ax.axvline(rfecv.n_features_, color=COLORS[1], ls="--", lw=1)
+ax.set(xlabel="number of features kept", ylabel="CV accuracy", xticks=range(1, 14))
+plt.show()
+```
+
+```{python}
+#| include: false
+# The caption and text: flat at the top, a fall-off with few features, a choice at the
+# left of the plateau (printed from the run)
+scores_rfecv = res["mean_test_score"]
+assert scores_rfecv[0] < 0.85 and scores_rfecv.max() > 0.95
+assert 5 <= rfecv.n_features_ <= 11 and scores_rfecv[-1] > scores_rfecv.max() - 0.03
+assert abs(scores_rfecv[0] - 0.77) < 0.06 and scores_rfecv[1:4].min() > 0.9 and scores_rfecv[7:].min() > 0.95   # alt text
+```
+
+Here RFECV keeps `{python} rfecv.n_features_` features, with a cross-validated accuracy of `{python} pct(scores_rfecv.max())`.
+
+The lecture went one step further and tuned the number of features together with the classifier that uses them, in one grid search over a pipeline. Here it is, with the scaler moved inside the pipeline, where it belongs:
+
+```{python}
+#| label: features-rfe-grid
+from sklearn.model_selection import GridSearchCV
+
+# Scaler, RFE with logistic regression, then k-nearest neighbors.
+# The grid tunes the number of features (13 means no selection)
+# and the number of neighbors. Each setting is named after its
+# pipeline step, two underscores, then the parameter.
+folds5 = StratifiedKFold(5, shuffle=True, random_state=0)
+neighbors = {"kneighborsclassifier__n_neighbors": [1, 3, 5, 7, 9]}
+pipe = make_pipeline(StandardScaler(),
+                     RFE(LogisticRegression(), step=1),
+                     KNeighborsClassifier())
+grid = GridSearchCV(pipe, {"rfe__n_features_to_select": range(1, 14),
+                           **neighbors}, cv=folds5)
+grid.fit(Xw_tr, yw_tr)
+print(grid.best_params_, f"CV accuracy = {grid.best_score_:.3f}")
+
+# For comparison: all 13 features, with the neighbors tuned the same way
+all_13 = GridSearchCV(make_pipeline(StandardScaler(),
+                                    KNeighborsClassifier()),
+                      neighbors, cv=folds5).fit(Xw_tr, yw_tr)
+print(f"test: selected = {grid.score(Xw_te, yw_te):.3f}, "
+      f"all 13 = {all_13.score(Xw_te, yw_te):.3f}")
+```
+
+```{python}
+#| include: false
+grid_test = grid.score(Xw_te, yw_te)
+all13_test = all_13.score(Xw_te, yw_te)
+n_test = len(yw_te)
+gap_wines = int(round((grid_test - all13_test) * n_test))
+assert n_test == 54 and len(grid.cv_results_["params"]) == 65
+assert grid.best_score_ > 0.95 and abs(gap_wines) <= 4
+```
+
+The selected model scores `{python} pct(grid_test)` on the test set, against `{python} pct(all13_test)` with all 13 features. The lecture found the same, and it's tempting to celebrate. But look at what the gap means: `{python} abs(gap_wines)` wines out of `{python} n_test`. And the cross-validated score of `{python} pct(grid.best_score_)` is the best of 65 configurations, so it's optimistic by construction (@sec-model-evaluation). The fair conclusion is that RFE found a smaller model that's at least as good, not that it made the model better.
+
+#### Pros and cons
+
+- **You control the size.** RFE delivers exactly as many features as you ask for. The flip side is that you have to choose that number, usually with cross-validation as above.
+- **It's cheap with linear models,** one fit per round.
+- **It judges features together, not one by one.** Each weight is fitted alongside all the others, so unlike a univariate filter, RFE sees a feature's contribution given the rest. It captures true interactions only if the model can represent them, though: a tree model can, and a plain linear model can't.
+- **It inherits the ranking model's blind spots.** A linear model's weights only reflect effects that are linear in the features. A feature that matters through a curve or an interaction can get a small weight and be eliminated, even if the model that will use the features could have exploited it.
+- **It never measures the metric you care about** during elimination. It trusts the weights.
+
+### Sequential feature selection {#sec-features-sequential}
+
+If you want the best subset of features, why not try them all? Because there are too many. Each feature is either in or out, so $d$ features have $2^d$ subsets, and $2^d - 1$ of them aren't empty. With 5 features, that's
+
+$$
+\binom{5}{1} + \binom{5}{2} + \binom{5}{3} + \binom{5}{4} + \binom{5}{5} = 5 + 10 + 10 + 5 + 1 = 31
+$$
+
+subsets. With the 13 wine features, it's 8,191. With 29 features, it's more than 536 million, and each subset needs a cross-validated score. *Sequential feature selection* approximates this exhaustive search with a greedy one.
+
+**Sequential backward selection (SBS)** starts with every feature and removes them one at a time:
+
+1. Start with all $d$ features.
+2. Make every subset with one feature removed. There are $d$ of them, each of size $d - 1$, so 29 features give 29 subsets of size 28. Score each one, by cross-validation or on a validation set, never on the training data.
+3. Keep the best of those subsets, which drops the feature that was missing from it. For example, if the subsets without features 1, 2 and 29 score 93%, 98% and 96%, the subset without feature 2 wins, and feature 2 is gone for good.
+4. Repeat from the new, smaller set.
+
+You can stop at a target number of features, or keep going down to a single feature, which takes $d - 1$ rounds, and then pick the best subset seen along the way. On a tie, take the smaller subset.
+
+**Sequential forward selection (SFS)** runs the other way. Start with no features. Try each feature on its own and keep the best. Then try each remaining feature alongside it and keep the best pair, and so on.
+
+How much work is that? Going forward from nothing to $k$ features, round $i$ tries the $d - i$ features not yet chosen, for $i = 0, \dots, k - 1$, so the total number of subsets scored is
+
+$$
+\sum_{i=0}^{k-1} (d - i) = kd - \frac{k(k-1)}{2} .
+$$ {#eq-features-sfs-cost}
+
+For the wine data, choosing 5 of 13 features takes $13 + 12 + 11 + 10 + 9 = 55$ subsets, or 275 fits with 5-fold cross-validation, against 8,191 subsets for the exhaustive search. Going all the way to $d$ features takes $d(d + 1)/2$ subsets, which grows like $d^2$ rather than $2^d$.
+
+```{python}
+#| include: false
+from itertools import combinations
+assert sum(comb(5, k) for k in range(1, 6)) == 31 == 2 ** 5 - 1
+assert 2 ** 13 - 1 == 8191 and 2 ** 29 - 1 == 536_870_911
+assert sum(13 - i for i in range(5)) == 5 * 13 - 5 * 4 // 2 == 55
+assert sum(100 - i for i in range(5)) == 490 == sum(range(96, 101))   # forward to 5; backward from 100 to 95
+assert sum(100 - i for i in range(95)) == 5035
+assert sum(13 - i for i in range(13)) == 13 * 14 // 2
+```
+
+#### Forward or backward?
+
+Which direction is cheaper depends on how many features you want to end with. Say you have 100 features:
+
+- **To keep 5,** forward selection needs 5 rounds, scoring $100 + 99 + 98 + 97 + 96 = 490$ subsets, all with at most 5 features. Backward selection would need 95 rounds, starting with models that use 99 features.
+- **To keep 95,** backward selection needs 5 rounds and the same 490 subsets, while forward selection would need 95 rounds and 5,035 subsets.
+
+So go forward when you want a few features, and backward when you want to keep most of them. Backward selection isn't cheap in general: it starts with the biggest models, and reaching a small subset takes many rounds.
+
+#### The nesting problem, and floating search
+
+Both directions are greedy, and they share a weakness called *nesting*. Once forward selection adds a feature, it never reconsiders it. Once backward selection removes one, it never comes back. A feature that looked best early on can block the best subset later.
+
+Here's a small example where forward selection gets stuck. The target is $y = x_1 + x_2$, plus a little noise, and a third feature is a noisy sum of the two, $x_3 = x_1 + x_2 + \text{noise}$. On its own, $x_3$ predicts $y$ far better than $x_1$ or $x_2$ does, so forward selection picks it first. But the best *pair* is $\{x_1, x_2\}$, which doesn't contain $x_3$. Forward selection can't undo its first choice, so it ends with a worse pair. Backward selection starts from all three, notices that $x_3$ adds nothing once $x_1$ and $x_2$ are present, and removes it. The worked example in @sec-features-example has the numbers.
+
+*Floating* search fixes nesting by letting the search backtrack [@pudil1994floating]. Sequential floating forward selection (SFFS) adds a feature as usual. Then it asks: would dropping one of the features already chosen give a better subset of that smaller size than any seen so far? If so, it drops it and asks again; if not, it goes back to adding. Sequential floating backward selection (SBFS) is the mirror image.
+
+Here's SFFS on the example above. It adds $x_3$, then $x_1$, which gives the pair $\{x_1, x_3\}$ with $R^2 = 0.954$. Dropping either one would leave a single feature no better than the best seen so far ($x_3$, at 0.952), so it keeps going and adds $x_2$. Now it asks again, and this time dropping $x_3$ leaves $\{x_1, x_2\}$ at 0.995, better than any pair seen so far (0.954). So it drops $x_3$, and the search has escaped the trap that caught plain forward selection.
+
+::: {.callout-note title="Going deeper: how the searches compare in experiments" collapse="true"}
+@pudil1994floating compared the classic searches with the optimal subsets on a 20-feature problem. Plain backward selection came close to the optimum, plain forward selection fell short for mid-sized subsets, and generalized versions that add or remove several features per step did better than plain forward selection, at several times the cost in time. In a later comparison of many search algorithms, sequential floating forward selection came out on top [@jain1997feature]. These are particular experiments, not laws: on other data the order can change, so treat the choice of search as one more thing to validate.
+:::
+
+#### In scikit-learn and mlxtend
+
+scikit-learn's `SequentialFeatureSelector` does forward or backward selection, scoring each candidate subset with cross-validation. You give it the number of features to keep, or set `n_features_to_select="auto"` with a tolerance `tol`, and it stops when adding a feature improves the score by less than `tol`. It has no floating variants, and it doesn't look back to choose the best size along the way. This example in the lecture uses a different split, 80% of the wines for training, and a 5-nearest-neighbor classifier choosing 5 features:
+
+```{python}
+#| label: features-sfs
+from sklearn.feature_selection import SequentialFeatureSelector
+
+Xs80_tr, Xs80_te, ys80_tr, ys80_te = train_test_split(
+    wine.data, wine.target, test_size=0.2, random_state=123,
+    stratify=wine.target)
+knn5 = make_pipeline(StandardScaler(),
+                     KNeighborsClassifier(n_neighbors=5))
+
+# Forward: add the feature that most improves 5-fold CV accuracy,
+# until 5 are chosen. Then the same in the backward direction.
+selected = {}
+for direction in ["forward", "backward"]:
+    sfs = SequentialFeatureSelector(knn5, n_features_to_select=5,
+                                    direction=direction, cv=5)
+    selected[direction] = sfs.fit(Xs80_tr, ys80_tr).get_support()
+    print(f"{direction:8s}", wine_names[selected[direction]].tolist())
+```
+
+```{python}
+#| include: false
+fwd_mask = selected["forward"]
+fwd_set, bwd_set = set(wine_names[fwd_mask]), set(wine_names[selected["backward"]])
+assert len(fwd_set) == len(bwd_set) == 5 and fwd_set != bwd_set
+sfs_test = knn5.fit(Xs80_tr[:, fwd_mask], ys80_tr).score(Xs80_te[:, fwd_mask], ys80_te)
+all_test = knn5.fit(Xs80_tr, ys80_tr).score(Xs80_te, ys80_te)
+assert len(ys80_te) == 36 and abs(sfs_test - all_test) <= 3 / 36 + 1e-9
+```
+
+The two directions agree on `{python} len(fwd_set & bwd_set)` of the 5 features and disagree on the rest, a reminder that greedy searches find a good subset, not *the* best one. On the 36 test wines, the five forward-selected features score `{python} pct(sfs_test)`, against `{python} pct(all_test)` with all 13: within a few wines of each other, with less than half the features.
+
+The lecture used mlxtend, whose `SequentialFeatureSelector` has more options: `floating=True` for the floating variants, and `k_features="best"` or `"parsimonious"` to choose the size for you (the second takes the smallest subset within one standard error of the best). mlxtend also has an `ExhaustiveFeatureSelector` for when $2^d$ is small enough.
+
+## Worked example {#sec-features-example}
+
+Four small calculations, each checked in code at the end of the section.
+
+**1. A variance threshold.** Eight rows of a color feature: blue, green, blue, blue, green, red, blue, green. One-hot encoding with `drop="first"` drops the first category in alphabetical order, blue, and keeps a column for green and one for red.
+
+- *Green* appears in 3 of 8 rows, so $p = 3/8$ and its variance is $\tfrac{3}{8} \times \tfrac{5}{8} = 15/64 = 0.234$.
+- *Red* appears in 1 of 8 rows, so $p = 1/8$ and its variance is $\tfrac{1}{8} \times \tfrac{7}{8} = 7/64 = 0.109$.
+
+With a threshold of $0.8 \times 0.2 = 0.16$, green stays and red goes. Red is 0 in 7 of the 8 rows, 87.5%, which is more than the 80% the threshold allows.
+
+**2. Impurity importance, by hand.** A node holds 15 training examples: 6 of class A and 9 of class B. Its entropy is
+
+$$
+H = -\left(0.4 \log_2 0.4 + 0.6 \log_2 0.6\right) = 0.971 \text{ bits}.
+$$
+
+A split on feature $x_1$ sends them three ways. (scikit-learn's trees only split two ways, but the arithmetic is the same.) The groups are $[0, 5]$, which is pure, $[5, 1]$, with entropy 0.650, and $[1, 3]$, with entropy 0.811. The decrease in impurity is the parent's entropy minus the children's, each weighted by its share of the 15 examples:
+
+$$
+0.971 - \left(\tfrac{5}{15} \times 0 + \tfrac{6}{15} \times 0.650 + \tfrac{4}{15} \times 0.811\right) = 0.971 - (0.260 + 0.216) = 0.495 .
+$$
+
+It's an easy calculation to slip on (my notes had 0.53), so check the weights: the answer is 0.495. If this node sat deeper in a tree and held 15 of the tree's 150 training examples, the split would add only a tenth as much, about 0.05, to feature $x_1$'s total, before the totals are scaled to sum to 1 (@eq-features-mdi).
+
+**3. Target encoding, with and without the leak.** Six orders from three restaurants:
+
+| Order | Restaurant | Late | Naive | Smoothed ($m = 2$) | Out of fold |
+|---|---|---|---|---|---|
+| 1 | A | 1 | 0.67 | 0.60 | 1.00 |
+| 2 | A | 1 | 0.67 | 0.60 | 0.50 |
+| 3 | A | 0 | 0.67 | 0.60 | 1.00 |
+| 4 | B | 0 | 0.00 | 0.25 | 0.00 |
+| 5 | B | 0 | 0.00 | 0.25 | 0.00 |
+| 6 | C | 1 | 1.00 | 0.67 | 0.33 |
+
+- **Naive:** A had 2 late orders out of 3, B none out of 2, and C 1 out of 1. Restaurant C's encoding is its only order's label.
+- **Smoothed:** the overall rate is 3/6 = 0.5. @eq-features-target-encoding with $m = 2$ gives A $(2 + 1)/(3 + 2) = 0.60$, B $(0 + 1)/(2 + 2) = 0.25$ and C $(1 + 1)/(1 + 2) = 0.67$. C is pulled toward 0.5, but its own label still lifts it above.
+- **Out of fold:** split the orders into two folds, odd-numbered and even-numbered. The odd orders, 1, 3 and 5, are encoded with averages from the even ones: A had 1 late out of 1, and B 0 out of 1. The even orders are encoded with averages from the odd ones: A had 1 late out of 2, B 0 out of 1, and C doesn't appear, so order 6 gets the odd fold's overall rate, 1/3.
+
+Look at order 6. Its out-of-fold encoding is 0.33, which has nothing to do with its own label. And orders 1 and 3, one late and one on time, get the same encoding: it no longer reveals their labels.
+
+**4. Forward versus backward selection.** Here are the numbers behind the nesting example of @sec-features-sequential. Let $x_1$ and $x_2$ be independent with variance 1. The target is $y = x_1 + x_2 + u$, and the third feature is $x_3 = x_1 + x_2 + e$, where the noises $u$ and $e$ have variances 0.01 and 0.09. So $\operatorname{Var}(y) = 2.01$ and $\operatorname{Var}(x_3) = 2.09$. We'll score each subset by its $R^2$, the fraction of the variance of $y$ that the best linear fit on that subset explains. For a single feature, $R^2$ is the square of its correlation with $y$:
+
+$$
+R^2 = \frac{\operatorname{Cov}(y, x_j)^2}{\operatorname{Var}(y) \operatorname{Var}(x_j)} .
+$$
+
+- $\{x_1\}$: $x_1$ is independent of $x_2$ and of the noise, so the only part of $y$ it moves with is itself, and $\operatorname{Cov}(y, x_1) = \operatorname{Var}(x_1) = 1$. So $R^2 = 1/(2.01 \times 1) = 0.498$. The same goes for $\{x_2\}$.
+- $\{x_3\}$: here the shared part is all of $x_1 + x_2$, so $\operatorname{Cov}(y, x_3) = \operatorname{Var}(x_1 + x_2) = 2$, and $R^2 = 2^2/(2.01 \times 2.09) = 0.952$.
+- $\{x_1, x_2\}$: the fit $x_1 + x_2$ misses only the noise $u$, so $R^2 = 1 - 0.01/2.01 = 0.995$.
+- $\{x_1, x_3\}$: $R^2 = 0.954$, and the same for $\{x_2, x_3\}$. The box below shows where that comes from. In short, $x_3$ carries $x_2$ only through a noisy sum, so the pair can't fully recover it.
+
+::: {.callout-note title="Derivation: the R squared of {x1, x3}" collapse="true"}
+Knowing $x_1$ and $x_3$ means knowing $s = x_3 - x_1 = x_2 + e$, a noisy reading of $x_2$. The best linear guess of $x_2$ from $s$ is $\beta s$ with $\beta = \operatorname{Cov}(x_2, s)/\operatorname{Var}(s) = 1/1.09$, the usual slope of a regression of $x_2$ on $s$. The variance of what it misses is $\operatorname{Var}(x_2) - \operatorname{Cov}(x_2, s)^2/\operatorname{Var}(s) = 1 - 1/1.09 = 0.09/1.09 = 0.083$. The noise $u$ in $y$ adds 0.01, so $0.093$ of the variance of $y$ stays unexplained, and $R^2 = 1 - 0.093/2.01 = 0.954$.
+:::
+
+Forward selection takes $x_3$ first (0.952 beats 0.498), then adds $x_1$ or $x_2$, and stops at 0.954. Backward selection starts from all three features, with $R^2 = 0.995$, because $x_3$ adds nothing once $x_1$ and $x_2$ are in. Removing $x_3$ keeps 0.995, while removing $x_1$ or $x_2$ drops to 0.954, so it removes $x_3$ and finds the best pair.
+
+The code checks all four by hand, then runs scikit-learn on each:
+
+```{python}
+#| label: features-example
+from sklearn.feature_selection import VarianceThreshold
+from sklearn.linear_model import LinearRegression
+
+# 1. Variance threshold on the one-hot colors
+colors8 = np.array([["blue"], ["green"], ["blue"], ["blue"],
+                    ["green"], ["red"], ["blue"], ["green"]])
+ohe = OneHotEncoder(drop="first", sparse_output=False).fit(colors8)
+sel = VarianceThreshold(threshold=0.8 * (1 - 0.8))
+sel.fit(ohe.transform(colors8))
+print("1.", ohe.get_feature_names_out(), sel.variances_.round(3),
+      "kept:", sel.get_support())
+
+# 2. Impurity decrease of the three-way split
+def entropy(counts):
+    """Entropy in bits of a node with these class counts."""
+    p = np.asarray(counts, dtype=float) / np.sum(counts)
+    p = p[p > 0]                        # an absent class adds nothing
+    return -np.sum(p * np.log2(p))
+
+children = [[0, 5], [5, 1], [1, 3]]
+decrease = entropy([6, 9]) - sum(np.sum(c) / 15 * entropy(c)
+                                 for c in children)
+print(f"2. impurity decrease = {decrease:.3f}")
+```
+
+```{python}
+#| label: features-example-2
+# 3. Target encoding of the six orders, with scikit-learn.
+# cv takes explicit folds: (fit rows, rows to encode) pairs.
+rest6 = np.array([["A"], ["A"], ["A"], ["B"], ["B"], ["C"]])
+late6 = np.array([1, 1, 0, 0, 0, 1])
+# Rows count from 0, so rows 0, 2, 4 are orders 1, 3, 5
+fold_a, fold_b = np.array([0, 2, 4]), np.array([1, 3, 5])
+# smooth is m in the formula; encodings_[0] lists A, B and C
+smoothed = TargetEncoder(smooth=2.0).fit(rest6, late6).encodings_[0]
+oof = TargetEncoder(smooth=0.0, cv=[(fold_b, fold_a), (fold_a, fold_b)])
+print("3. smoothed:", smoothed.round(2),
+      " out of fold:", oof.fit_transform(rest6, late6).ravel().round(2))
+
+# 4. Forward and backward selection on the nesting example
+# Noise standard deviations 0.3 and 0.1: variances 0.09 and 0.01
+rng_n = np.random.default_rng(0)
+x_a, x_b = rng_n.normal(size=(2, 2000))
+X_nest = np.c_[x_a, x_b, x_a + x_b + rng_n.normal(0, 0.3, 2000)]
+y_nest = x_a + x_b + rng_n.normal(0, 0.1, 2000)
+for direction in ["forward", "backward"]:
+    pick = SequentialFeatureSelector(
+        LinearRegression(), n_features_to_select=2, cv=5,
+        direction=direction).fit(X_nest, y_nest).get_support()
+    r2 = cross_val_score(LinearRegression(), X_nest[:, pick], y_nest,
+                         cv=5).mean()
+    kept = [f"x{j + 1}" for j in np.flatnonzero(pick)]
+    print(f"4. {direction:8s} keeps {kept}, R^2 = {r2:.3f}")
+```
+
+```{python}
+#| include: false
+# 1. Variances, kept columns and the slide's output column
+np.testing.assert_allclose(sel.variances_, [15 / 64, 7 / 64])
+np.testing.assert_allclose([15 / 64, 7 / 64], [0.234, 0.109], atol=5e-4)
+assert list(sel.get_support()) == [True, False]
+assert list(sel.transform(ohe.transform(colors8)).ravel()) == [0, 1, 0, 0, 1, 0, 0, 1]
+# 2. The corrected impurity decrease (the notes had 0.53)
+np.testing.assert_allclose([entropy([6, 9]), entropy([5, 1]), entropy([1, 3])], [0.971, 0.650, 0.811], atol=5e-4)
+np.testing.assert_allclose([6 / 15 * entropy([5, 1]), 4 / 15 * entropy([1, 3])], [0.260, 0.216], atol=5e-4)
+np.testing.assert_allclose(decrease, 0.495, atol=5e-4)
+np.testing.assert_allclose(15 / 150 * decrease, 0.05, atol=1e-3)
+assert abs(decrease - 0.53) > 0.03
+# 3. The table: naive, smoothed and out-of-fold encodings
+np.testing.assert_allclose(smoothed, [0.6, 0.25, 2 / 3])
+np.testing.assert_allclose(oof.fit_transform(rest6, late6).ravel(), [1, 0.5, 1, 0, 0, 1 / 3])
+fold_ids = np.array([0, 1, 0, 1, 0, 1])
+naive6 = mean_encode(rest6.ravel(), late6, rest6.ravel())
+np.testing.assert_allclose(naive6, [2 / 3, 2 / 3, 2 / 3, 0, 0, 1])
+# 4. The closed-form R^2 values, and what the code found
+v_y, v_3 = 2.01, 2.09
+np.testing.assert_allclose([1 / v_y, 4 / (v_y * v_3), 1 - 0.01 / v_y], [0.498, 0.952, 0.995], atol=5e-4)
+cov_13 = np.array([[1, 1], [1, v_3]]); c_13 = np.array([1, 2])           # Cov of (x1, x3); Cov with y
+r2_13 = c_13 @ np.linalg.solve(cov_13, c_13) / v_y
+np.testing.assert_allclose([r2_13, 1 - (0.09 / 1.09 + 0.01) / v_y], [0.954, 0.954], atol=5e-4)
+np.testing.assert_allclose(0.09 / 1.09, 0.083, atol=5e-4)
+fwd_pick = SequentialFeatureSelector(LinearRegression(), n_features_to_select=2, cv=5,
+                                     direction="forward").fit(X_nest, y_nest).get_support()
+bwd_pick = SequentialFeatureSelector(LinearRegression(), n_features_to_select=2, cv=5,
+                                     direction="backward").fit(X_nest, y_nest).get_support()
+assert fwd_pick[2] and list(bwd_pick) == [True, True, False]
+```
+
+## In code {#sec-features-code}
+
+### From scratch
+
+Two methods you might be asked to write in an interview. First, permutation importance, which needs only a fitted model with a `score` method:
+
+```{python}
+#| label: features-perm-scratch
+def perm_importance(model, X, y, n_repeats=10, seed=0):
+    """Mean and std of the score drop when each column is shuffled."""
+    rng = np.random.default_rng(seed)
+    baseline = model.score(X, y)
+    drops = np.empty((X.shape[1], n_repeats))
+    for j in range(X.shape[1]):
+        for r in range(n_repeats):
+            X_shuffled = X.copy()
+            # Shuffle column j only; the labels stay where they are
+            X_shuffled[:, j] = rng.permutation(X_shuffled[:, j])
+            drops[j, r] = baseline - model.score(X_shuffled, y)
+    return drops.mean(axis=1), drops.std(axis=1)
+```
+
+Let's run it on the wine data, with the random forest from the lecture's example: 100 trees, trained on 70% of the wines, and the importances computed on the other 30%. scikit-learn's version shuffles differently, so its numbers won't match ours exactly, but they should tell the same story:
+
+```{python}
+#| label: features-perm-wine
+wine_forest = RandomForestClassifier(n_estimators=100, random_state=0)
+wine_forest.fit(Xw_tr, yw_tr)
+print(f"accuracy: train {wine_forest.score(Xw_tr, yw_tr):.3f}, "
+      f"test {wine_forest.score(Xw_te, yw_te):.3f}")
+
+ours, ours_sd = perm_importance(wine_forest, Xw_te, yw_te,
+                                n_repeats=50)
+sk = permutation_importance(wine_forest, Xw_te, yw_te, n_repeats=50,
+                            scoring="accuracy", random_state=0)
+for j in np.argsort(-sk.importances_mean)[:6]:      # the top six
+    print(f"{wine_names[j]:16s} ours {ours[j]:.3f}  "
+          f"scikit-learn {sk.importances_mean[j]:.3f}")
+```
+
+```{python}
+#| label: fig-features-wine-importance
+#| echo: false
+#| fig-cap: "Two importance measures for the same random forest on the wine data. Left: impurity importance (MDI), computed from the training data and scaled to sum to 1. Right: permutation importance on the 54 test wines, the mean drop in accuracy over 50 shuffles, with bars showing one standard deviation."
+#| fig-alt: "Two horizontal bar charts sharing the 13 wine feature names, sorted by permutation importance. Left, MDI: every feature gets some importance, the largest between about 0.1 and 0.2. Right, permutation importance: a few features, including color intensity and proline, carry most of the importance, and some features are at zero."
+order_pi = np.argsort(sk.importances_mean)
+fig, (ax_m, ax_p) = plt.subplots(1, 2, figsize=(7.0, 3.2), sharey=True)
+ax_m.barh(range(13), wine_forest.feature_importances_[order_pi], color=COLORS[0])
+ax_m.set(yticks=range(13), yticklabels=wine_names[order_pi], xlabel="MDI (sums to 1)")
+ax_p.barh(range(13), sk.importances_mean[order_pi], xerr=sk.importances_std[order_pi],
+          color=COLORS[1], ecolor="0.4", capsize=2)
+ax_p.set(xlabel="drop in test accuracy")
+plt.show()
+```
+
+```{python}
+#| include: false
+pi_wine = sk.importances_mean
+top3 = wine_names[np.argsort(-pi_wine)[:3]]
+top3_text = f"{top3[0]}, {top3[1]} and {top3[2]}"
+n_zero = int((np.abs(pi_wine) < 1e-12).sum())
+r_tp_fl = np.corrcoef(wine.data[:, 5], wine.data[:, 6])[0, 1]           # total phenols, flavanoids
+wine_test_acc = wine_forest.score(Xw_te, yw_te)
+# The text: a near-perfect forest; color intensity and proline lead; several exact zeros;
+# total phenols at zero although it is strongly correlated with flavanoids; ours agrees
+assert wine_test_acc >= 52 / 54 and wine_forest.score(Xw_tr, yw_tr) == 1.0
+assert {"color intensity", "proline"} <= set(top3)
+assert n_zero >= 2 and r_tp_fl > 0.8
+assert wine_forest.feature_importances_.min() > 0 and 0.1 < wine_forest.feature_importances_.max() < 0.25   # alt text
+assert min(pi_wine[9], pi_wine[12]) > 0.04
+assert np.corrcoef(ours, pi_wine)[0, 1] > 0.9 and np.abs(ours - pi_wine).max() < 0.04   # agree within shuffle noise
+```
+
+The two implementations agree to within the noise of the shuffles. The forest classifies `{python} pct(wine_test_acc)` of the test wines correctly, and the three features it leans on most are `{python} top3_text`. The lecture's charts, from both mlxtend and scikit-learn, also have color intensity and proline near the top. @fig-features-wine-importance compares the two importance measures. Look at the zeros on the right: `{python} n_zero` features get an importance of exactly 0. Scrambling any one of them leaves the forest's test accuracy unchanged, on average over the 50 shuffles. That doesn't make them useless. Several are strongly correlated with features the forest does use: total phenols and flavanoids, for instance, have a correlation of `{python} num(r_tp_fl)`. When one of a correlated pair is scrambled, the forest can get much the same information from the other. The MDI panel on the left gives every feature some credit, because every feature won some splits during training.
+
+Next, sequential forward selection, written out. At each round it scores every remaining feature added to the chosen ones, by cross-validation, and keeps the best:
+
+```{python}
+#| label: features-sfs-scratch
+def forward_select(model, X, y, k, cv=5):
+    """Greedily choose k columns of X by cross-validated score."""
+    chosen, remaining = [], list(range(X.shape[1]))
+    while len(chosen) < k:
+        # Score each candidate added to the features chosen so far
+        scores = [cross_val_score(model, X[:, chosen + [j]], y,
+                                  cv=cv).mean() for j in remaining]
+        best = remaining[int(np.argmax(scores))]   # first best wins
+        chosen.append(best)
+        remaining.remove(best)
+    return sorted(chosen)
+
+ours_fwd = forward_select(knn5, Xs80_tr, ys80_tr, k=5)
+print("ours:        ", wine_names[ours_fwd].tolist())
+print("scikit-learn:", wine_names[selected["forward"]].tolist())
+```
+
+```{python}
+#| include: false
+assert ours_fwd == list(np.flatnonzero(selected["forward"]))     # same features, same tie rule
+assert abs(1 - np.exp(-10_000_000 / 2 ** 24) - 0.45) < 0.005         # Q10: 45% share a column
+```
+
+Both choose the same five features. It's no coincidence: scikit-learn's selector runs the same loop, with the same folds, and also keeps the first of several equally good candidates.
+
+### With scikit-learn: a complete feature pipeline
+
+In practice, the steps of this chapter come together in one `Pipeline`, so they're fitted on training data only and shipped with the model. Let's simulate orders like the ones in @sec-features-intuition. Each restaurant has a hidden preparation speed, lunch and dinner rushes slow things down, order values are skewed, and 20% of couriers are new and have no rating yet:
+
+```{python}
+#| label: features-orders
+def make_orders(n, seed=0):
+    """Simulate n food orders, each with a 0/1 'late' label."""
+    rng = np.random.default_rng(seed)
+    restaurant = rng.integers(0, 300, size=n)
+    # One hidden prep speed per restaurant, looked up for each order
+    speed = rng.normal(size=300)[restaurant]
+    hour = rng.integers(0, 24, size=n)
+    distance = rng.gamma(2.0, 1.5, size=n)       # km
+    value = np.exp(rng.normal(3.3, 0.6, size=n))     # dollars, skewed
+    new = rng.random(n) < 0.2                    # new couriers
+    rating = np.where(new, np.nan, rng.normal(4.6, 0.2, size=n))
+    rush = np.isin(hour, [12, 13, 18, 19, 20])
+    # A score that rises with each cause of lateness; the sigmoid
+    # turns it into the probability that the order is late
+    score = (-3 + 0.4 * distance + speed + rush + new
+             + 0.3 * np.log(value))
+    late = rng.random(n) < 1 / (1 + np.exp(-score))
+    return pd.DataFrame({"restaurant": restaurant.astype(str),
+                         "hour": hour, "distance": distance,
+                         "value": value, "rating": rating,
+                         "late": late.astype(int)})
+
+orders = make_orders(6000)
+X_ord, y_ord = orders.drop(columns="late"), orders["late"]
+```
+
+A `ColumnTransformer` applies a different step to each group of columns, and the pipeline adds the model:
+
+```{python}
+#| label: features-pipeline
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import FunctionTransformer
+
+folds = StratifiedKFold(5, shuffle=True, random_state=0)
+prep = ColumnTransformer([
+    # Median for missing ratings, plus a 0/1 "was missing" column
+    ("rating", SimpleImputer(strategy="median", add_indicator=True),
+     ["rating"]),
+    ("value", FunctionTransformer(np.log), ["value"]),  # tame the skew
+    ("distance", "passthrough", ["distance"]),
+    # 24 hours: few enough for one-hot; unseen values become all zeros
+    ("hour", OneHotEncoder(handle_unknown="ignore"), ["hour"]),
+    # 300 restaurants: cross-fitted target encoding
+    ("restaurant", TargetEncoder(cv=folds), ["restaurant"]),
+])
+model = make_pipeline(prep, StandardScaler(with_mean=False),
+                      LogisticRegression(max_iter=1000))
+auc = cross_val_score(model, X_ord, y_ord, cv=folds,
+                      scoring="roc_auc").mean()
+print(f"cross-validated AUC: {auc:.3f}")
+
+# Fit on everything, then score a new order from a brand-new restaurant
+model.fit(X_ord, y_ord)
+new_order = pd.DataFrame({"restaurant": ["new-restaurant"],
+                          "hour": [19], "distance": [6.0],
+                          "value": [42.0], "rating": [np.nan]})
+print(f"P(late) = {model.predict_proba(new_order)[0, 1]:.2f}")
+```
+
+```{python}
+#| include: false
+# How much each part of the pipeline adds: drop the restaurant column, or the indicator
+def ablate(transformers):
+    """CV AUC of the same pipeline with a different set of column steps."""
+    m = make_pipeline(ColumnTransformer(transformers), StandardScaler(with_mean=False),
+                      LogisticRegression(max_iter=1000))
+    return cross_val_score(m, X_ord, y_ord, cv=folds, scoring="roc_auc").mean()
+steps_all = prep.transformers
+auc_no_rest = ablate([t for t in steps_all if t[0] != "restaurant"])
+auc_no_ind = ablate([("rating", SimpleImputer(strategy="median"), ["rating"])] +
+                    [t for t in steps_all if t[0] != "rating"])
+assert auc > auc_no_rest + 0.03 and auc > auc_no_ind + 0.005 and auc > 0.7
+assert model.predict_proba(new_order)[0, 1] > 0.7                # "a high probability of being late"
+pi_ord = permutation_importance(model, X_ord, y_ord, n_repeats=5, random_state=0,
+                                scoring="roc_auc").importances_mean
+assert pi_ord.shape == (5,)                                    # one value per input column
+```
+
+The cross-validated AUC is `{python} num(auc, 3)`. Each part earns its place: without the restaurant column the AUC falls to `{python} num(auc_no_rest, 3)`, and without the missing-value indicator to `{python} num(auc_no_ind, 3)`. The new order from a brand-new restaurant gets a high probability of being late: it's 6 km away, at the 7 p.m. rush, with a courier who has no rating yet, and the unknown restaurant counts as average. Five details in the code are worth a second look:
+
+- **Every step is fitted inside each cross-validation fold,** because the whole chain is one model. The target encoder even cross-fits within each training fold.
+- **The new restaurant needs no special handling.** The target encoder gives an unseen category the overall late rate, and the one-hot encoder would turn an unseen hour into all zeros.
+- **The hour is one-hot encoded,** not turned into sine and cosine. Lateness here peaks twice a day, at lunch and at dinner, and one-hot columns let a linear model give each hour its own weight. A single sine-and-cosine pair can only describe one smooth wave per day.
+- **`StandardScaler(with_mean=False)`** scales without centering, because the one-hot columns arrive as a sparse matrix, and centering would fill it with nonzero values.
+- **Permutation importance works on the pipeline's inputs.** Called on the fitted pipeline with the original DataFrame, `permutation_importance` shuffles the raw columns, so you get one importance per original feature, however many columns it turns into inside. The 24 hour columns count as one feature.
+
+::: {.callout-note title="Going deeper: API changes that break old tutorials" collapse="true"}
+Much of the code you'll find online for these methods was written for older versions of scikit-learn. In version 1.9:
+
+- **L1 logistic regression** is `LogisticRegression(l1_ratio=1, solver="saga")`. The older `penalty="l1"` was deprecated in version 1.8 and goes away in 1.10. The `liblinear` solver now refuses problems with three or more classes, so old examples that use it on wine or iris fail.
+- **Random forests** default to `max_features="sqrt"` for classification. The old `"auto"`, which meant the same thing, was removed in version 1.3.
+- **`OneHotEncoder`** takes `sparse_output`, which replaced `sparse`.
+- **`TargetEncoder`**'s `shuffle` and `random_state` arguments are deprecated; pass a splitter as `cv` instead.
+- **`IterativeImputer`** is still experimental, so you must first run `from sklearn.experimental import enable_iterative_imputer`.
+:::
+
+## Practical notes {#sec-features-practical}
+
+### A workflow that avoids most mistakes
+
+1. **Split first.** Set aside the test data before you look closely at anything, and split by time or by group when the data calls for it (@sec-model-evaluation).
+2. **Start with a simple baseline** on a few obvious features, so you know what "good" looks like.
+3. **Build features inside a pipeline,** so every transform is fitted on training data and saved with the model.
+4. **Audit for leakage.** For each feature, write down when its value becomes known. Be suspicious of any score that jumps.
+5. **Select features only if you need to,** and inside cross-validation.
+6. **Explain the final model** with permutation importance on held-out data.
+7. **Ship the pipeline, not just the model,** and compute features at serving time with the same code.
+
+### How much each selection method costs
+
+For $d$ features, keeping $k$, with $F$-fold cross-validation where a method needs it:
+
+| Method | Model fits | Notes |
+|---|---|---|
+| Filter (correlation, $F$, MI) | 0 | one statistic per feature |
+| L1 path | one per value of $C$, times $F$ to choose it | the path ranks the features |
+| Tree importance (MDI) | 1 | free with the model, but biased |
+| Permutation importance | 1, plus $d \times R$ passes over held-out data | $R$ repeats per feature |
+| Drop-column importance | $d + 1$ | measures what the model family needs |
+| RFE, step 1 | $d - k + 1$ | `RFECV`: about $F \times d$, plus a final RFE |
+| Forward selection | $F \times \left(kd - k(k-1)/2\right)$ | cheap for small $k$ |
+| Backward selection | $F \times \sum_{i=0}^{d-k-1} (d - i)$ | cheap when $k$ is close to $d$ |
+| Exhaustive search | $F \times (2^d - 1)$ | only for small $d$ |
+
+### Select inside cross-validation
+
+Feature selection is part of training, so it belongs inside the cross-validation loop, as @sec-features-leakage showed. With many candidate features, the damage from selecting outside the loop can be enormous: on gene-expression data with more genes than patients, it produced error rates near zero even when the labels carried no information [@ambroise2002selection]. Put the selector in a pipeline, and if you need an unbiased estimate of the whole "select, then train" procedure, use nested cross-validation (@sec-model-evaluation).
+
+### Expect the selection to wobble
+
+Run selection on two different samples of the same data, and you'll often get different features, especially when features are correlated or the signal is weak. That doesn't necessarily mean the method failed. Several subsets can be about equally good. Before you read meaning into "the model chose feature 7", check how often it's chosen across cross-validation folds or bootstrap samples. Features chosen almost every time are the ones to trust. *Stability selection* turns this idea into a method with error guarantees [@meinshausen2010stability].
+
+### When not to bother
+
+Feature selection isn't always worth it. L1-regularized linear models and tree ensembles cope well with many weak or useless features, as the random forest in @fig-features-noise did. (The logistic regression in that figure used the default L2 penalty, which doesn't cope nearly as well; the Going deeper box in @sec-features-embedded explains why.) Selection often buys less accuracy than you'd hope. What it reliably buys is a cheaper, faster, simpler model. If accuracy is all you care about, check by cross-validation that selection helps before you add it. If cost, latency or explanations matter, selection is often worth a small loss of accuracy.
+
+::: {.callout-important title="In production"}
+Many production problems start in the features rather than in the model. A few habits help:
+
+- **Compute each feature once, the same way, at the right time.** Share one definition between training and serving (@sec-features-fit-on-train), and build training rows from the values as they were at prediction time (@sec-features-leakage). Feature stores help with both (@sec-feature-stores-serving).
+- **Version the transforms with the model.** The category list, the fill values and the target-encoding averages are part of the model. Retrain them together.
+- **Monitor the inputs.** Watch for new categories, rising rates of missing values and shifting distributions, which often show up in the features before they show up in the metrics (@sec-monitoring-mlops).
+:::
+
+## How it compares {#sec-features-compare}
+
+**Encoding a categorical feature with $q$ categories:**
+
+| | One-hot | Ordinal | Target (cross-fitted) | Hashing | Embedding |
+|---|---|---|---|---|---|
+| Columns | $q$ (sparse) | 1 | 1 per class (1 for binary or regression) | $k$, fixed | a few to a few hundred |
+| Uses the label | no | no | yes | no | yes, during training |
+| New categories | all zeros, or "infrequent" | a reserved code | the overall mean | a column, automatically | a default vector |
+| Best for | few categories, linear models | ordered categories; trees | many categories, any model | huge or growing vocabularies | neural networks, IDs |
+| Watch out for | the dummy trap; width | an invented order | leakage without cross-fitting | collisions | needs lots of data |
+
+**Selecting features:**
+
+| | Filter | L1 penalty | Tree MDI | Permutation | RFE | Sequential |
+|---|---|---|---|---|---|---|
+| Judges by | a statistic per feature | training with the penalty | impurity drops in training | held-out score drop | model weights | held-out score of subsets |
+| Sees features together | no | yes | yes | partly | yes | yes |
+| Cost | lowest | low | free | moderate | moderate | high |
+| Main pitfall | misses interactions | unstable among correlated features | favors many-valued features | correlated features mask each other | trusts the weights | greedy; expensive |
+
+## Interview questions {#sec-features-questions}
+
+::: {.callout-tip title="Q1 (easy). How would you encode a categorical feature?" collapse="true"}
+**Answer.** It depends on how many categories there are, whether they have an order, and which model will use them. With a handful of unordered categories, I'd one-hot encode, dropping one column if the model is an unregularized linear model with an intercept, to avoid the dummy-variable trap. If the categories have a real order, like sizes or star ratings, ordinal codes keep that order. Tree models often do fine with ordinal codes anyway, and gradient-boosting libraries can handle categories natively. With thousands of categories, one-hot gets too wide and too sparse, so I'd use target encoding with cross-fitting and smoothing, the hashing trick for huge or growing vocabularies, or learned embeddings in a neural network. Whatever I pick, I fit it on the training data and plan for categories that only appear in production.
+
+**Likely follow-up.** *What happens to a category the model has never seen?* That depends on the encoder. One-hot with `handle_unknown="ignore"` gives all zeros, so the model falls back on its baseline. Target encoding gives the overall mean. Hashing gives it a column automatically, and an embedding table needs a reserved "unknown" vector.
+:::
+
+::: {.callout-tip title="Q2 (easy). Which models need feature scaling, and why?" collapse="true"}
+**Answer.** Models that compare features with each other. Distance-based models, such as $k$-nearest neighbors, $k$-means and RBF-kernel SVMs, add up differences across features, so a feature in large units dominates the distance. Penalized models, such as ridge, the lasso and regularized logistic regression, apply one penalty to all weights, but a weight's size depends on its feature's units. Gradient descent converges slowly when features have wildly different scales, and PCA picks out the features with the largest variance. Trees and tree ensembles don't need scaling, because a split only depends on the order of a feature's values. Whatever the scaler, I fit it on the training data only, inside a pipeline.
+
+**Likely follow-up.** *Standardization or min-max scaling?* Standardization is the usual default. Min-max suits features with natural bounds, like pixel values, but one outlier squeezes all the ordinary values into a narrow range. With outliers, I'd use a robust scaler, based on the median and the interquartile range, or a log transform first.
+:::
+
+::: {.callout-tip title="Q3 (easy). What's the difference between filter, wrapper and embedded feature selection?" collapse="true"}
+**Answer.** Filters score each feature with a statistic, such as correlation, an ANOVA $F$ or mutual information with the label, without training the final model. They're fast, but blind to interactions and to how the model will use the features. Embedded methods select as a by-product of training: the lasso sets weights to zero, and trees only use the features they split on. Wrappers treat the model as a black box: they train it on candidate subsets and keep the subset with the best held-out score, as sequential selection does. They're the most faithful to the final model and the most expensive. In practice I'd use a filter to discard the plainly useless columns when there are thousands, then an embedded method or a wrapper.
+
+**Likely follow-up.** *Where does recursive feature elimination fit?* Some call it a wrapper, since it retrains the model many times; others call it embedded, since it ranks features by the model's weights rather than by a held-out score. Permutation importance is also often grouped with the wrappers. Strictly, it measures how much one trained model relies on each feature, and you can rank by it.
+:::
+
+::: {.callout-tip title="Q4 (easy). What is data leakage? Give an example." collapse="true"}
+**Answer.** Leakage is information in the training data that the model won't have when it makes real predictions, so offline scores look great and production performance disappoints. The classic case is a feature caused by the label, like a "refund issued" flag in a model that predicts late deliveries: refunds come after lateness. A subtler case is a feature computed with future data, such as a restaurant's average lateness over the whole dataset, including orders placed after the one being predicted. Leakage can also come from the process: fitting a scaler or a feature selector on all the data before cross-validating, or splitting time-ordered data at random. My test for every feature is: at the moment of prediction, would this exact value exist?
+
+**Likely follow-up.** *How would you detect it?* Distrust scores that are too good for the problem, inspect any feature that dominates the importances, write down when each feature becomes known, validate on data from a later period, and compare offline with online performance early.
+:::
+
+::: {.callout-tip title="Q5 (medium). Why does L1 regularization produce sparse models while L2 doesn't?" collapse="true"}
+**Answer.** Look at what each penalty does to a single weight. With L1, a weight that would be $\hat{w}$ without the penalty becomes $\operatorname{sign}(\hat{w})\max(\lvert \hat{w}\rvert - \lambda, 0)$: the penalty subtracts a constant and stops at zero, so any weight whose pull from the data is weaker than $\lambda$ lands exactly at zero. With L2, the weight becomes $\hat{w}/(1 + \lambda)$: it shrinks in proportion, and never reaches zero. Geometrically, the L1 constraint region is a diamond with corners on the axes, and the loss contours usually touch it first at a corner, where some weights are zero. Because the penalty treats all weights alike, I'd standardize first and choose $\lambda$, or scikit-learn's inverse $C$, by cross-validation.
+
+**Likely follow-up.** *What does the lasso do with two highly correlated features?* It tends to keep one and zero out the other, and which one it keeps can flip between samples of the data, which makes the selection unstable. Elastic net, which adds some L2 penalty, keeps correlated features together.
+:::
+
+::: {.callout-tip title="Q6 (medium). How does target encoding work, how can it leak, and how do you prevent that?" collapse="true"}
+**Answer.** Target encoding replaces each category with the average label of its training rows, usually shrunk toward the overall average: $(n_c \bar{y}_c + m \bar{y})/(n_c + m)$, so small categories don't get extreme values. It leaks because each training row's own label goes into its category's average. A category with one row is encoded as that row's label, so the model learns to trust the encoding too much, and it falls apart on new data. Smoothing reduces the leak but doesn't remove it. The fix is cross-fitting: split the training data into folds and encode each fold with averages from the other folds, so no row sees its own label. Test and production rows use averages from all the training data. scikit-learn's `TargetEncoder` does this in `fit_transform`, and CatBoost uses ordered target statistics for the same purpose.
+
+**Likely follow-up.** *Why isn't smoothing alone enough?* Every row's label still pulls its own category's average toward itself, and the pull is strongest exactly where it does the most damage, in small categories. In the city example, smoothing raised the test AUC but still left it below the model that ignored the city.
+
+**Red flag.** Computing the encodings on the whole dataset, test rows included, before splitting.
+:::
+
+::: {.callout-tip title="Q7 (medium). A random forest ranks a column of random numbers among its most important features. What's going on?" collapse="true"}
+**Answer.** That's the built-in impurity importance, MDI. It sums up how much each feature reduced impurity during training, so it's computed on the training data, from splits chosen because they fit the training data. A continuous column offers hundreds of thresholds, and deep trees use some of them to fit noise in small nodes, so it collects importance it doesn't deserve. Features with few values, like a coin flip, have far fewer chances. The fix is permutation importance on held-out data: shuffle the column in a validation set and measure the drop in score. A noise column then gets about zero, because the patterns it fit don't hold up on new data.
+
+**Likely follow-up.** *What if permutation importance on held-out data also ranks an ID-like column highly?* Then the column truly predicts the label on new data, which for an ID is suspicious. I'd look for leakage: maybe the IDs were assigned by source, time or outcome. In the KDD Cup 2008 breast-cancer data, patient IDs were highly predictive, most likely because they came in ranges by data source, and the sources had different cancer rates.
+:::
+
+::: {.callout-tip title="Q8 (medium). How does permutation importance work, and what are its pitfalls?" collapse="true"}
+**Answer.** Take a trained model and held-out data, and record the score. Then, for each feature, shuffle that column, which destroys its link with the label but keeps its distribution, and score the same model again, without retraining. The drop in score is the feature's importance, averaged over several shuffles. It works for any model and any metric. Its pitfalls: correlated features mask each other, because when one is shuffled the model still gets the information from its twin, so both can look unimportant. Shuffling can create unrealistic rows, so the model is judged on inputs unlike anything it was trained on. The importances describe one model, not the data. And with a small validation set the results are noisy, so I report the spread over repeats.
+
+**Likely follow-up.** *How would you handle correlated features?* Group them, for instance by clustering their correlations, and shuffle or drop each group together. Or use a conditional permutation, which shuffles a feature only among rows with similar values of the others. Dropping one feature at a time doesn't help: drop-column importance has the same blind spot, because the retrained model leans on the twin.
+:::
+
+::: {.callout-tip title="Q9 (medium). Forward or backward selection? What do they cost?" collapse="true"}
+**Answer.** Forward selection starts with no features and adds, each round, the one that most improves the cross-validated score. Backward selection starts with all of them and removes, each round, the one whose removal hurts least. To end with $k$ of $d$ features, forward selection scores $kd - k(k-1)/2$ subsets, each with $F$ cross-validation fits. Backward selection needs $d - k$ rounds, starting from the biggest models. So forward is cheaper when you want a few features and backward when you keep most of them. Both are greedy and suffer from nesting: a decision is never revisited. Floating variants fix that by trying to undo earlier steps after each one.
+
+**Likely follow-up.** *Why not try every subset?* There are $2^d - 1$ of them: 31 for 5 features, 8,191 for 13, and over half a billion for 29, each needing a cross-validated score.
+:::
+
+::: {.callout-tip title="Q10 (medium). A categorical feature has 10 million values, such as user IDs. How would you represent it?" collapse="true"}
+**Answer.** One-hot encoding would mean 10 million mostly empty columns, and new users arrive constantly, so I'd use one of three options. The hashing trick maps each ID to one of $k$ columns with a hash function: memory is fixed, new IDs work immediately, and there's no vocabulary to maintain. The cost is collisions. A given ID shares its column with another one with probability about $1 - e^{-q/k}$, so with $k = 2^{24}$ columns, about 45% of 10 million IDs share a column. For a neural network, I'd learn an embedding per ID, often hashed into a fixed-size table for the same reasons. For a tree model, I'd use cross-fitted target or count encoding. In every case I'd also think about whether the ID itself generalizes: rare IDs have little data, so features *about* the user, such as their recent activity, often matter more than the ID.
+
+**Likely follow-up.** *How do you choose the number of hash buckets?* As large as memory allows, then check validation performance at a few sizes. Collisions among rare IDs cost little, because those IDs have little data anyway. Frequent IDs matter more, and some systems give the most frequent ones dedicated slots and hash only the long tail.
+:::
+
+::: {.callout-tip title="Q11 (hard). Your features include counts over recent windows, such as a user's purchases in the last 30 days. How do you build the training set without leaking?" collapse="true"}
+**Answer.** Every training example needs a timestamp, the moment the prediction would have been made, and every feature must be computed only from events before that moment. So the 30-day window ends at the prediction time, not at the date the data was extracted. This is a point-in-time join, and feature stores exist partly to do it reliably. The label must come from after the prediction time, in a window that doesn't overlap the features. I'd also match production's delays: if a feature is computed by a nightly batch job, then at serving time it can be up to a day old, and the training rows should use the same stale values, or the model learns to rely on freshness it won't get. Finally, I'd validate with a time-based split, training on earlier periods and testing on later ones.
+
+**Likely follow-up.** *How would you check that it worked?* Recompute a sample of the features with the production code at the logged prediction times, and compare them with the training values. Any difference is skew or leakage.
+:::
+
+::: {.callout-tip title="Q12 (hard). Someone picked the 20 best of 5,000 genes with a t-test on all 100 patients, then cross-validated a classifier on those 20 genes and got 95% accuracy. Is that believable?" collapse="true"}
+**Answer.** No, the estimate is biased, possibly enormously. The t-tests saw every patient's label, including the patients that later served as validation data, so every validation fold helped choose the features. With 5,000 genes and 100 patients, some genes line up with the labels by chance, and selecting them on all the data guarantees the validation folds look good. Studies of exactly this mistake found near-zero error rates even with labels that carried no information [@ambroise2002selection]. The fix is to put the selection inside the cross-validation loop: in each fold, run the t-tests on the training part only, then evaluate on the held-out part. For an unbiased estimate after tuning how many genes to keep, use nested cross-validation.
+
+**Likely follow-up.** *How would you convince them?* Shuffle the labels and rerun their exact procedure. If it still reports high accuracy on labels that mean nothing, the procedure is broken.
+:::
+
+## Common mistakes {#sec-features-mistakes}
+
+I made each of these mistakes in my own notes while preparing for interviews. They're common, so here they are in one place, each with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: thinking a high-variance feature carries more information"}
+A feature that never varies is useless, so it's tempting to think that more variation means more information. But variance ignores the label and depends on units: convert meters to kilometers and the variance falls by a factor of a million, with no information lost. A variance threshold only removes constant or nearly constant columns (@sec-features-filter).
+:::
+
+::: {.callout-warning title="Mistake: listing L2 regularization as a feature selector"}
+L1 and L2 are taught together, so they're easy to file together. Only L1 sets weights exactly to zero. L2 shrinks every weight and keeps every feature (@sec-features-embedded).
+:::
+
+::: {.callout-warning title="Mistake: thinking RFE checks the accuracy after each removal"}
+"Remove a feature and see what happens to the score" sounds like what elimination should mean. RFE never looks at the score while it eliminates. It refits the model and drops the feature with the smallest weight or importance. Scoring each possible removal is sequential backward selection, a different and more expensive method (@sec-features-rfe).
+:::
+
+::: {.callout-warning title="Mistake: blaming one-hot encoding for inflated impurity importance"}
+One-hot encoding *spreads* a category's importance across many weak 0/1 columns, so it hides importance rather than inflating it. What MDI inflates is features with *many distinct values*: continuous features, and categories with many levels encoded as one column. The mix-up is easy to make because one-hot encoding is where categories and trees usually meet (@sec-features-embedded).
+:::
+
+::: {.callout-warning title="Mistake: computing permutation importance on the training data"}
+Shuffling the training data seems natural, since it's the data the model knows. But on training data, permutation importance rewards features the model used to memorize, as MDI does. Shuffle the held-out data, one column at a time, with the labels left in place (@sec-features-permutation).
+:::
+
+::: {.callout-warning title="Mistake: choosing features with the test set"}
+My notes said a validation set isn't needed for permutation importance, because the example computed it on the test set. That's fine for explaining a finished model. But once you drop features based on test-set importances, the test set has helped build the model, and its score is no longer trustworthy. Select on validation data or inside cross-validation (@sec-features-permutation).
+:::
+
+::: {.callout-warning title="Mistake: saying logistic regression needs linearly separable classes"}
+Logistic regression works fine when classes overlap: it outputs probabilities precisely for that case. Perfectly separable classes are the awkward case, because without regularization the weights grow without bound. The straight decision boundary makes the claim sound plausible. What limits RFE with a linear model is something else: its weights only capture linear effects (@sec-features-rfe).
+:::
+
+::: {.callout-warning title="Mistake: calling backward selection the cheaper direction"}
+Backward selection starts with the biggest models and needs many rounds to reach a small subset, so it's the expensive direction when you want only a few features. Forward is cheaper then, and backward when you keep most. Because backward selection often finds better subsets, it's easy to credit it with every advantage (@sec-features-sequential).
+:::
+
+::: {.callout-warning title="Mistake: saying exactly a third of the data is out of bag"}
+"About a third" gets rounded into "always a third". On average a bootstrap sample leaves out $(1 - 1/n)^n \approx 1/e = 36.8\%$ of the examples, and the actual fraction varies from tree to tree (@sec-features-permutation).
+:::
+
+::: {.callout-warning title="Mistake: using PCA to stop a tree from overfitting"}
+PCA reduces dimensions, and fewer dimensions can mean less overfitting, so it sounds like a fix. But a tree trained on PCA components can grow as deep and overfit as badly, because PCA doesn't limit depth. PCA also ignores the label, so the directions it keeps aren't necessarily the predictive ones. It can help or hurt a tree's accuracy; some methods, such as rotation forests, even use it on purpose. To stop a tree from overfitting, limit its depth or leaf size, prune it, or average many trees (@sec-decision-trees).
+:::
+
+::: {.callout-warning title="Mistake: fitting a transform before splitting the data"}
+Standardizing the whole training set once, then running grid search, saves a line of code, and my notes' source did exactly that. But then every validation fold has shaped the scaler. The same goes for imputers, encoders and selectors. Put them in a pipeline so each fold fits its own, and reuse the fitted values at serving time (@sec-features-fit-on-train).
+:::
+
+## Cheat sheet {#sec-features-cheatsheet}
+
+| Concept | Formula or fact |
+|---|---|
+| Golden rule | fit every transform on training data; reuse the fitted values everywhere; ship the pipeline |
+| Scaling | needed for distances, penalties, gradient descent, PCA; not for trees. Standardize $(x - \mu)/\sigma$; robust $(x - \text{median})/\text{IQR}$ |
+| Skewed features | $\log(1 + x)$; Box–Cox ($x > 0$), Yeo–Johnson (any sign); quantile transform |
+| Polynomial features | degree 2: $d(d + 3)/2$ columns; degree $\leq p$: $\binom{d + p}{p}$ terms, including the constant |
+| Cyclical | hour $h \to (\sin 2\pi h/24, \cos 2\pi h/24)$ |
+| One-hot | $q$ sparse columns; drop one for unregularized linear models; plan for unseen categories |
+| Target encoding | $(n_c \bar{y}_c + m \bar{y})/(n_c + m)$; cross-fit the training rows, or it leaks |
+| Hashing | column $= h(c) \bmod k$; $P(\text{collision}) \approx 1 - e^{-(q-1)/k}$ |
+| Leakage test | would this exact value exist at the moment of prediction? |
+| Variance threshold | $p(1 - p)$ for 0/1 features; ignores the label and depends on units |
+| Mutual information | $H(Y) - H(Y \mid X)$; the information gain of a split on the feature |
+| L1 selects | soft threshold $\operatorname{sign}(\hat{w})\max(\lvert \hat{w}\rvert - \lambda, 0)$; L2 only shrinks, to $\hat{w}/(1 + \lambda)$ |
+| MDI | $\sum \frac{N_t}{N} \Delta I$ over a feature's splits; training data; favors many-valued features |
+| Permutation importance | baseline score minus score with one column shuffled, on held-out data |
+| RFE | refit, drop the smallest weight, repeat; $d - k + 1$ fits; choose $k$ with `RFECV` |
+| Sequential selection | forward: $kd - k(k-1)/2$ subsets; exhaustive: $2^d - 1$; floating search undoes greedy steps |
+| Five things to remember | good features often beat a better algorithm; leaks look like wins; select inside cross-validation; prefer permutation importance on held-out data; correlated features share and mask importance |
+
+## Further reading {#sec-features-reading}
+
+- @guyon2003introduction is the classic introduction to feature selection, and @kohavi1997wrappers introduced wrappers. @guyon2002gene introduced recursive feature elimination, and @pudil1994floating the floating searches.
+- @kuhn2019feature is a book-length, practical treatment of feature engineering and selection.
+- @breiman2001rf introduced permutation importance for random forests, and @fisher2019all generalized it to any model. @strobl2007bias show why impurity importance is biased, and @hooker2021unrestricted why permuting correlated features forces a model to extrapolate.
+- @micci2001preprocessing introduced smoothed target encoding, and @weinberger2009hashing analyzed the hashing trick.
+- @kaufman2011leakage define leakage and collect many real cases, and @kapoor2023leakage document how widespread it is in published research. @huyen2022dmls, chapter 5, covers feature engineering and leakage in production systems.
+- @hastie2009esl, Sections 3.3 and 3.4, and @james2023islp, Sections 6.1 and 6.2, cover subset selection and the lasso.
+- Sebastian Raschka's lecture notes [@raschka-stat451-2020], lecture 13, cover the same selection methods with many worked figures.

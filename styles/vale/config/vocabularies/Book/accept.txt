@@ -155,3 +155,15 @@ Waunakee('s)?
 mlxtend
 polars
 dtypes?
+[Ii]mputers?
+[Ii]nterquartile
+[Ww]insoriz(e|ed|es|ing)
+[Dd]iscretization
+[Mm]issingness
+AUCs
+PCA's
+[Uu]nivariate
+Pudil
+[Ff]lavanoids
+[Mm]ulticollinearity
+nats
