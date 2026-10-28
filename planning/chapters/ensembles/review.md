@@ -82,3 +82,20 @@ Checked and found correct by the reviewer, besides the above: the scikit-learn d
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 27 Oct 2026. Two hand-over questions are still open: whether to add that AdaBoost often reduces variance too, and whether to spot-check the chapter against ESL and ISLP.
+
+## Platform robustness, 27 Oct 2026
+
+CI on Linux x86_64 failed the stacking check `naive_acc == tree_acc and np.isclose(naive_acc, 0.780)`, which passes on the arm64 Mac. The cause is how scikit-learn breaks exact ties between candidate splits. Its Gini score, `-w_r * imp_r - w_l * imp_l`, can be compiled with a fused multiply-add on arm64 but not on x86_64. So when two splits tie exactly, the Mac breaks the tie by rounding and Linux by feature order. Unpruned trees meet such ties in their small nodes, and so do the forests, bagging and stacking built on them. Regression trees are safer: fusing changes nothing in their squared-error score, so they shift only where the data itself differs in the last bits.
+
+The fix: every number in the prose that comes from a fitted model is now printed with inline code, and the hidden checks assert only the qualitative claim, with a margin. Exact checks remain for the hand calculations (the four houses, the XGBoost numbers, the vote, the bootstrap table, $\alpha$ values) and for two structural facts: the naive stack copies the tree for *any* input (its other two weights can't outvote the tree's column, by a margin of more than 1.6 logits on all seven datasets), and our gradient boosting matches scikit-learn's, since both run the same tree code on the same inputs with the same random stream. The margins were tested by rerunning each claim with other estimator seeds, which change the tie-breaking, and with 1e-9 noise on the inputs. As a last check, the chapter's code was run end to end with every scikit-learn estimator's integer seed shifted by 1, 2, 3 and 7, keeping the data and splits. Every check passed except the exact match between our gradient boosting and scikit-learn's, which shares one random stream by design, so it has to fail when only one side's seed moves.
+
+| Claim | Before | Now |
+|---|---|---|
+| `max_features` figure | "at 4 features", "4 to 7 come close", "about 8% higher"; alt text with exact values | best count, the 4-to-7 spread and the bagging excess printed inline; alt text qualitative. The best count was 4 to 6 across seeds |
+| AdaBoost round 3 | "11 of the 19 triangles", "only 0.18" | counts and $\varepsilon_3$ printed inline (stable across seeds) |
+| learning-rate figure | alt text "about 5", "around 90", "around 200" trees | "within the first 10", "about a hundred", "a few hundred"; boosting-vs-forest errors printed inline |
+| bagging from scratch | "within a percentage point" | the gap is printed inline; it ranged from 0.8 to 2.4 points across tree seeds, so the check allows 3 |
+| AdaBoost vs scikit-learn | "the same predictions", "about 86%" | share of matching predictions, stump and ensemble accuracy printed inline |
+| seven-model table | "4 to 6 points"; "at least as well as plain bagging"; "within a point" | gain range inline; "just ahead of / level with / just behind" chosen in code; "close to" |
+| stacking | "0.780"; "ahead by 5 test examples out of 500"; "within a point ... sometimes ahead and sometimes behind" | no accuracy in the how-it-works text; the gap in examples, the six-dataset spread and the ahead/behind wording are printed from the code |
+| calibration | AdaBoost's range asserted within 0.25 to 0.75 | within 0.2 to 0.8; the forest's Brier gain held for nine seeds |
