@@ -16,8 +16,8 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 7 | Generalization: bias–variance, double descent & regularization (`generalization`) | 11 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 54 printed pages |
 | 8 | Model evaluation & selection: holdout, bootstrap, cross-validation, tuning, comparing models (`model-evaluation`) | 19 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 65 printed pages |
 | 9 | Metrics & imbalanced data (`metrics-imbalance`) | 7 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
-| 10 | Feature engineering & feature selection (`features`) | 13 | 8 | Claude | 2026-10-27 | drafted, verified (asserts hold under the noise and tie tests), test-read and technically reviewed; 69 printed pages; awaiting your review |
-| 11 | Linear models: least squares, logistic & softmax regression, GLMs (`linear-models`) | 15 | 8 | Claude | 2026-10-27 | drafted, verified, test-read and technically reviewed; awaiting your review; 69 printed pages |
+| 10 | Feature engineering & feature selection (`features`) | 13 | 9 | Claude | 2026-10-28 | approved and merged 28 Oct 2026; 69 printed pages; 2 open questions in review.md |
+| 11 | Linear models: least squares, logistic & softmax regression, GLMs (`linear-models`) | 15 | 9 | Claude | 2026-10-28 | approved and merged 28 Oct 2026; 69 printed pages; 3 open questions in review.md |
 | 12 | Generative classifiers: GDA & Naive Bayes (`generative-classifiers`) | 15 | 0 |  | 2026-10-24 |  |
 | 13 | Kernel methods & SVMs (`kernels-svm`) | 9 | 0 |  | 2026-10-24 |  |
 | 14 | Decision trees (`decision-trees`) | 10 | 8 | Claude | 2026-10-26 | **pilot**: rewritten in the new voice with commented code; verified, test-read and technically reviewed; awaiting your review |

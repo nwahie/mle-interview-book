@@ -99,4 +99,4 @@ After both reviews, the 97-run robustness test passes with no failures, Vale sho
 
 ## Author review (step 9)
 
-_Pending._
+Approved for merging by the author and merged into main on 28 Oct 2026. Two hand-over questions are still open: the voice around Raschka's wine examples and "my notes", and whether training-serving skew and point-in-time joins belong mostly in chapters 30 and 31.
