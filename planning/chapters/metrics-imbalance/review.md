@@ -116,7 +116,7 @@ The author approved the chapter for merging and answered the open questions:
 2. **Yes to the calibration-slope box**, as the technical reviewer suggested. Added: calibration-in-the-large and the calibration slope, with the fraud model, the simulation's true probabilities and two damaged copies.
 3. **The simulated fraud dataset is fine** as the running example.
 
-Main was merged into the branch first (240c4bc, by the main session), bringing in chapters 10 and 11.
+Main was merged into the branch first (240c4bc, by the main session), bringing in chapters 10 and 11. The branch, with both additions, was merged into main on 28 Oct 2026.
 
 ### Checks on the additions
 

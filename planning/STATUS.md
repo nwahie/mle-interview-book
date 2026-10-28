@@ -15,7 +15,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 6 | Regression analysis: inference, diagnostics & model building (`regression-analysis`) | 24 | 0 |  | 2026-10-24 |  |
 | 7 | Generalization: bias–variance, double descent & regularization (`generalization`) | 11 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 54 printed pages |
 | 8 | Model evaluation & selection: holdout, bootstrap, cross-validation, tuning, comparing models (`model-evaluation`) | 19 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 65 printed pages |
-| 9 | Metrics & imbalanced data (`metrics-imbalance`) | 7 | 9 | Claude | 2026-10-28 | approved 28 Oct 2026; regression metrics and the calibration-slope box added as asked, verified and technically reviewed; 80 printed pages; ready to merge |
+| 9 | Metrics & imbalanced data (`metrics-imbalance`) | 7 | 9 | Claude | 2026-10-28 | approved and merged 28 Oct 2026; 80 printed pages; regression metrics and the calibration-slope box added as asked, verified and technically reviewed |
 | 10 | Feature engineering & feature selection (`features`) | 13 | 9 | Claude | 2026-10-28 | approved and merged 28 Oct 2026; 69 printed pages; 2 open questions in review.md |
 | 11 | Linear models: least squares, logistic & softmax regression, GLMs (`linear-models`) | 15 | 9 | Claude | 2026-10-28 | approved and merged 28 Oct 2026; 69 printed pages; 3 open questions in review.md |
 | 12 | Generative classifiers: GDA & Naive Bayes (`generative-classifiers`) | 15 | 0 |  | 2026-10-24 |  |
