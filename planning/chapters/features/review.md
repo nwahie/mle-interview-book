@@ -34,7 +34,7 @@ All checked against Crossref, OpenAlex, JMLR's pages or the paper: `rubin1976inf
 ## Self-review (step 8)
 
 - **Build:** `quarto render chapters/features.qmd --to html` and a full `quarto render` (HTML, PDF, EPUB) both succeed with no warnings beyond the cross-chapter references that only resolve in the full book. All cells run in about 11 s.
-- **Length:** 65 printed pages (book pages 145–209), in line with chapters 8 (65) and 15 (66). Reading time is given as about 2 hours.
+- **Length:** 69 printed pages (book pages 145–213) after the review fixes, up from 65 before them; chapters 8 and 15 run 65 and 66. Reading time is given as about 2 hours.
 - **PDF pages looked at:** the opener, the scaling and target-encoding pages, the leakage derivation, the worked example, the questions and the further reading. Code fits the page, figures and tables are legible, math renders. One printed output line (the backward-selection feature list) reaches the right margin but doesn't overflow.
 - **EPUB:** epubcheck isn't installed locally (CI runs 5.4.0). Instead: all 49 XHTML files parse as XML, the chapter's five images exist and all have alt text, and no ID is duplicated.
 - **Vale:** 0 errors, 0 warnings, 3 filler suggestions left where the word reads naturally. Ten words appended to `accept.txt` (imputer, interquartile, winsorizing, discretization, missingness, AUCs, PCA's, univariate, Pudil, flavanoids). Two warnings ("clearly", "obviously") and a dozen fillers were reworded.
