@@ -88,4 +88,4 @@ Not adopted: a TimeSeriesSplit diagram, and a visible simulation for the stratif
 | Keep the first-person "I made each of these mistakes in my own notes" opening to Common mistakes, as in the pilot? | Keep it. |
 | The two McNemar example tables reuse the numbers of Raschka (2018), with credit. Replace them with our own? | Keep them. |
 
-No change to the chapter. It stays at stage 8 until the author approves it.
+No change to the chapter. Approved for merging by the author and merged into main on 27 Oct 2026.

@@ -81,4 +81,4 @@ Checked and found correct by the reviewer, besides the above: the scikit-learn d
 
 ## Author review (step 9)
 
-_Pending._
+Approved for merging by the author and merged into main on 27 Oct 2026. Two hand-over questions are still open: whether to add that AdaBoost often reduces variance too, and whether to spot-check the chapter against ESL and ISLP.

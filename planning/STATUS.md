@@ -13,15 +13,15 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 4 | Sampling distributions, the CLT & confidence intervals (`clt-ci`) | 9 | 0 |  | 2026-10-24 |  |
 | 5 | Hypothesis testing: t, chi-square, ANOVA, KS & multiple testing (`hypothesis-tests`) | 13 | 0 |  | 2026-10-24 |  |
 | 6 | Regression analysis: inference, diagnostics & model building (`regression-analysis`) | 24 | 0 |  | 2026-10-24 |  |
-| 7 | Generalization: bias–variance, double descent & regularization (`generalization`) | 11 | 8 | Claude | 2026-10-27 | written in the new voice, 54 printed pages; verified (every quoted number asserted), test-read and technically reviewed; awaiting your review |
-| 8 | Model evaluation & selection: holdout, bootstrap, cross-validation, tuning, comparing models (`model-evaluation`) | 19 | 8 | Claude | 2026-10-27 | drafted at full depth (65 printed pages); verified, test-read and technically reviewed; awaiting your review |
+| 7 | Generalization: bias–variance, double descent & regularization (`generalization`) | 11 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 54 printed pages |
+| 8 | Model evaluation & selection: holdout, bootstrap, cross-validation, tuning, comparing models (`model-evaluation`) | 19 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 65 printed pages |
 | 9 | Metrics & imbalanced data (`metrics-imbalance`) | 7 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
 | 10 | Feature engineering & feature selection (`features`) | 13 | 0 |  | 2026-10-24 |  |
 | 11 | Linear models: least squares, logistic & softmax regression, GLMs (`linear-models`) | 15 | 0 |  | 2026-10-24 |  |
 | 12 | Generative classifiers: GDA & Naive Bayes (`generative-classifiers`) | 15 | 0 |  | 2026-10-24 |  |
 | 13 | Kernel methods & SVMs (`kernels-svm`) | 9 | 0 |  | 2026-10-24 |  |
 | 14 | Decision trees (`decision-trees`) | 10 | 8 | Claude | 2026-10-26 | **pilot**: rewritten in the new voice with commented code; verified, test-read and technically reviewed; awaiting your review |
-| 15 | Ensembles: bagging, random forests, boosting & stacking (`ensembles`) | 16 | 8 | Claude | 2026-10-27 | drafted in the new voice; verified (asserts, library docs checked Oct 2026), technically reviewed and test-read; 66 printed pages; awaiting your review |
+| 15 | Ensembles: bagging, random forests, boosting & stacking (`ensembles`) | 16 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 66 printed pages; 2 open questions in review.md |
 | 16 | Clustering & mixture models: k-means, GMMs & EM (`clustering-em`) | 14 | 0 |  | 2026-10-24 |  |
 | 17 | Dimensionality reduction: PCA, SVD & factor analysis (`dim-reduction`) | 14 | 0 |  | 2026-10-24 |  |
 | 18 | Neural network fundamentals: MLPs, activations & backpropagation (`nn-fundamentals`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |

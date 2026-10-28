@@ -69,4 +69,4 @@ Answers to the hand-over questions, 27 Oct 2026:
 - **First-person intro to Common mistakes:** keep it, as in the pilot.
 - **Merge conflicts in `references.bib` and `accept.txt`:** expected; resolve them at merge time.
 
-The full review is still pending.
+Approved for merging by the author and merged into main on 27 Oct 2026.
