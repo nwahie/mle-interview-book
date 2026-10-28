@@ -76,7 +76,7 @@ Write the way a good senior colleague explains something at a whiteboard: patien
 
 ## Citations and quotations
 
-- Cite with `[@key]` from `references.bib`. Add an entry only after checking its authors, title, venue and year.
+- Cite with `[@key]` from `references.bib`. Add an entry only after checking its authors, title, venue and year. Some old DOIs contain `<` and `>`; write them percent-encoded (`%3C`, `%3E`), because epubcheck rejects them in links.
 - Cite the original source of every named method, borrowed example, figure idea and case study.
 - Quotations are rare, under 15 words, and attributed. Paraphrase everything else.
 
