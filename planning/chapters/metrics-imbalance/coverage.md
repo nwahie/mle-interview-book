@@ -124,3 +124,12 @@ Status after drafting (step 7): ✅ included (section) · 🔀 moved (→ chapte
 - [x] `class_weight="balanced"` and sample weights (promised by `decision-trees`)
 - [x] resampling on training folds only (promised by `model-evaluation`)
 - [x] uncertainty of AUC and F1 (bootstrap in `model-evaluation`)
+
+## Added after the author's review (28 Oct 2026)
+
+Not in the notes; requested by the author when approving the chapter.
+
+- [x] Regression metrics (§ regression, `sec-metrics-imbalance-regression`): MAE, MSE and RMSE (units, reaction to outliers, RMSE ≥ MAE), which loss fits which metric (mean for squared error, median for absolute error, with a fitted demo and a figure), $R^2$ (the four students of `linear-models`: 0.98) and adjusted $R^2$ (0.97, tied to that chapter's $n - d - 1$ divisor), MAPE and its pitfalls (zeros, no true zero, rewards predicting low), RMSLE, median absolute error, and a table of when to report each. R² and the least-squares facts link to `@sec-linear-models` rather than re-deriving them.
+- [x] The pinball (quantile) loss for lopsided costs, added after the technical review of the additions: $\tau = c_{\text{late}}/(c_{\text{late}} + c_{\text{early}})$, the nudge argument, quantile regression in scikit-learn, and a third delivery model trained for the 0.8 quantile (§ regression, table, cheat sheet, Q9).
+- [x] Calibration-in-the-large (and the calibration intercept) and the calibration slope (Going-deeper box in § calibration): computed on held-out data, weak calibration, what Platt and temperature scaling can fix. The slope of class-weighted probabilities, and why misspecification changes it, in § weights.
+- [x] Interview layer: Q8's follow-up now carries the SMOTE-before-CV scenario (formerly Q9), and Q9 is a new regression-metrics question (MAE vs RMSE vs $R^2$, negative test $R^2$). New Common mistake: comparing $R^2$ across datasets. Cheat sheet: three regression rows.

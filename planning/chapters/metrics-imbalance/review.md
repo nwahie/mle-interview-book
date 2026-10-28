@@ -107,3 +107,46 @@ Checked and found correct by the reviewer, besides the above: every hand-worked 
 3. **Calibration slope.** The technical reviewer suggested calibration-in-the-large and the calibration slope, common in medical risk modeling. Not added, to keep the calibration section focused. Worth a box?
 4. **Simulated data.** The running example is a simulated card-transaction dataset with known fraud probabilities (so calibration can be checked against the truth), plus scikit-learn's synthetic generators and the bundled breast cancer data. No real fraud dataset ships with scikit-learn. Fine as is?
 5. **Reused example numbers.** The three-class confusion matrix (3, 69 and 18 examples) is from Raschka's lecture 12, credited in the text, following your rule from the chapter 8 review.
+
+## Author review (step 9), 28 Oct 2026
+
+The author approved the chapter for merging and answered the open questions:
+
+1. **Regression metrics go in this chapter.** Added as a new section: MAE, MSE, RMSE and $R^2$ (what each estimates, units, outliers), which loss fits which metric, adjusted $R^2$, MAPE and its pitfalls, RMSLE, median absolute error and when to report each, consistent with `linear-models` and linking to it.
+2. **Yes to the calibration-slope box**, as the technical reviewer suggested. Added: calibration-in-the-large and the calibration slope, with the fraud model, the simulation's true probabilities and two damaged copies.
+3. **The simulated fraud dataset is fine** as the running example.
+
+Main was merged into the branch first (240c4bc, by the main session), bringing in chapters 10 and 11.
+
+### Checks on the additions
+
+- Hand calculations asserted exactly: the five orders (MAE 5.6, MSE 83.6, RMSE 9.1; without the late order 2.0 and 2.1; median AE 2), the five delivery times (mean 18 and median 13; MSE 123.6 vs 148.6; MAE 6.6 vs 8.8; best MAPE constant 12), the four students ($R^2 = 0.98$, adjusted 0.97, equal to the squared correlation), the MAPE and RMSLE asymmetry examples, and the from-scratch metrics against scikit-learn's `mean_absolute_error`, `root_mean_squared_error`, `r2_score`, `mean_absolute_percentage_error`, `root_mean_squared_log_error` and `median_absolute_error`.
+- Fitted-model claims printed inline and asserted with margins: each of the three delivery models (squared error, absolute error, pinball at 0.8) wins on its own metric, and each is late about as often as its target says (35%, 49% and 19% of orders). These hold with $10^{-9}$ noise on the targets and with other data seeds (100 seeds for the delivery models; see the technical review below for the earlier version, which compared average predictions). The calibration slopes: the model's 1.11 is a little above 1, but the true probabilities get 1.07 on the same test set, so the gap is mostly the test set's luck (bootstrap interval for the model's slope 1.01 to 1.22); doubling the log-odds halves the slope and shifting them leaves it unchanged (to 2%, the solver's precision; a 0.1% check failed on other seeds); class weights leave the slope near 1. These hold on three other seeds.
+- `LogisticRegression(penalty=...)` is deprecated in scikit-learn 1.9, so the slope fit uses `C=np.inf`. scikit-learn's RMSLE accepts targets above $-1$; its MAPE returns a fraction and divides by a tiny epsilon at zero (both asserted).
+- References checked against Crossref: Gneiting (2011) on matching the metric to the quantity you want to predict, including MAPE's downward pull; Hyndman & Koehler (2006) on percentage errors (their text was read: undefined at zero, skewed near zero, needs a meaningful zero); Cox (1958) and Van Calster et al. (2016) for the calibration slope. The $R^2$ and adjusted $R^2$ facts are cited to ISLP.
+
+### Technical review of the additions (fresh subagent, 28 Oct 2026)
+
+One fresh reviewer read only the new material (the diff against 047fce1), with the rendered values filled in, and checked it against `linear-models`, the bibliography and scikit-learn 1.9.1. I re-checked each claim before adding it to the book.
+
+| # | Severity | Finding | What I did |
+|---|---|---|---|
+| 1 | HIGH | Q9 recommended RMSE when lateness costs more than earliness; the section had no quantile (pinball) loss | Added the pinball loss after "Which loss fits which metric": $\tau = c_{\text{late}}/(c_{\text{late}} + c_{\text{early}})$, the nudge argument, `QuantileRegressor`, `HistGradientBoostingRegressor(loss="quantile")`, `mean_pinball_loss`, cited Koenker and Bassett (1978). The delivery listing now trains a third model for the 0.8 quantile and prints the 4:1 cost and the share of late orders (35%, 49%, 19%). Q9 rewritten around the direction of the cost; pinball rows in the table, the cheat sheet, "Which metric, when" and the 60-second answer |
+| 2 | HIGH | Van Calster et al. recommend the calibration curve, with intercept and slope as summaries; the box said medical models are judged by two numbers "rather than a whole diagram" | Reworded: reported with a calibration curve and two numbers that summarize it; added the paper's term *weak calibration* and its advice to look at the whole curve when there's enough data |
+| 3 | MEDIUM | "Like MAPE, it's lopsided" was a false parallel: RMSLE is even under the swap, lopsided in minutes for one order | Rewritten; added the RMSLE-optimal constant for the five times (15.7, between the median and the mean), asserted |
+| 4 | MEDIUM | "MAE is the typical miss": it's the average size of a miss, and "typical" is used for medians elsewhere | Fixed in the 60-second answer, the table, Q9 and the cheat sheet |
+| 5 | MEDIUM | Printing the average prediction next to the median of $y$ invited a comparison that doesn't hold for conditional medians | The listing prints the share of orders later than predicted instead |
+| 6 | MEDIUM | Weights keep the slope near 1 only for a well-specified model | Said so; the next paragraph adds that with a misspecified model weights move the slope, which dividing the odds by $r$ can't repair. Hidden check: a curved true log-odds moves the slope by 0.45 to 0.78 over 30 seeds |
+| 7 | MEDIUM | Adjusted $R^2$ rises exactly when the new feature's $\lvert t \rvert > 1$, which noise clears about a third of the time | Added, with a hidden simulation (equivalence in 1,000 of 1,000 draws, rate 0.25 to 0.40) |
+| 8 | LOW | Platt scaling used before it's defined; "exactly" ignores Platt's smoothed targets | Forward pointer, "fits this same two-parameter model" |
+| 9 | LOW | Name the calibration intercept; compute on held-out data; temperature scaling fixes only the slope | All three added; hidden check that an unpenalized logistic regression has slope 1 and calibration intercept 0 on its own training data |
+| 10 | LOW | Legend hid the "mean" label in the new figure | Legend moved to the empty lower-right corner |
+| 11 | LOW | Four new asserts failed on some of 60 to 100 seeds | Slope margins widened to 0.25; the two delivery asserts replaced by the late-share checks, which hold on 100 seeds |
+| 12 | LOW | RMSLE: predictions must also exceed $-1$; geometric mean is below the mean for any varying target; "logarithms of ratios"; sign convention | All fixed; the error for a prediction of $-1$ is asserted |
+| 13 | LOW | MAPE: explain the 12 (a $1/y$-weighted median); move the Gneiting citation; how to train for MAPE; WAPE and MASE | All added and asserted (weighted median, `QuantileRegressor` with `sample_weight=1/y` gives 12) |
+| 14 | LOW | Table header wrong for $R^2$; blank cell; adjusted $R^2$ printed for non-least-squares predictions; SSE and SST undefined | Header "Best constant"; the median absolute error's best constant (midpoint of the narrowest half, 11.5 or 13.5 here, asserted); adjusted $R^2$ dropped from the from-scratch report; SSE and SST defined in the text |
+| 15 | LOW | Nudge "by one minute", even-$n$ case, derivative for the mean, conditional mean only as far as the model's form allows, a benchmark for the RMSE/MAE gap, `r2_score`'s test-mean baseline, "blow it up", "at the end" | All fixed; the 1.25 and 1.41 ratios are asserted |
+
+Also fixed on the PDF pages: two code lines that wrapped inside the calibration box, the table's column widths and header, and the cheat sheet's adjusted-$R^2$ fraction, which was cramped. Later, two page-break fixes: the delivery listing prints self-labeled rows (its header line had been stranded at the foot of a page), and the summary table gets a lead-in sentence so its heading doesn't sit alone. The chapter now prints at 80 pages, book pages 143 to 222 (68 before the additions); the whole book builds in HTML, PDF and EPUB without warnings.
+
+A bibliography slip of my own: the four new entries had gone in before the closing brace of `matthews1975comparison`, which broke the bibliography for the chapter render (the total brace count still balanced). Fixed, and now checked per entry: every `@` starts at brace depth 0.

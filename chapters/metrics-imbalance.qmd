@@ -19,9 +19,9 @@ num = lambda v, d=3: f"{v:.{d}f}"                                   # 0.9612 -> 
 
 ::: {.callout-note appearance="minimal"}
 **Why interviewers ask this:** every model ends in a number that someone acts on. How you score a classifier, where you put its threshold and what you do about a rare class show whether you can connect a model to the decision it serves. The classic traps are quick to probe: 99% accuracy on fraud, ROC AUC on a one-in-a-thousand problem, SMOTE before cross-validation.\
-**You should be able to:** compute precision, recall, F1, balanced accuracy and MCC from a confusion matrix, and macro, micro and weighted averages for many classes; say what ROC AUC measures and compute it by hand; explain when a precision–recall curve tells you more than a ROC curve; pick a decision threshold from the costs of mistakes; check and fix calibration; explain what class weights, undersampling and SMOTE do to a model, and when they help.\
+**You should be able to:** compute precision, recall, F1, balanced accuracy and MCC from a confusion matrix, and macro, micro and weighted averages for many classes; say what ROC AUC measures and compute it by hand; explain when a precision–recall curve tells you more than a ROC curve; pick a decision threshold from the costs of mistakes; check and fix calibration; explain what class weights, undersampling and SMOTE do to a model, and when they help; choose between MAE, RMSE, the pinball loss and $R^2$ for a regression model.\
 **Prerequisites:** holdout and cross-validation (@sec-model-evaluation). Bayes' rule (@sec-prob-bayes) and logistic regression (@sec-linear-models) help, but each idea is explained here as it comes up.\
-**How often it comes up:** in nearly every ML breadth round, and at the end of every system-design round ("how would you evaluate it?") · **Reading time:** about 2 hours
+**How often it comes up:** in nearly every ML breadth round, and at the end of every system-design round ("how would you evaluate it?") · **Reading time:** about two and a half hours
 :::
 
 ## The 60-second answer {#sec-metrics-imbalance-short}
@@ -31,6 +31,8 @@ Most classifiers don't output a yes or a no. They output a score, such as a prob
 Accuracy is the wrong default when one class is rare. A fraud model that never flags anything is 99% accurate if 1% of transactions are fraud. Use precision and recall instead. Prefer the precision–recall curve to the ROC curve when positives are rare and you act on the top of the list. And in a multi-class problem, use macro averages when small classes matter.
 
 For an imbalanced training set, fix the evaluation and the threshold first. Class weights and resampling (dropping majority examples, copying minority ones, or making synthetic ones with SMOTE) change what the model trains on. For a model that estimates probabilities, they mostly have the same effect as lowering the decision threshold, and they make the predicted probabilities too high, which you then have to correct. They can help weaker models. And they never touch the validation or test data: resample inside each training fold only.
+
+Regression models, which predict numbers, need their own metrics. The mean absolute error (MAE) is the average size of a miss, and predicting the median minimizes it. The root mean squared error (RMSE) weights big misses heavily, and predicting the mean minimizes it. When a miss in one direction costs more, predict a quantile and score it with the pinball loss. $R^2$ compares the model's squared error with that of predicting the average for everyone.
 
 ## Intuition {#sec-metrics-imbalance-intuition}
 
@@ -116,7 +118,7 @@ Keep this picture in mind. The rest of the chapter evaluates three different thi
 2. **The ranking:** how well the scores separate the two humps, over every possible threshold. That's what the ROC and precision–recall curves measure (@sec-metrics-imbalance-roc and @sec-metrics-imbalance-pr), and it's what tells you where to put the threshold (@sec-metrics-imbalance-choosing).
 3. **The scores as probabilities:** if the model says 0.3, is fraud really 30% likely? That's calibration (@sec-metrics-imbalance-calibration).
 
-Then we'll turn to the imbalance itself: what it breaks, and what class weights and resampling do about it.
+Then we'll turn to the imbalance itself: what it breaks, and what class weights and resampling do about it. Models that predict numbers instead of classes get their own section after that (@sec-metrics-imbalance-regression).
 
 ## How it works {#sec-metrics-imbalance-how}
 
@@ -832,6 +834,59 @@ Two details matter in practice. With few positives, the fraction in each bin is 
 
 The diagram can be summed up in one number, the **expected calibration error** (ECE): the average gap between the predicted probability and the fraction of positives over the bins, with each bin weighted by its share of the examples [@naeini2015obtaining]. It depends on how you choose the bins, and it can't rank models on its own: a model that predicts the prevalence for everyone has an ECE of about zero, yet it can't tell any two examples apart.
 
+::: {.callout-note title="Going deeper: calibration-in-the-large and the calibration slope" collapse="true"}
+Medical risk models are usually reported with a calibration curve and two numbers that summarize it [@vancalster2016calibration].
+
+- **Calibration-in-the-large** asks whether the predictions are right on average: compare the average predicted probability with the observed rate of positives. Papers often report it as the *calibration intercept*, the intercept of a logistic regression of the label on the model's log-odds with the slope held at 1. It's 0 exactly when the average prediction matches the observed rate.
+- **The calibration slope** asks whether the predictions spread out the right amount. Fit a logistic regression of the label on the model's predicted log-odds, $\log\big(\hat{p}/(1 - \hat{p})\big)$, an idea that goes back to @cox1958two. A slope of 1 is right. A slope below 1 means the predictions are too extreme, too close to 0 and 1, which is the usual sign of an overfit model. A slope above 1 means they're too timid. The intercept of this fit isn't the calibration intercept, because here the slope is free.
+
+Compute both on held-out data. On its own training data, a logistic regression fit without a penalty always gets a slope of exactly 1 and a calibration intercept of exactly 0, so they'd tell you nothing. A model that passes both checks is called *weakly calibrated*, and @vancalster2016calibration recommend looking at the whole calibration curve as well when there's enough data.
+
+Here are both for our fraud model, for the true fraud probabilities of the simulation, and for two copies of the model's predictions that we damage on purpose:
+
+```{python}
+#| label: metrics-imbalance-calibration-slope
+def calibration_slope(y, p):
+    """Slope of a logistic regression of y on the log-odds of p."""
+    log_odds = np.log(p / (1 - p)).reshape(-1, 1)
+    # C=np.inf turns the penalty off, so the slope isn't shrunk
+    fit = LogisticRegression(C=np.inf).fit(log_odds, y)
+    return fit.coef_[0, 0]
+
+log_odds_te = np.log(p_te / (1 - p_te))
+versions = {
+    "true probability": p_true[30_000:],  # perfectly calibrated
+    "as trained": p_te,
+    "twice as extreme": 1 / (1 + np.exp(-2 * log_odds_te)),
+    "log-odds plus 2": 1 / (1 + np.exp(-(log_odds_te + 2))),
+}
+for name, p in versions.items():
+    print(f"{name:17s} average prediction {p.mean():.3f}   "
+          f"slope {calibration_slope(y_te, p):.2f}")
+print(f"actual fraud rate {y_te.mean():.3f}")
+```
+
+```{python}
+#| include: false
+slopes = {name: calibration_slope(y_te, q) for name, q in versions.items()}
+assert abs(slopes["as trained"] - 1) < 0.25 and abs(slopes["true probability"] - 1) < 0.25   # close to 1
+assert abs(slopes["as trained"] - slopes["true probability"]) < 0.1          # mostly the test set's luck
+np.testing.assert_allclose(slopes["twice as extreme"], slopes["as trained"] / 2, rtol=0.02)    # halves (up to solver tolerance)
+np.testing.assert_allclose(slopes["log-odds plus 2"], slopes["as trained"], rtol=0.02)        # unchanged
+assert abs(p_te.mean() - y_te.mean()) < 0.005
+assert versions["log-odds plus 2"].mean() > 3 * y_te.mean()                   # far above the fraud rate
+# On its own training data, an unpenalized logistic regression has slope 1 and calibration intercept 0
+from scipy.optimize import brentq
+plain = LogisticRegression(C=np.inf, max_iter=5000, tol=1e-10).fit(X_tr, y_tr)
+p_in = plain.predict_proba(X_tr)[:, 1]
+eta_in = np.log(p_in / (1 - p_in))
+assert abs(calibration_slope(y_tr, p_in) - 1) < 2e-3
+assert abs(brentq(lambda a: np.sum(1 / (1 + np.exp(-(a + eta_in)))) - y_tr.sum(), -5, 5)) < 2e-3
+```
+
+The model as trained is close on both counts. Its slope, `{python} num(slopes["as trained"], 2)`, is a little above 1, but that's mostly the luck of this test set: the true probabilities, calibrated by construction, get `{python} num(slopes["true probability"], 2)` on the same `{python} int(y_te.sum())` frauds. Doubling every log-odds makes the predictions too extreme, and the slope halves. Adding 2 to every log-odds leaves the slope alone but pushes the average prediction to more than three times the fraud rate. Platt scaling, which comes up below, fits this same two-parameter model on held-out data and then uses it to correct the predictions, so it repairs both problems at once. Temperature scaling only divides the log-odds by a number, so it can fix the slope but not calibration-in-the-large.
+:::
+
 #### Scoring probabilities: the Brier score and log loss
 
 Better summaries score each predicted probability against what actually happened. The **Brier score** is the mean squared difference between the predicted probability and the 0/1 label [@brier1950verification]:
@@ -1141,15 +1196,25 @@ brier_unw, brier_w, brier_fix = (brier_score_loss(y_te, q) for q in (p_te, p_w, 
 assert brier_w > 3 * brier_unw and abs(brier_fix - brier_unw) < 0.001       # the correction restores the Brier score
 assert abs(roc_auc_score(y_te, p_w) - roc_auc_score(y_te, p_te)) < 0.005    # the ranking barely moves
 assert same > 0.85
+assert abs(calibration_slope(y_te, p_w) - 1) < 0.25                         # weights: the slope stays near 1
+# ...but with a misspecified model, weights move the slope too
+rng_m = np.random.default_rng(5)
+X_m = rng_m.standard_normal((20_000, 2))
+eta_m = -3.6 + X_m[:, 0] + 0.8 * X_m[:, 0] ** 2 + 0.8 * X_m[:, 0] * X_m[:, 1]   # curved: a linear model can't fit it
+y_m = (rng_m.random(20_000) < 1 / (1 + np.exp(-eta_m))).astype(int)
+s_m = {cw: calibration_slope(y_m[10_000:], LogisticRegression(max_iter=1000, class_weight=cw)
+                             .fit(X_m[:10_000], y_m[:10_000]).predict_proba(X_m[10_000:])[:, 1])
+       for cw in (None, "balanced")}
+assert abs(s_m[None] - 1) < 0.2 and s_m["balanced"] > s_m[None] + 0.2
 assert abs(shift - np.log(r)) < 0.3                                         # weighting moved the intercept by about log r
 w_u, w_w = model.coef_.ravel(), weighted.coef_.ravel()
 assert w_u @ w_w / (np.linalg.norm(w_u) * np.linalg.norm(w_w)) > 0.95        # ...and the slopes only a little
 assert np.isclose(1 / (1 + 20), 1 / 21) and np.isclose(t_star, 1 / 21)
 ```
 
-Every transaction's predicted odds were multiplied by $r$ = `{python} f"{r:.0f}"`, which pushes the weighted model's average predicted probability up to `{python} num(p_w.mean())`, against an actual fraud rate of `{python} num(y_te.mean())`. That ruins the Brier score. The correction of @eq-metrics-imbalance-prior-correction brings the probabilities back into line, with a Brier score within 0.001 of the unweighted model's. The AUC barely moves, because here weighting mostly shifted the intercept. That's what multiplying the odds by $r$ means for logistic regression, which models the log-odds as a linear function: adding $\log r$ to the log-odds is the same as adding it to the intercept. The intercept moved by `{python} f"{shift:.2f}"`, against $\log r$ = `{python} f"{np.log(r):.2f}"`. And the two flag nearly the same transactions: of those flagged by either, `{python} pct(same)` are flagged by both. (Agreement over *all* transactions would look even better, padded by the many easy legitimate ones, which is this chapter's lesson about accuracy again.) On this data, class weights bought nothing that a threshold of $1/(1 + r)$ couldn't, and they have a hidden cost: even when the model is right, weighting makes its estimates noisier, because a few heavily weighted positives dominate the fit [@king2001logistic].
+Every transaction's predicted odds were multiplied by $r$ = `{python} f"{r:.0f}"`, which pushes the weighted model's average predicted probability up to `{python} num(p_w.mean())`, against an actual fraud rate of `{python} num(y_te.mean())`. That ruins the Brier score. In the terms of the box on calibration-in-the-large and the calibration slope (@sec-metrics-imbalance-calibration), class weights wreck calibration-in-the-large but leave the slope close to 1, at `{python} num(calibration_slope(y_te, p_w), 2)`, because for this well-specified model they shift every log-odds by about the same amount, $\log r$. The correction of @eq-metrics-imbalance-prior-correction brings the probabilities back into line, with a Brier score within 0.001 of the unweighted model's. The AUC barely moves, because here weighting mostly shifted the intercept. That's what multiplying the odds by $r$ means for logistic regression, which models the log-odds as a linear function: adding $\log r$ to the log-odds is the same as adding it to the intercept. The intercept moved by `{python} f"{shift:.2f}"`, against $\log r$ = `{python} f"{np.log(r):.2f}"`. And the two flag nearly the same transactions: of those flagged by either, `{python} pct(same)` are flagged by both. (Agreement over *all* transactions would look even better, padded by the many easy legitimate ones, which is this chapter's lesson about accuracy again.) On this data, class weights bought nothing that a threshold of $1/(1 + r)$ couldn't, and they have a hidden cost: even when the model is right, weighting makes its estimates noisier, because a few heavily weighted positives dominate the fit [@king2001logistic].
 
-Real data is rarely this tidy. When the model's form is wrong, as it nearly always is a little, weights also change which mistakes it works hardest to avoid, and with that its ranking. That can help or hurt, which is why the weight is a hyperparameter to tune, not a fixed recipe. @sec-metrics-imbalance-practical shows both cases.
+Real data is rarely this tidy. When the model's form is wrong, as it nearly always is a little, weights also change which mistakes it works hardest to avoid. That changes its ranking, which can help or hurt. It can also change its calibration slope, which dividing the odds by $r$ can't repair, though recalibrating on held-out data can. So the weight is a hyperparameter to tune, not a fixed recipe. @sec-metrics-imbalance-practical shows both cases.
 
 #### Weights in other libraries
 
@@ -1377,6 +1442,323 @@ assert d_maj(syn_adasyn) < d_maj(syn_smote)                                 # AD
 #### Generating new examples with generative models
 
 For images, audio and text, you can also create new minority examples with a generative model. You can train a GAN on the minority class (@sec-gans), or use CTGAN, a GAN designed for tables [@xu2019modeling]. GANs are hard to train on text: text is made of discrete words, and a GAN's training signal can't flow back through the choice of a word. New text examples usually come from paraphrasing instead: translating to another language and back, or asking a large language model. Diffusion models now often generate images too. Before any of this, try ordinary data augmentation for the rare class (flips, crops and color changes for images, @sec-dl-regularization), which is cheap and rarely harmful. And check that synthetic examples help on real validation data: a generator that hasn't learned the rare class well only adds noise.
+
+### Metrics for regression {#sec-metrics-imbalance-regression}
+
+Not every model predicts a class. A delivery app predicts how many minutes an order will take, and a shop predicts tomorrow's sales. The model's mistakes are now numbers: the *residual* $e^{(i)} = y^{(i)} - \hat{y}^{(i)}$, the actual value minus the prediction. Every regression metric is a way of averaging the residuals, and the way you average decides which mistakes count most.
+
+Here's a small case to keep in mind. Five orders took 32, 25, 41, 30 and 60 minutes, and the model predicted 35, 23, 42, 28 and 40. The residuals are $-3$, $2$, $-1$, $2$ and $20$: four close calls and one order that ran 20 minutes late.
+
+#### Mean absolute error, mean squared error and RMSE
+
+The **mean absolute error** (MAE) averages the sizes of the misses:
+
+$$
+\text{MAE} = \frac{1}{n}\sum_{i=1}^{n}\left|y^{(i)} - \hat{y}^{(i)}\right| .
+$$
+
+For the five orders, $\text{MAE} = (3 + 2 + 1 + 2 + 20)/5 = 5.6$ minutes. It's in the same units as the target, and it reads plainly: on average, the prediction is off by 5.6 minutes. Every minute of error counts the same, whichever order it belongs to.
+
+The **mean squared error** (MSE) averages the squares instead:
+
+$$
+\text{MSE} = \frac{1}{n}\sum_{i=1}^{n}\left(y^{(i)} - \hat{y}^{(i)}\right)^2 , \qquad \text{RMSE} = \sqrt{\text{MSE}} .
+$$
+
+Here $\text{MSE} = (9 + 4 + 1 + 4 + 400)/5 = 83.6$. Its units are minutes squared, which nobody can picture, so people usually report the **root mean squared error** (RMSE), $\sqrt{83.6} = 9.1$ minutes, back in the target's units. Squaring makes big misses count far more than small ones: the late order contributes 400 of the 418.
+
+Watch what that one order does. Without it, the other four give an MAE of $8/4 = 2.0$ and an RMSE of $\sqrt{18/4} = 2.1$. With it, the MAE rises to 5.6, almost three times as much, and the RMSE to 9.1, more than four times as much. The RMSE is never smaller than the MAE, and the two are equal only when every miss has the same size. So the gap between them tells you how much a few large errors dominate. For errors that follow a normal distribution, the RMSE is about 1.25 times the MAE, and for the heavier-tailed Laplace distribution about 1.41 times. Here it's 9.1 against 5.6, or 1.6 times.
+
+#### Which loss fits which metric
+
+Suppose you had to predict the same number for every order. Which constant would score best? It depends on the metric, and that's the key to choosing a training loss.
+
+Take five delivery times: 10, 12, 13, 15 and 40 minutes. Their mean is 18 and their median is 13.
+
+- **The mean minimizes the MSE.** Guessing 18 gives an MSE of $(64 + 36 + 25 + 9 + 484)/5 = 123.6$, while guessing 13 gives $(9 + 1 + 0 + 4 + 729)/5 = 148.6$.
+- **The median minimizes the MAE.** Guessing 13 gives an MAE of $(3 + 1 + 0 + 2 + 27)/5 = 6.6$, while guessing 18 gives $(8 + 6 + 5 + 3 + 22)/5 = 8.8$.
+
+Here's why the median wins under absolute error. Start at any guess and nudge it up a little, say by a few seconds. Each order above the guess gets that much closer, and each order below gets that much farther away. That helps while more orders lie above the guess than below it, and stops helping once the guess passes the middle one. (With an even number of orders, anything between the two middle ones is equally good.) With squared error, a far-away order pulls on the guess in proportion to its distance. The derivative of the total squared error, $\sum_i \big(y^{(i)} - c\big)^2$, with respect to the guess $c$ is $-2\sum_i \big(y^{(i)} - c\big)$, which is zero when $c$ is the mean. So the 40-minute order drags the best guess up to the mean. @fig-metrics-imbalance-constant shows both curves.
+
+```{python}
+#| label: fig-metrics-imbalance-constant
+#| echo: false
+#| fig-cap: "The error of predicting one constant for five delivery times (10, 12, 13, 15 and 40 minutes), as a function of the constant. The MAE is smallest at the median, 13 (dashed); the RMSE is smallest at the mean, 18 (dotted)."
+#| fig-alt: "Line plot of two curves against the constant prediction from 5 to 35 minutes. The MAE curve is made of straight segments and reaches its lowest point at 13, marked by a dashed line. The RMSE curve is smooth and U-shaped, with its lowest point at 18, marked by a dotted line. The RMSE curve lies above the MAE curve everywhere."
+times = np.array([10.0, 12, 13, 15, 40])
+guesses = np.linspace(5, 35, 601)
+mae_curve = np.abs(times[None, :] - guesses[:, None]).mean(axis=1)
+rmse_curve = np.sqrt(((times[None, :] - guesses[:, None]) ** 2).mean(axis=1))
+fig, ax = plt.subplots(figsize=(4.8, 2.7))
+ax.plot(guesses, mae_curve, color=COLORS[0], label="MAE")
+ax.plot(guesses, rmse_curve, color=COLORS[1], label="RMSE")
+ax.axvline(np.median(times), ls="--", color=COLORS[0], lw=1)
+ax.axvline(times.mean(), ls=":", color=COLORS[1], lw=1)
+ax.text(np.median(times) - 0.4, 23, "median", ha="right", fontsize=7, color=COLORS[0])
+ax.text(times.mean() + 0.4, 23, "mean", fontsize=7, color=COLORS[1])
+ax.set(xlabel="constant prediction (minutes)", ylabel="error (minutes)", ylim=(0, 25))
+ax.legend(frameon=False, fontsize=7, loc="lower right")
+plt.show()
+```
+
+The same holds for models that use the features. A model trained with squared error predicts the *conditional mean* of $y$ given $\mathbf{x}$, and a model trained with absolute error predicts the *conditional median*, each as closely as its form allows. @sec-linear-models shows where the two losses come from: squared error is maximum likelihood under Gaussian noise, and absolute error under Laplace noise, which has heavier tails. The practical rule is to pick the metric first, from what the errors cost, and then train with the loss that matches it [@gneiting2011making].
+
+Sometimes a miss costs more in one direction than the other. A delivery that arrives later than promised may cost a refund, while one that arrives early costs little. If a late minute costs $c_{\text{late}}$ and an early minute $c_{\text{early}}$, the best prediction is neither the mean nor the median but a *quantile*: the time that a fraction $\tau$ of the orders beat, where
+
+$$
+\tau = \frac{c_{\text{late}}}{c_{\text{late}} + c_{\text{early}}} .
+$$
+
+It's the same kind of cost ratio as the decision threshold in @sec-metrics-imbalance-choosing. The training loss that leads to this quantile is the **pinball loss**, also called the quantile loss:
+
+$$
+L_\tau\big(y, \hat{y}\big) =
+\begin{cases}
+\tau\,\big(y - \hat{y}\big) & \text{if } y \geq \hat{y} \text{ (the order is late)}, \\
+(1 - \tau)\,\big(\hat{y} - y\big) & \text{if } y < \hat{y} \text{ (the order is early)}.
+\end{cases}
+$$
+
+The nudge argument works again. Raising the guess a little gains $\tau$ for every order above it and loses $1 - \tau$ for every order below, so it pays until a fraction $\tau$ of the orders lie below the guess. With $\tau = 0.5$, the pinball loss is half the absolute error, and the quantile is the median. Fitting a model with this loss is called quantile regression [@koenker1978regression]. In scikit-learn, `QuantileRegressor(quantile=tau)` fits a linear model with it, `HistGradientBoostingRegressor(loss="quantile", quantile=tau)` a boosted one, and `mean_pinball_loss(y, pred, alpha=tau)` scores the predictions.
+
+When the target is skewed, as delivery times are, the three choices really differ. Say a late minute costs four times as much as an early one, so $\tau = 4/(4 + 1) = 0.8$:
+
+```{python}
+#| label: metrics-imbalance-loss-metric
+from sklearn.linear_model import LinearRegression, QuantileRegressor
+from sklearn.metrics import mean_absolute_error, root_mean_squared_error
+
+# Simulated deliveries: 3 minutes per km plus a skewed delay
+rng = np.random.default_rng(0)
+km = rng.uniform(0.5, 8, 4000)
+minutes = 10 + 3 * km + rng.exponential(8, 4000)  # long right tail
+X_d = km.reshape(-1, 1)
+X_d_tr, X_d_te = X_d[:2000], X_d[2000:]
+y_d_tr, y_d_te = minutes[:2000], minutes[2000:]
+
+fits = {   # alpha=0.0 turns off QuantileRegressor's default penalty
+    "squared error": LinearRegression(),
+    "absolute error": QuantileRegressor(quantile=0.5, alpha=0.0),
+    "pinball, 0.8": QuantileRegressor(quantile=0.8, alpha=0.0),
+}
+for name, reg in fits.items():
+    pred = reg.fit(X_d_tr, y_d_tr).predict(X_d_te)
+    rmse = root_mean_squared_error(y_d_te, pred)
+    mae = mean_absolute_error(y_d_te, pred)
+    weight = np.where(y_d_te > pred, 4, 1)   # a late minute costs 4
+    cost = np.mean(weight * np.abs(y_d_te - pred))
+    late = np.mean(y_d_te > pred)        # share of orders that ran late
+    print(f"{name:14s} RMSE {rmse:.2f}  MAE {mae:.2f}  "
+          f"cost {cost:5.2f}  late {late:.0%}")
+```
+
+```{python}
+#| include: false
+times5 = np.array([10.0, 12, 13, 15, 40])
+assert times5.mean() == 18 and np.median(times5) == 13
+np.testing.assert_allclose([np.mean((times5 - 18) ** 2), np.mean((times5 - 13) ** 2)], [123.6, 148.6])
+np.testing.assert_allclose([np.mean(np.abs(times5 - 13)), np.mean(np.abs(times5 - 18))], [6.6, 8.8])
+assert abs(guesses[np.argmin(mae_curve)] - 13) < 0.06 and abs(guesses[np.argmin(rmse_curve)] - 18) < 0.06
+assert np.all(rmse_curve >= mae_curve - 1e-12)
+# How big a gap is big: RMSE/MAE is sqrt(pi/2) for normal errors, sqrt(2) for Laplace, 1.6 for the five orders
+np.testing.assert_allclose([np.sqrt(np.pi / 2), np.sqrt(2), np.sqrt(83.6) / 5.6], [1.25, 1.41, 1.6], atol=0.05)
+z_n, z_l = np.random.default_rng(1).standard_normal(200_000), np.random.default_rng(2).laplace(size=200_000)
+np.testing.assert_allclose([np.sqrt(np.mean(z_n ** 2)) / np.mean(np.abs(z_n)), np.sqrt(np.mean(z_l ** 2)) / np.mean(np.abs(z_l))],
+                           [np.sqrt(np.pi / 2), np.sqrt(2)], atol=0.01)
+# The pinball loss: half the absolute error at tau = 0.5; tau = 4/(4 + 1) = 0.8
+from sklearn.metrics import mean_pinball_loss
+np.testing.assert_allclose(mean_pinball_loss(times5, np.full(5, 13.0), alpha=0.5), np.mean(np.abs(times5 - 13)) / 2)
+assert np.isclose(4 / (4 + 1), 0.8)
+# The delivery models: each wins on its own metric, and each is late about as often as its target says
+preds = {name: reg.predict(X_d_te) for name, reg in fits.items()}
+rmse_d = {k: root_mean_squared_error(y_d_te, q) for k, q in preds.items()}
+mae_d = {k: mean_absolute_error(y_d_te, q) for k, q in preds.items()}
+cost_d = {k: np.mean(np.where(y_d_te > q, 4, 1) * np.abs(y_d_te - q)) for k, q in preds.items()}
+late_d = {k: np.mean(y_d_te > q) for k, q in preds.items()}
+for k in preds:
+    assert k == "squared error" or rmse_d["squared error"] < rmse_d[k] - 0.1
+    assert k == "absolute error" or mae_d["absolute error"] < mae_d[k] - 0.1
+    assert k == "pinball, 0.8" or cost_d["pinball, 0.8"] < cost_d[k] - 0.5
+    np.testing.assert_allclose(cost_d[k], 5 * mean_pinball_loss(y_d_te, preds[k], alpha=0.8))   # cost = 5 x pinball loss
+assert 0.30 < late_d["squared error"] < 0.43          # the mean of a right-skewed delay: late more than a third of the time
+assert 0.45 < late_d["absolute error"] < 0.55 and 0.15 < late_d["pinball, 0.8"] < 0.25
+```
+
+Each model wins on its own metric: the squared-error model on RMSE, the absolute-error model on MAE, and the pinball model on the lopsided cost. The last number, the share of orders that took longer than predicted, shows what each one aims at. The squared-error model predicts the mean, which the long right tail pulls above the median, so `{python} pct(late_d["squared error"], 0)` of the orders take longer than it predicts. The absolute-error model predicts the median, and `{python} pct(late_d["absolute error"], 0)` of the orders, about half, take longer. The pinball model is late for only `{python} pct(late_d["pinball, 0.8"], 0)`, close to the 20% it was trained for. None of them is wrong. They answer different questions: "how long will this take on average?", "what's the typical time?" and "by what time will four orders in five have arrived?". The Huber loss, mentioned in @sec-linear-models, is a compromise between the first two, squared for small errors and absolute for large ones.
+
+#### $R^2$ and adjusted $R^2$
+
+MAE and RMSE are in the target's units, so whether 5.6 minutes is good depends on the problem. $R^2$ gives a scale-free answer. It compares the model's squared error with that of the simplest possible model, which predicts the average $\bar{y}$ for everyone:
+
+$$
+R^2 = 1 - \frac{\sum_i \left(y^{(i)} - \hat{y}^{(i)}\right)^2}{\sum_i \left(y^{(i)} - \bar{y}\right)^2} .
+$$
+
+The numerator is the model's sum of squared errors (SSE), and the denominator is the baseline's, called the total sum of squares (SST), so $R^2 = 1 - \text{SSE}/\text{SST}$. Take the four students from @sec-linear-models, who studied 1, 2, 3 and 4 hours and scored 2, 3, 5 and 6. The best line, $0.5 + 1.4x$, leaves a sum of squared errors of 0.2. The scores average 4, and their squared distances from 4 add up to $4 + 1 + 1 + 4 = 10$. So $R^2 = 1 - 0.2/10 = 0.98$: the line accounts for 98% of the spread in the scores.
+
+How to read it:
+
+- **$R^2 = 1$** is a perfect fit and **$R^2 = 0$** is no better than predicting the average. For least squares with an intercept, on its own training data, $R^2$ lies between 0 and 1, and it equals the squared correlation between $y$ and $\hat{y}$.
+- **On new data, $R^2$ can be negative.** It just means the model does worse than predicting the average, which happens with overfit models, with a shift in the data, or with a bug. scikit-learn's `r2_score` uses the mean of the data you give it as the baseline, so on a test set even the training mean scores slightly below 0. A test $R^2$ near 0 means no signal.
+- **On one test set, $R^2$ ranks models exactly as the MSE does**, since $R^2 = 1 - \text{MSE}/\text{variance of } y$. What it adds is a scale.
+- **Don't compare $R^2$ across datasets.** The same errors give a higher $R^2$ on a test set whose targets vary more, so a model can look better only because its test set's targets are more spread out.
+
+On the training data, $R^2$ has a flaw: it never goes down when you add a feature, even a column of random numbers, because least squares can always set the new weight to zero. **Adjusted $R^2$** charges for the extra features. With $n$ examples and $d$ features,
+
+$$
+R^2_{\text{adj}} = 1 - \left(1 - R^2\right)\frac{n - 1}{n - d - 1} .
+$$
+
+For the students, $n = 4$ and $d = 1$, so $R^2_{\text{adj}} = 1 - 0.02 \times 3/2 = 0.97$. The fraction $(n - 1)/(n - d - 1)$ replaces the two sums of squares by their unbiased estimates of variance, dividing the model's by $n - d - 1$ (the same divisor @sec-linear-models uses to estimate the noise) and the baseline's by $n - 1$. Adjusted $R^2$ only rises when a new feature reduces the error by more than a useless feature would on average [@james2023islp]. That's the same as the new feature's $t$-statistic, its weight divided by its standard error (@sec-regression-analysis), being above 1 in absolute value. It's a low bar: a column of random numbers clears it about a third of the time. It's a tool for in-sample model comparison, as in classical regression analysis (@sec-regression-analysis). With a held-out test set you don't need it: useless features already show up as a worse test score.
+
+#### Percentage errors, log errors and medians
+
+Three more metrics come up often, each with a catch.
+
+**The mean absolute percentage error** (MAPE) averages the errors as fractions of the actual values:
+
+$$
+\text{MAPE} = \frac{100\%}{n}\sum_{i=1}^{n}\left|\frac{y^{(i)} - \hat{y}^{(i)}}{y^{(i)}}\right| .
+$$
+
+It's scale-free and easy to explain ("off by 8% on average"), which is why business teams like it. But it has three problems. It's undefined when an actual value is 0, and enormous when one is close to 0 [@hyndman2006another]. scikit-learn's `mean_absolute_percentage_error` divides by a tiny number instead of 0, so one zero in the data produces an astronomically large result, and it returns a fraction rather than a percentage. It only makes sense for targets with a true zero: a percentage error on a temperature in Celsius means nothing [@hyndman2006another]. And it isn't even-handed. Predicting 100 minutes for an order that took 50 is a 100% error, while predicting 50 for one that took 100 is a 50% error. A model tuned for MAPE learns to aim low [@gneiting2011making]. You can see why in the formula: MAPE is an MAE in which each order's error is divided by its actual value. So its best constant is a weighted median in which each order counts in proportion to $1/y$, and short orders get the most say. For our five delivery times that constant is 12, below both the median of 13 and the mean of 18. If you must train for MAPE, use absolute error with sample weights of $1/y$. If you need a percentage, the total absolute error divided by the total of the actual values, sometimes called WAPE, is more stable, because a single small actual value can't blow it up. @hyndman2006another recommend scaling instead: divide the MAE by the MAE of a naive forecast on the training data, such as repeating the last value of a time series, to get the *mean absolute scaled error* (MASE).
+
+**The root mean squared log error** (RMSLE) applies the RMSE to $\log(1 + y)$:
+
+$$
+\text{RMSLE} = \sqrt{\frac{1}{n}\sum_{i=1}^{n}\left(\log\left(1 + y^{(i)}\right) - \log\left(1 + \hat{y}^{(i)}\right)\right)^2} .
+$$
+
+A difference of logarithms is the logarithm of a ratio, so RMSLE scores relative errors: predicting 110 for 100 costs about as much as predicting 1,100 for 1,000. That suits targets that span orders of magnitude, such as prices, sales or counts. The 1 inside the logarithm keeps a target of 0 usable. Both the targets and the predictions must be greater than $-1$, and scikit-learn raises an error otherwise, so clip negative predictions at 0. Unlike MAPE, RMSLE treats the swap above evenly: predicting 100 for an order that took 50 costs $\lvert\log 101 - \log 51\rvert = 0.68$, and so does predicting 50 for one that took 100. But for a single order it's lopsided in minutes: for an order that took 100, predicting 50 costs 0.68, while predicting 150 costs only $\lvert\log 151 - \log 101\rvert = 0.40$. To optimize it, train with squared error on $\log(1 + y)$ and transform the predictions back with $e^{z} - 1$. Those back-transformed predictions estimate a geometric mean, of $1 + y$, minus 1, which sits below the ordinary mean whenever the targets vary. For the five delivery times it's 15.7, below the mean of 18 but above the median of 13.
+
+**The median absolute error** takes the median of the $\lvert e^{(i)} \rvert$ instead of their mean. For the five orders it's 2 minutes: the late order doesn't move it at all. That makes it a robust summary when a few errors come from broken data, and a dangerous one when the rare big misses are what you care about.
+
+#### Which one to report
+
+Here's a summary, with the constant prediction that scores best under each metric:
+
+| Metric | Units | Large errors | Best constant | Report it when |
+|-------------|-----------|-------------|---------------|----------------------------|
+| MAE | same as $y$ | count in proportion | median | every unit of error costs the same; you want the average size of a miss |
+| RMSE | same as $y$ | count much more | mean | big errors are disproportionately bad; the model trains on squared error |
+| pinball loss | same as $y$ | count in proportion, one side more | the $\tau$ quantile | being late and being early cost different amounts |
+| $R^2$ | none | count much more | mean | you need a scale-free summary of one test set |
+| adjusted $R^2$ | none | count much more | mean | comparing linear models with different numbers of features, in-sample |
+| MAPE | percent | depends on $y$ | below the median | the audience needs percentages and actual values stay far from zero |
+| RMSLE | log ratio | damped | geometric mean of $1 + y$, minus 1 | targets span orders of magnitude, so relative errors matter |
+| median absolute error | same as $y$ | ignored | midpoint of the narrowest half | you want a typical miss that a few broken records can't move |
+
+Whatever you report, add the same metric for a trivial baseline (the training mean for RMSE, the training median for MAE), so readers can tell whether 5.6 minutes is good. And report two metrics rather than one, typically MAE and RMSE: the gap between them tells you how much the worst errors matter.
+
+Here are the metrics from scratch, checked against scikit-learn on the five orders:
+
+```{python}
+#| label: metrics-imbalance-regression-metrics
+from sklearn.metrics import (mean_absolute_percentage_error,
+                             median_absolute_error, r2_score,
+                             root_mean_squared_log_error)
+
+def regression_report(y, pred):
+    """MAE, RMSE, R2, MAPE, RMSLE and median absolute error."""
+    e = y - pred                                   # the residuals
+    r2 = 1 - np.sum(e ** 2) / np.sum((y - y.mean()) ** 2)
+    # RMSLE is the RMSE of log(1 + y); np.log1p(x) is log(1 + x)
+    log_errors = np.log1p(y) - np.log1p(pred)
+    return {"MAE": np.mean(np.abs(e)),
+            "RMSE": np.sqrt(np.mean(e ** 2)),
+            "R2": r2,
+            "MAPE": np.mean(np.abs(e / y)),    # a fraction, not a %
+            "RMSLE": np.sqrt(np.mean(log_errors ** 2)),
+            "median AE": np.median(np.abs(e))}
+
+y_o = np.array([32.0, 25, 41, 30, 60])            # actual minutes
+pred_o = np.array([35.0, 23, 42, 28, 40])         # predicted minutes
+ours = regression_report(y_o, pred_o)
+theirs = [mean_absolute_error(y_o, pred_o),
+          root_mean_squared_error(y_o, pred_o), r2_score(y_o, pred_o),
+          mean_absolute_percentage_error(y_o, pred_o),
+          root_mean_squared_log_error(y_o, pred_o),
+          median_absolute_error(y_o, pred_o)]
+for (name, value), check in zip(ours.items(), theirs):
+    print(f"{name:10s} {value:.3f}   scikit-learn {check:.3f}")
+```
+
+```{python}
+#| include: false
+e_o = y_o - pred_o
+assert e_o.tolist() == [-3, 2, -1, 2, 20]
+np.testing.assert_allclose([ours["MAE"], np.mean(e_o ** 2), ours["RMSE"]], [5.6, 83.6, np.sqrt(83.6)])
+np.testing.assert_allclose(ours["RMSE"], 9.1, atol=0.05)
+np.testing.assert_allclose([np.mean(np.abs(e_o[:4])), np.sqrt(np.mean(e_o[:4] ** 2))], [2.0, np.sqrt(4.5)])
+np.testing.assert_allclose(np.sqrt(4.5), 2.1, atol=0.05)
+assert 400 / 418 > 0.95 and ours["median AE"] == 2
+for name, check in zip(ours, theirs):
+    np.testing.assert_allclose(ours[name], check)
+# The four students of the linear-models chapter: R2 = 0.98, adjusted 0.97
+hours, scores = np.array([1.0, 2, 3, 4]), np.array([2.0, 3, 5, 6])
+line = 0.5 + 1.4 * hours
+stud = regression_report(scores, line)
+adj_stud = 1 - (1 - stud["R2"]) * (4 - 1) / (4 - 1 - 1)
+np.testing.assert_allclose([np.sum((scores - line) ** 2), np.sum((scores - 4) ** 2), stud["R2"], adj_stud],
+                           [0.2, 10, 0.98, 0.97])
+np.testing.assert_allclose(np.polyfit(hours, scores, 1), [1.4, 0.5])          # it is the least-squares line
+np.testing.assert_allclose(stud["R2"], np.corrcoef(scores, line)[0, 1] ** 2)   # squared correlation, in-sample
+np.testing.assert_allclose(r2_score(scores, line), 0.98)
+# MAPE: the lopsided example, and the best constant for the five delivery times is 12
+np.testing.assert_allclose([abs(50 - 100) / 50, abs(100 - 50) / 100], [1.0, 0.5])
+consts = np.linspace(5, 40, 3501)
+mape_c = [np.mean(np.abs(times5 - c) / times5) for c in consts]
+assert abs(consts[int(np.argmin(mape_c))] - 12) < 0.02
+w5 = (1 / times5) / np.sum(1 / times5)                                       # a weighted median with weights 1/y
+assert times5[np.searchsorted(np.cumsum(w5), 0.5)] == 12
+qr_w = QuantileRegressor(quantile=0.5, alpha=0.0).fit(np.zeros((5, 1)), times5, sample_weight=1 / times5)
+assert abs(qr_w.predict(np.zeros((1, 1)))[0] - 12) < 1e-6                   # absolute error with weights 1/y
+# The median absolute error's best constants: midpoints of the narrowest halves, {10, 12, 13} and {12, 13, 15}
+medae_c = np.array([np.median(np.abs(times5 - c)) for c in consts])
+np.testing.assert_allclose(consts[np.isclose(medae_c, medae_c.min())], [11.5, 13.5])
+# RMSLE's lopsidedness
+np.testing.assert_allclose([abs(np.log(51) - np.log(101)), abs(np.log(151) - np.log(101))], [0.68, 0.40], atol=5e-3)
+np.testing.assert_allclose(abs(np.log1p(110) - np.log1p(100)), abs(np.log1p(1100) - np.log1p(1000)), rtol=0.05)
+np.testing.assert_allclose(abs(np.log1p(100) - np.log1p(50)), 0.68, atol=5e-3)          # the swap costs the same both ways
+gm5 = np.exp(np.mean(np.log1p(times5))) - 1                                  # the best constant under RMSLE
+rmsle_c = [np.mean((np.log1p(times5) - np.log1p(c)) ** 2) for c in consts]
+assert abs(consts[int(np.argmin(rmsle_c))] - gm5) < 0.02 and round(gm5, 1) == 15.7 and 13 < gm5 < 18
+import warnings
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    try:
+        root_mean_squared_log_error([1.0, 2.0], [-1.0, 2.0])
+        raise AssertionError("expected an error for a prediction of -1")
+    except ValueError:
+        pass
+# scikit-learn's MAPE with a zero actual value is astronomically large, and it's a fraction
+import warnings
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    assert mean_absolute_percentage_error([0.0, 1.0], [1.0, 1.0]) > 1e10
+assert mean_absolute_percentage_error([100.0], [150.0]) == 0.5
+# On new data R2 can be negative: predicting a constant that isn't the test mean; even the training mean scores below 0
+assert r2_score(y_d_te, np.full(len(y_d_te), y_d_tr.mean() + 5)) < 0
+assert -0.01 < r2_score(y_d_te, np.full(len(y_d_te), y_d_tr.mean())) <= 0
+# Adjusted R2 rises exactly when the new feature's |t| > 1, and pure noise does that about a third of the time
+rng_a = np.random.default_rng(7)
+rises, agree = 0, True
+for _ in range(1000):
+    Xa = np.column_stack([np.ones(50), rng_a.standard_normal((50, 4))])    # intercept, 3 features, 1 noise column
+    ya = Xa[:, 1:4] @ np.array([1.0, -0.5, 0.3]) + rng_a.standard_normal(50)
+    sst_a, adj_a = np.sum((ya - ya.mean()) ** 2), []
+    for k in (4, 5):
+        beta_a = np.linalg.lstsq(Xa[:, :k], ya, rcond=None)[0]
+        sse_a = np.sum((ya - Xa[:, :k] @ beta_a) ** 2)
+        adj_a.append(1 - (sse_a / (50 - k)) / (sst_a / 49))
+    se_a = np.sqrt(sse_a / (50 - 5) * np.linalg.inv(Xa.T @ Xa)[-1, -1])
+    agree &= (adj_a[1] > adj_a[0]) == (abs(beta_a[-1] / se_a) > 1)
+    rises += adj_a[1] > adj_a[0]
+assert agree and 0.25 < rises / 1000 < 0.40
+# The same errors give a higher R2 when the targets vary more
+y_wide = y_o + np.array([-20.0, -10, 0, 10, 20])
+assert r2_score(y_wide, y_wide - e_o) > r2_score(y_o, pred_o)
+```
 
 ## Worked example {#sec-metrics-imbalance-example}
 
@@ -1821,7 +2203,8 @@ The better model (gradient boosting) helped far more than any rebalancing did. S
 - **To choose the threshold:** the cost of the decisions, or a constraint such as a minimum precision or a review budget.
 - **To report to people:** the confusion matrix at the chosen threshold, precision and recall in plain words ("of every 10 alerts, 2 are fraud; we catch 8 frauds in 10"), and the prevalence.
 - **For many classes:** the per-class report, plus macro averages when rare classes matter.
-- **For other problems:** regression is scored with losses such as the mean squared error (@sec-linear-models), and rankings, as in search and recommendations, with metrics such as NDCG that weight the top positions most (@sec-recsys-ranking).
+- **For regression:** MAE when every minute of error costs the same, RMSE when large errors cost more than their size, the pinball loss when misses in one direction cost more, each with the loss that matches it, and $R^2$ to compare the model with predicting the average (@sec-metrics-imbalance-regression).
+- **For rankings,** as in search and recommendations: metrics such as NDCG that weight the top positions most (@sec-recsys-ranking).
 
 ### How sure are you?
 
@@ -1965,13 +2348,13 @@ And how the remedies for imbalance differ:
 ::: {.callout-tip title="Q8 (medium). Explain SMOTE. When can it hurt?" collapse="true"}
 **Answer.** SMOTE makes synthetic minority examples. It picks a minority example and one of its $k$ nearest minority neighbors, five by default, and creates a new point at a random spot on the segment between them. That fills in the minority region instead of copying points, so models can't memorize individual examples. It hurts when the classes overlap, because the segments cross majority territory and the new points are mislabeled noise. It needs numeric features, or a variant such as SMOTE-NC. Nearest neighbors mean little in high dimensions. And like any rebalancing, it inflates the predicted probabilities. Strong models with a tuned threshold often gain nothing from it.
 
-**Likely follow-up.** *How do Borderline-SMOTE and ADASYN differ?* Borderline-SMOTE only starts new points from minority examples near the boundary, the ones where at least half of the neighbors are majority. If all of them are majority, the point is treated as noise and skipped. ADASYN starts new points from every minority example, but more from those with more majority neighbors, in proportion to that share. That also means it amplifies outliers.
+**Likely follow-up.** *You applied SMOTE, ran 5-fold cross-validation and got an F1 of 0.97, but it's 0.45 in production. What happened?* Almost certainly SMOTE ran before the split. The validation folds then contain synthetic points built from training examples, so the model is scored on near-copies of what it trained on. And those folds are balanced, half positive, so precision and F1 describe a world that doesn't exist. Resample only the training part of each fold, for example with imbalanced-learn's `Pipeline`, which applies samplers only when fitting.
 :::
 
-::: {.callout-tip title="Q9 (medium). You applied SMOTE, ran 5-fold cross-validation and got an F1 of 0.97. In production it's 0.45. What happened?" collapse="true"}
-**Answer.** Almost certainly SMOTE was applied before the split. Then the validation folds contain synthetic points built from training examples, so the model is scored on near-copies of what it trained on. And the validation folds are balanced, half positive, so precision and F1 describe a world that doesn't exist. The fix is to resample only the training part of each fold, for example with imbalanced-learn's `Pipeline`, which applies samplers only during fitting, and to score on folds with the real class balance.
+::: {.callout-tip title="Q9 (medium). You're predicting delivery times. Would you report MAE, RMSE or $R^2$, and which loss would you train with?" collapse="true"}
+**Answer.** It depends on what a miss costs, and in which direction. If every minute of error costs about the same, early or late, I'd report the MAE, in minutes, which is the average size of a miss, and train with absolute error, which predicts the median. If big misses in either direction are much worse than small ones, I'd report the RMSE and train with squared error, which predicts the mean. But for delivery times, being late usually costs more than being early, because late orders bring refunds and complaints. Then I'd predict a high quantile. If a late minute costs four times an early one, that's the 80th percentile, $\tau = 4/(4 + 1)$, trained and scored with the pinball loss. I'd report that loss and the share of orders that arrive later than predicted, which should be about 20%. In every case I'd show the same numbers for a trivial baseline, such as predicting the training median. $R^2$ is a handy scale-free summary of one test set, but I wouldn't compare it across cities or months, because it depends on how much the delivery times vary. And I'd avoid MAPE: short orders dominate it, and it rewards predicting too low.
 
-**Likely follow-up.** *Is stratified cross-validation a form of resampling?* No. Stratification only makes each fold keep the original class proportions. It doesn't add or remove examples, so it's always safe, and it's a good idea with rare classes.
+**Likely follow-up.** *The test $R^2$ is negative. What does that mean?* The model does worse than predicting the test set's average for every order. That can't happen on the training data for least squares with an intercept, but it can on new data: an overfit model, a shift between training and test, or a bug such as predictions lined up with the wrong rows. A value just below 0 can also mean the model found no signal at all: even predicting the training mean scores slightly below 0 on a test set. I'd check it against the mean baseline and look at the residuals.
 :::
 
 ::: {.callout-tip title="Q10 (medium). What is calibration? How do you check it and fix it?" collapse="true"}
@@ -1996,7 +2379,7 @@ And how the remedies for imbalance differ:
 
 ## Common mistakes {#sec-metrics-imbalance-mistakes}
 
-I made each of these mistakes in my own notes while preparing for interviews. They're common, so here they are in one place, each with the reason it's tempting.
+I made most of these mistakes in my own notes while preparing for interviews. They're common, so here they are in one place, each with the reason it's tempting.
 
 ::: {.callout-warning title="Mistake: calling the average per-class accuracy \"balanced accuracy\""}
 It's tempting because it averages a score over the classes, and some libraries describe it as balanced. But the average of the one-vs-rest accuracies is a rescaled accuracy, $1 - \frac{2}{K}(1 - \text{accuracy})$, so it ignores small classes as much as accuracy does. Balanced accuracy is the average *recall* over the classes. Macro-averaged precision is a third, different number (@sec-metrics-imbalance-multiclass).
@@ -2030,6 +2413,10 @@ Class weights, oversampling and undersampling make the rare class look $r$ times
 SMOTE-Tomek is often described as "SMOTE, then clean up", which suggests removing bad synthetic points. A Tomek link is a pair of opposite-class points that are each other's nearest neighbors, and in SMOTE-Tomek both members of each link are removed, the majority point and the minority point alike, to clear the overlap zone (@sec-metrics-imbalance-resampling).
 :::
 
+::: {.callout-warning title="Mistake: comparing $R^2$ across datasets"}
+It's tempting because $R^2$ looks like a universal grade from 0 to 1. But it divides the model's squared error by the spread of the targets, so the same model, with the same errors, scores higher on a test set whose targets vary more. Compare $R^2$ only on the same test set, and report the MAE or RMSE in the target's units next to it (@sec-metrics-imbalance-regression).
+:::
+
 ## Cheat sheet {#sec-metrics-imbalance-cheatsheet}
 
 | Concept | Formula or fact |
@@ -2047,6 +2434,10 @@ SMOTE-Tomek is often described as "SMOTE, then clean up", which suggests removin
 | Brier score | mean of $(\hat{p} - y)^2$; baseline $\pi(1 - \pi)$ |
 | Balanced class weights | $w_k = n/(K n_k)$; odds up to $r$ times too high; for a well-specified model, $p = p_w/(p_w + r(1 - p_w))$ |
 | SMOTE | $\mathbf{x}_i + \lambda(\mathbf{x}_j - \mathbf{x}_i)$, $\mathbf{x}_j$ among the $k = 5$ nearest minority neighbors |
+| MAE, RMSE | MAE: the average size of a miss, minimized by the median. RMSE $\geq$ MAE, weights big misses, minimized by the mean |
+| Pinball loss | $\tau(y - \hat{y})$ if $y \geq \hat{y}$, else $(1 - \tau)(\hat{y} - y)$; minimized by the $\tau$ quantile; $\tau = c_{\text{late}}/(c_{\text{late}} + c_{\text{early}})$ |
+| $R^2$ | $1 - \text{SSE}/\text{SST}$; 0 means no better than the mean, negative possible on new data; adjusted: $1 - (1 - R^2)(n - 1)/(n - d - 1)$ |
+| MAPE, RMSLE | MAPE: undefined at 0, rewards predicting low. RMSLE: the RMSE of $\log(1 + y)$, for relative errors |
 | Five things to remember | accuracy hides rare classes; choose the threshold from costs; PR curves when rare positives are reviewed from the top; rebalancing distorts probabilities; resample training folds only |
 
 ## Further reading {#sec-metrics-imbalance-reading}
@@ -2056,5 +2447,6 @@ SMOTE-Tomek is often described as "SMOTE, then clean up", which suggests removin
 - @davis2006relationship work out how ROC and PR curves relate, and why PR curves can't be interpolated with straight lines. @saito2015precision make the case for PR curves on imbalanced data, and @mcdermott2024closer argue that the right choice depends on the use, not on the imbalance.
 - @niculescu2005predicting compare the calibration of ten kinds of models before and after Platt scaling and isotonic regression, and @guo2017calibration do the same for modern neural networks.
 - @elkan2001foundations is the classic short paper on cost-sensitive decisions and on what rebalancing does. @vandengoorbergh2022harm and @elor2022smote test whether rebalancing helps in practice.
+- @gneiting2011making explains why the metric should match what you want to predict, a mean, a median or a quantile, and @hyndman2006another survey forecast-accuracy measures and the trouble with percentage errors.
 - @he2009learning survey learning from imbalanced data, and the imbalanced-learn documentation [@lemaitre2017imbalanced] describes every resampling method in this chapter.
 - Sebastian Raschka's lecture notes [@raschka-stat451-2020], lecture 12, cover balanced accuracy, ROC curves and multi-class averaging. His slides call the average per-class accuracy "balanced accuracy", so keep @sec-metrics-imbalance-multiclass in mind when you read them.
