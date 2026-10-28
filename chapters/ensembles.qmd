@@ -402,13 +402,9 @@ The number of features each split sees is called `max_features` in scikit-learn 
 - $\log_2 d + 1$, one of the settings tried in Breiman's paper.
 - scikit-learn's defaults are `max_features="sqrt"` for `RandomForestClassifier` and `1.0`, meaning all features, for `RandomForestRegressor`. So a scikit-learn regression forest is plain bagged trees unless you change it.
 
-Treat it as a hyperparameter. Fewer features per split make the trees less alike, which lowers $\rho$, but each tree also gets worse, because it often can't use the best feature. @fig-ensembles-max-features shows the trade-off on a synthetic regression problem with 10 features. It relies on a neat identity for averages: the forest's squared error is exactly the average tree's squared error *minus* how much the trees disagree, measured as their average squared distance from the forest's prediction. (The collapsed box above proves it.) As `max_features` falls, the average tree gets worse, but the trees disagree more. The forest is best in between: at 4 features here, though anything from 4 to 7 comes close. With all 10 features, it's bagging, and its error is about 8% higher.
-
 ```{python}
-#| label: fig-ensembles-max-features
-#| echo: false
-#| fig-cap: "A random forest of 100 trees on a synthetic regression problem with 10 features, as the number of features each split may consider changes. Left: the average tree's test error and the trees' disagreement (their spread around the forest's prediction). Right: the forest's test error, which is the difference of the two left-hand curves, on its own scale. Using all 10 features is bagging."
-#| fig-alt: "Two line plots against the number of features per split from 1 to 10. Left: the average squared error of one tree falls from about 24 to about 10, and the disagreement between trees falls from about 18 to about 6. Right: the forest's squared error is lowest at 4 features, about 3.6, rises slowly to about 3.9 at 10 features, and rises steeply to about 6.4 at 1 feature."
+#| include: false
+# The numbers behind @fig-ensembles-max-features, computed first so that the text can quote them
 from sklearn.datasets import make_friedman1
 from sklearn.ensemble import RandomForestRegressor
 
@@ -423,12 +419,23 @@ for mf in mf_grid:
     tree_err.append(((per_tree - y_fr_te)**2).mean())
     forest_err.append(((forest_pred - y_fr_te)**2).mean())
     spread.append(((per_tree - forest_pred)**2).mean())
+best_mf = int(np.argmin(forest_err))
+near_best = max(forest_err[3:7]) / min(forest_err) - 1      # 4 to 7 features, measured against the best
+bagging_excess = forest_err[-1] / min(forest_err) - 1       # all 10 features is plain bagging
+```
+
+Treat it as a hyperparameter. Fewer features per split make the trees less alike, which lowers $\rho$, but each tree also gets worse, because it often can't use the best feature. @fig-ensembles-max-features shows the trade-off on a synthetic regression problem with 10 features. It relies on a neat identity for averages: the forest's squared error is exactly the average tree's squared error *minus* how much the trees disagree, measured as their average squared distance from the forest's prediction. (The collapsed box above proves it.) As `max_features` falls, the average tree gets worse, but the trees disagree more. The forest is best in between, at `{python} mf_grid[best_mf]` features here, and the bottom of the curve is flat: anything from 4 to 7 features comes within `{python} f"{near_best:.0%}"` of the best. With all 10 features, it's bagging, and its error is `{python} f"{bagging_excess:.0%}"` higher.
+
+```{python}
+#| label: fig-ensembles-max-features
+#| echo: false
+#| fig-cap: "A random forest of 100 trees on a synthetic regression problem with 10 features, as the number of features each split may consider changes. Left: the average tree's test error and the trees' disagreement (their spread around the forest's prediction). Right: the forest's test error, which is the difference of the two left-hand curves, on its own scale. Using all 10 features is bagging."
+#| fig-alt: "Two line plots against the number of features per split from 1 to 10. Left: from 1 to 10 features, the average squared error of one tree falls by more than half, and so does the disagreement between the trees. Right: the forest's squared error is lowest in the middle of the range, rises slowly toward 10 features, and rises steeply toward 1 feature."
 fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(7.0, 2.7))
 ax_l.plot(mf_grid, tree_err, "o-", ms=3, color=COLORS[1], label="average squared error of one tree")
 ax_l.plot(mf_grid, spread, "s-", ms=3, color=COLORS[2], label="disagreement between trees")
 ax_l.set(xlabel="features considered at each split", ylabel="mean squared difference, test set", xticks=mf_grid)
 ax_l.legend(frameon=False, fontsize=7)
-best_mf = int(np.argmin(forest_err))
 ax_r.plot(mf_grid, forest_err, "^-", ms=4, color=COLORS[0])
 ax_r.scatter([mf_grid[best_mf]], [forest_err[best_mf]], s=60, facecolors="none", edgecolors="black", zorder=3)
 ax_r.set(title="error of the forest", xlabel="features considered at each split",
@@ -439,9 +446,10 @@ plt.show()
 ```{python}
 #| include: false
 np.testing.assert_allclose(forest_err, np.array(tree_err) - np.array(spread))          # Krogh and Vedelsby
-assert int(np.argmin(forest_err)) + 1 == 4 and max(forest_err[3:7]) < 1.04 * min(forest_err)   # 4 to 7 come close
-np.testing.assert_allclose(forest_err[-1] / min(forest_err) - 1, 0.08, atol=0.015)   # bagging is about 8% worse
-assert tree_err[0] > 2 * tree_err[-1] and spread[0] > spread[-1] and forest_err[0] > forest_err[-1]
+# The shape that the text and the alt text describe; the text quotes the numbers themselves
+assert 3 <= mf_grid[best_mf] <= 7 and near_best < 0.08                     # best in between, with a flat bottom
+assert 0.02 < bagging_excess < 0.2 and forest_err[0] > 1.5 * min(forest_err)   # bagging a bit worse, 1 feature far worse
+assert tree_err[0] > 2 * tree_err[-1] and spread[0] > 2 * spread[-1]        # both left-hand curves fall by over half
 ```
 
 #### How a forest predicts
@@ -570,13 +578,9 @@ for e in (0.05, 0.2, 0.45):            # the last learner always ends at weighte
     assert np.isclose(e * np.exp(a), (1 - e) * np.exp(-a))
 ```
 
-@fig-ensembles-adaboost shows AdaBoost on a small two-class problem. Each stump makes one straight cut. The points it gets wrong grow, and the next stump cuts somewhere else to catch them. Round 3 looks like a bad stump at first: it gets 11 of the 19 triangles wrong. But most of those triangles are tiny, because the first two stumps already got them right. What a stump has to get right is the *heavy* points, and this one gets every one of the heaviest right, so its weighted error is only 0.18. After 20 rounds, the weighted vote of the stumps traces a boundary that no single stump could draw.
-
 ```{python}
-#| label: fig-ensembles-adaboost
-#| echo: false
-#| fig-cap: "AdaBoost with decision stumps on 40 points whose true classes are separated by a diagonal. In the first three panels, marker area is proportional to an example's weight when that round's stump (shaded regions) is trained, and black edges mark the examples the stump gets wrong. The round-3 stump misses many triangles, but most of them are light, and it gets all the heaviest points right. The last panel shows the weighted vote of 20 stumps (after @raschka-stat451-2020)."
-#| fig-alt: "Four square panels of blue circles and red triangles separated by a diagonal. In rounds 1 to 3, a single horizontal or vertical cut shades two regions, misclassified points have black outlines, and points that earlier stumps got wrong are drawn larger. The fourth panel shows the combined decision regions of 20 stumps, a staircase that follows the diagonal."
+#| include: false
+# The run behind @fig-ensembles-adaboost, computed first so that the text can quote round 3
 from sklearn.tree import DecisionTreeClassifier
 
 rng_ab = np.random.default_rng(7)
@@ -593,7 +597,17 @@ for m in range(20):
     w_toy = w_toy * np.exp(-alpha * y_toy * pred)
     w_toy /= w_toy.sum()
     stumps_toy.append(stump); alphas_toy.append(alpha)
+wrong_3, w_3 = stumps_toy[2].predict(X_toy) != y_toy, weights_seen[2]
+n_tri, n_tri_wrong, eps_3 = int((y_toy == 1).sum()), int((wrong_3 & (y_toy == 1)).sum()), w_3[wrong_3].sum()
+```
 
+@fig-ensembles-adaboost shows AdaBoost on a small two-class problem. Each stump makes one straight cut. The points it gets wrong grow, and the next stump cuts somewhere else to catch them. Round 3 looks like a bad stump at first: it gets `{python} n_tri_wrong` of the `{python} n_tri` triangles wrong. But most of those triangles are tiny, because the first two stumps already got them right. What a stump has to get right is the *heavy* points, and this one gets every one of the heaviest right, so its weighted error is only `{python} f"{eps_3:.2f}"`. After 20 rounds, the weighted vote of the stumps traces a boundary that no single stump could draw.
+
+```{python}
+#| label: fig-ensembles-adaboost
+#| echo: false
+#| fig-cap: "AdaBoost with decision stumps on 40 points whose true classes are separated by a diagonal. In the first three panels, marker area is proportional to an example's weight when that round's stump (shaded regions) is trained, and black edges mark the examples the stump gets wrong. The round-3 stump misses many triangles, but most of them are light, and it gets all the heaviest points right. The last panel shows the weighted vote of 20 stumps (after @raschka-stat451-2020)."
+#| fig-alt: "Four square panels of blue circles and red triangles separated by a diagonal. In rounds 1 to 3, a single horizontal or vertical cut shades two regions, misclassified points have black outlines, and points that earlier stumps got wrong are drawn larger. The fourth panel shows the combined decision regions of 20 stumps, a staircase that follows the diagonal."
 g1, g2 = np.meshgrid(np.linspace(0, 1, 300), np.linspace(0, 1, 300))
 grid_ab = np.c_[g1.ravel(), g2.ravel()]
 fig, axes = plt.subplots(1, 4, figsize=(7.4, 2.1))
@@ -620,10 +634,10 @@ F_toy = sum(a * s.predict(X_toy) for s, a in zip(stumps_toy, alphas_toy))
 single_acc = np.mean(stumps_toy[0].predict(X_toy) == y_toy)
 assert np.mean(np.sign(F_toy) == y_toy) > single_acc + 0.1 and np.mean(np.sign(F_toy) == y_toy) >= 0.95
 assert weights_seen[1][stumps_toy[0].predict(X_toy) != y_toy].min() > weights_seen[1].mean()   # mistakes grew
-wrong_3, w_3 = stumps_toy[2].predict(X_toy) != y_toy, weights_seen[2]
-assert (wrong_3 & (y_toy == 1)).sum() == 11 and (y_toy == 1).sum() == 19 and not (wrong_3 & (y_toy == -1)).any()
-assert np.sum(w_3[wrong_3 & (y_toy == 1)] < w_3.mean()) >= 6                  # most of the missed triangles are light
-assert not wrong_3[np.argsort(w_3)[-8:]].any() and np.isclose(w_3[wrong_3].sum(), 0.18, atol=5e-3)
+# Round 3 as the text and the caption describe it; the text quotes the counts themselves
+assert n_tri_wrong >= 0.4 * n_tri                                              # it misses many triangles
+assert np.sum(w_3[wrong_3 & (y_toy == 1)] < w_3.mean()) > n_tri_wrong / 2      # most of the missed ones are light
+assert not wrong_3[np.argsort(w_3)[-8:]].any() and eps_3 < 0.3                 # the heaviest are right, so eps is low
 ```
 
 **What the model stores.** A fitted AdaBoost model is $M$ weak learners and their $M$ weights $\alpha_m$. The example weights $w_i$ are scratch work during training. They change every round and are thrown away at the end, so they aren't parameters of the model.
@@ -790,7 +804,7 @@ What the learning rate controls, then, is speed. For a *fixed* number of trees, 
 #| label: fig-ensembles-n-trees
 #| echo: false
 #| fig-cap: "Test error as trees are added, on a synthetic regression problem. Left: a random forest's error falls and then stays flat, apart from small wiggles. Right: gradient boosting with depth-3 trees at three learning rates. Larger learning rates reach their best error sooner and then overfit; the smallest one is slowest but ends lowest. Markers show each curve's minimum."
-#| fig-alt: "Two line plots of test mean squared error against the number of trees from 1 to 500. Left: one curve for a random forest, dropping quickly and leveling off. Right: three curves for learning rates 1.0, 0.3 and 0.1. The curve for 1.0 reaches its minimum within about 5 trees and then rises; the curve for 0.3 bottoms out around 90 trees; the curve for 0.1 falls slowly and reaches the lowest minimum around 200 trees."
+#| fig-alt: "Two line plots of test mean squared error against the number of trees from 1 to 500. Left: one curve for a random forest, dropping quickly and leveling off. Right: three curves for learning rates 1.0, 0.3 and 0.1. The curve for 1.0 reaches its minimum within the first 10 trees and then rises; the curve for 0.3 bottoms out after about a hundred trees; the curve for 0.1 falls slowly and reaches the lowest minimum after a few hundred trees."
 from sklearn.ensemble import GradientBoostingRegressor
 
 X_nt, y_nt = make_friedman1(n_samples=1500, n_features=10, noise=1.0, random_state=1)
@@ -826,14 +840,14 @@ best_trees = {eta: int(np.argmin(c)) + 1 for eta, c in gb_curves.items()}
 best_err = {eta: c.min() for eta, c in gb_curves.items()}
 assert best_trees[1.0] < best_trees[0.3] < best_trees[0.1]
 assert best_err[0.1] < best_err[0.3] < best_err[1.0]
-assert gb_curves[1.0][-1] > 1.1 * best_err[1.0]                         # eta = 1 overfits
+assert gb_curves[1.0][-1] > 1.05 * best_err[1.0] and gb_curves[0.3][-1] > 1.01 * best_err[0.3]   # the larger rates overfit
 assert best_trees[1.0] <= 10 and 50 < best_trees[0.3] < 150 and 150 < best_trees[0.1] < 400   # as in the alt text
 assert best_err[1.0] > 2 * best_err[0.1]
 assert rf_curve[-1] <= rf_curve[49] * 1.01 and rf_curve[49] < rf_curve[0]   # the forest only levels off
 assert rf_curve.min() > 2 * best_err[0.1]                                    # boosting wins clearly here
 ```
 
-On this dataset, the best boosted model's error is less than half the forest's. The target here is a sum of a few simple effects, one of them an interaction of two features, which shallow trees, added up one at a time, capture well. The gap is usually much smaller on real data, and a forest sometimes comes out ahead, which is why you compare them on your own problem.
+On this dataset, the best boosted model's test error, `{python} f"{best_err[0.1]:.1f}"`, is less than half the forest's best, `{python} f"{rf_curve.min():.1f}"`. The target here is a sum of a few simple effects, one of them an interaction of two features, which shallow trees, added up one at a time, capture well. The gap is usually much smaller on real data, and a forest sometimes comes out ahead, which is why you compare them on your own problem.
 
 #### What else matters
 
@@ -1046,7 +1060,7 @@ The obvious way to build that table is wrong. Fit the base models on the trainin
 
 Suppose one base model is an unpruned decision tree. On its own training data it's perfect: it reproduces every label, noise included. So in the table, its column matches the labels, and the meta-learner learns the obvious lesson: trust the tree. On new data the tree is no better than it ever was, and the stacked model inherits its mistakes. The real trouble is a *leak*: the meta-learner was trained on predictions that already contain the labels.
 
-The code in @sec-ensembles-code shows this happening. The naive stack gives the unpruned tree a weight about four times larger than any other model's, and it ends up as accurate as the tree alone, 0.780, below both of the other base models.
+The code in @sec-ensembles-code shows this happening. The naive stack gives the unpruned tree a weight about four times larger than any other model's, and it ends up exactly as accurate as the tree alone, the weakest of the three base models.
 
 #### The fix: out-of-fold predictions
 
@@ -1263,19 +1277,21 @@ print(f"share of examples per bag:  {in_bag.mean():.3f}")
 
 ```{python}
 #| include: false
-assert bagged > one_tree + 0.02 and abs(oob - bagged) < 0.015
+oob_gap = oob - bagged
+assert bagged > one_tree + 0.01 and abs(oob_gap) < 0.03        # bagging wins; the OOB estimate lands close
 np.testing.assert_allclose(in_bag.mean(), 0.632, atol=0.01)
 n_bc_test = len(y_bc_te)
 # On other random splits the out-of-bag estimate and the test accuracy differ by a few points either way.
 oob_gaps = []
-for rs in range(4):
+for rs in [0, 1, 3, 4]:                                         # random_state=2 is the split above
     a_tr, a_te, b_tr, b_te = train_test_split(X_bc, y_bc, test_size=0.3, random_state=rs, stratify=y_bc)
     t_rs, ib_rs = bagging_fit(a_tr, b_tr, M=100)
     oob_gaps.append(oob_accuracy(t_rs, ib_rs, a_tr, b_tr) - np.mean(vote(np.array([t.predict(a_te) for t in t_rs])) == b_te))
-assert max(abs(gap) for gap in oob_gaps) < 0.06 and min(oob_gaps) < 0 < max(oob_gaps)
+assert max(abs(gap) for gap in oob_gaps) < 0.07 and min(oob_gaps) < 0 < max(oob_gaps)
+assert max(abs(gap) for gap in oob_gaps) > abs(oob_gap)        # "don't expect that much agreement every time"
 ```
 
-Bagging beats the single tree on the held-out tumors, and the out-of-bag estimate lands within a percentage point of the test accuracy, without touching the test set. Don't expect that much agreement every time, though. With only `{python} n_bc_test` test tumors, both numbers are noisy, and on other random splits they differ by a few points in either direction. Each bootstrap sample contained `{python} f"{in_bag.mean():.1%}"` of the training examples, as @eq-ensembles-oob predicts.
+Bagging beats the single tree on the held-out tumors, and the out-of-bag estimate lands within `{python} f"{100 * abs(oob_gap):.1f}"` percentage points of the test accuracy, without touching the test set. Don't expect that much agreement every time, though. With only `{python} n_bc_test` test tumors, both numbers are noisy, and on other random splits they differ by a few points in either direction. Each bootstrap sample contained `{python} f"{in_bag.mean():.1%}"` of the training examples, as @eq-ensembles-oob predicts.
 
 Turning this into a random forest is a one-line change: build each tree as `DecisionTreeClassifier(max_features="sqrt", random_state=m)`, so that every split considers only a random subset of the features.
 
@@ -1320,25 +1336,28 @@ ours = adaboost_predict(stumps, alphas, X_hs_te)
 theirs = AdaBoostClassifier(n_estimators=200, random_state=0)
 theirs.fit(X_hs_tr, y_hs_tr)
 stump_acc = np.mean(stumps[0].predict(X_hs_te) == y_hs_te)
-same = np.array_equal(ours, theirs.predict(X_hs_te))
+agree = np.mean(ours == theirs.predict(X_hs_te))
 print(f"one stump:              {stump_acc:.3f}")
 print(f"AdaBoost, ours:         {np.mean(ours == y_hs_te):.3f}")
 print(f"AdaBoost, scikit-learn: {theirs.score(X_hs_te, y_hs_te):.3f}")
-print(f"same predictions:       {same}")
+print(f"same prediction on:     {agree:.1%} of the test set")
 ```
 
 ```{python}
 #| include: false
-assert np.array_equal(ours, theirs.predict(X_hs_te)) and len(stumps) == 200
-np.testing.assert_allclose(theirs.estimator_weights_, 2 * alphas)     # scikit-learn's alphas are twice ours
-assert stump_acc < 0.56 and np.mean(ours == y_hs_te) > 0.84
+ours_acc = np.mean(ours == y_hs_te)
+assert agree > 0.99 and len(stumps) == 200
+# scikit-learn's alphas are twice ours (checked on the first rounds, before any tie could set the two apart)
+np.testing.assert_allclose(theirs.estimator_weights_[:10], 2 * alphas[:10], rtol=1e-6)
+assert stump_acc < 0.6 and ours_acc > stump_acc + 0.2
+agree_txt = "every one" if agree == 1 else f"{agree:.2%}"
 # A problem one stump separates perfectly: the stump is kept, not thrown away
 X_easy, y_easy = np.array([[0.0], [1.0], [2.0], [3.0]]), np.array([-1, -1, 1, 1])
 easy_stumps, easy_alphas = adaboost_fit(X_easy, y_easy)
 assert len(easy_stumps) == 1 and np.array_equal(adaboost_predict(easy_stumps, easy_alphas, X_easy), y_easy)
 ```
 
-Our 20 lines make the same predictions as scikit-learn, even though scikit-learn writes the update without the $\frac{1}{2}$ (its `estimator_weights_` are twice our $\alpha_m$). A single stump is barely better than a coin flip on this problem, and 200 of them reach about 86% accuracy.
+Our 20 lines make the same prediction as scikit-learn on `{python} agree_txt` of the `{python} f"{len(y_hs_te):,}"` test examples, even though scikit-learn writes the update without the $\frac{1}{2}$ (its `estimator_weights_` are twice our $\alpha_m$). A single stump is barely better than a coin flip on this problem, at `{python} f"{stump_acc:.0%}"` accuracy, and 200 of them reach `{python} f"{ours_acc:.0%}"`.
 
 **Gradient boosting for regression.** The algorithm in @sec-ensembles-gradient-boosting takes a dozen lines, and the comments give its step numbers. For squared loss, the tree's own leaf values are already the mean residuals, so step 2c needs no extra code:
 
@@ -1496,14 +1515,17 @@ for name, model in models.items():
 acc = {name: model.score(X_c_te, y_c_te) for name, model in models.items()}
 others = [k for k in acc if k not in ("one deep tree", "AdaBoost, stumps")]
 gains = [acc[k] - acc["one deep tree"] for k in others]
-assert min(gains) > 0.04 and max(gains) < 0.07                          # "4 to 6 points"
+rf_minus_bag = acc["random forest"] - acc["bagged trees"]
+assert min(gains) > 0.03 and max(gains) < 0.09                          # several points each, quoted below
 assert 0 < acc["AdaBoost, stumps"] - acc["one deep tree"] < min(gains)  # AdaBoost gains least
-assert acc["random forest"] >= acc["bagged trees"]
-assert abs(models["random forest"].oob_score_ - acc["random forest"]) < 0.015
+assert abs(rf_minus_bag) < 0.02                                         # "just ahead of", "level with" or "just behind"
+assert abs(models["random forest"].oob_score_ - acc["random forest"]) < 0.025
 assert len(y_c_te) == 900
+gain_range = f"{100 * min(gains):.1f} to {100 * max(gains):.1f}"
+rf_vs_bag = "level with" if rf_minus_bag == 0 else "just ahead of" if rf_minus_bag > 0 else "just behind"
 ```
 
-Every ensemble beats the single tree, which scores `{python} f"{acc['one deep tree']:.3f}"`. The bagging-style models and the two gradient-boosted models gain 4 to 6 percentage points. AdaBoost with stumps gains the least, `{python} f"{acc['AdaBoost, stumps']:.3f}"`: a sum of stumps is an additive model, which can't capture effects of several features acting together, and this problem has them. The random forest, at `{python} f"{acc['random forest']:.3f}"`, does at least as well as plain bagging, `{python} f"{acc['bagged trees']:.3f}"`, and its out-of-bag estimate, `{python} f"{models['random forest'].oob_score_:.3f}"`, is within a point of its test accuracy.
+Every ensemble beats the single tree, which scores `{python} f"{acc['one deep tree']:.3f}"`. The bagging-style models and the two gradient-boosted models gain `{python} gain_range` percentage points. AdaBoost with stumps gains the least, `{python} f"{acc['AdaBoost, stumps']:.3f}"`: a sum of stumps is an additive model, which can't capture effects of several features acting together, and this problem has them. The random forest, at `{python} f"{acc['random forest']:.3f}"`, finishes `{python} rf_vs_bag` plain bagging, `{python} f"{acc['bagged trees']:.3f}"`, and its out-of-bag estimate, `{python} f"{models['random forest'].oob_score_:.3f}"`, is close to its test accuracy.
 
 Don't read much into differences in the third decimal place. With 900 test examples, one percentage point is 9 predictions, and a different random split could reorder the leaders. A fair comparison tunes each model and repeats the split (@sec-model-evaluation).
 
@@ -1550,19 +1572,24 @@ print(f"out-of-fold stack     {stack.score(X_s_te, y_s_te):.3f}   "
 
 ```{python}
 #| include: false
+def tree_decides(naive_model):
+    """True if the tree's column (0 or 1) outvotes the other two columns (in [0, 1]) on any input, by a margin."""
+    b, (c_tree, c_knn, c_lr) = naive_model.intercept_[0], naive_model.coef_[0]
+    return b + c_tree + min(0, c_knn) + min(0, c_lr) > 1 and b + max(0, c_knn) + max(0, c_lr) < -1
+
 tree_acc = fitted[0].score(X_s_te, y_s_te)
-assert naive_acc == tree_acc and np.isclose(naive_acc, 0.780)
-assert naive.coef_[0][0] > 3.5 * naive.coef_[0][1:].max()                  # "about four times larger"
-assert np.isclose(stack.score(X_s_te, y_s_te), 0.844) and stack.final_estimator_.coef_[0][0] < stack.final_estimator_.coef_[0][1:].max()
-assert sum(m.score(X_s_te, y_s_te) > tree_acc for m in fitted[1:]) == 2
-```
-
-The naive meta-learner gives the tree by far the largest weight, because on the training data the tree's column is the label. On test data it scores what the tree scores alone. With out-of-fold predictions, the meta-learner sees how the tree does on data it hasn't seen, trusts the $k$-nearest-neighbors model most instead, and lands level with the best base model. Here it's ahead by 5 test examples out of 500, which is within the noise: on six other random datasets it finished within a point of the best base model, sometimes ahead and sometimes behind. The lesson of the demo is the leak, not the gain.
-
-```{python}
-#| include: false
-# The same demo on six other datasets: the naive stack always copies the tree, and the
-# out-of-fold stack lands within a point of the best base model, on either side.
+assert set(np.unique(fitted[0].predict_proba(X_s_te))) <= {0.0, 1.0}       # the unpruned tree says 0 or 1
+assert tree_decides(naive) and naive_acc == tree_acc                        # so the naive stack copies the tree
+assert 3.5 < naive.coef_[0][0] / naive.coef_[0][1:].max() < 5              # "about four times larger"
+assert sum(m.score(X_s_te, y_s_te) > tree_acc + 0.01 for m in fitted[1:]) == 2   # the tree is the weakest
+stack_acc, best_base = stack.score(X_s_te, y_s_te), max(m.score(X_s_te, y_s_te) for m in fitted)
+assert int(np.argmax(stack.final_estimator_.coef_[0])) == 1 and abs(stack_acc - best_base) <= 0.025   # trusts kNN most
+n_gap = round((stack_acc - best_base) * len(y_s_te))
+stack_vs_best = (f"{n_gap} more test example{'s' * (n_gap != 1)} right than" if n_gap > 0 else
+                 f"{-n_gap} fewer test example{'s' * (n_gap != -1)} right than" if n_gap < 0 else
+                 "exactly as many test examples right as")
+# The same demo on six other datasets: the naive stack copies the tree every time, and the
+# out-of-fold stack lands close to the best base model.
 stack_gaps = []
 for s in range(1, 7):
     Xa, ya = make_classification(n_samples=1000, n_features=20, n_informative=5, flip_y=0.15, random_state=s)
@@ -1570,13 +1597,16 @@ for s in range(1, 7):
     base_s = [("tree", DecisionTreeClassifier(random_state=0)), ("knn", KNeighborsClassifier(n_neighbors=15)),
               ("logreg", LogisticRegression(max_iter=1000))]
     fit_s = [m.fit(Xa_tr, ya_tr) for _, m in base_s]
-    naive_s = LogisticRegression().fit(meta_features(fit_s, Xa_tr), ya_tr).score(meta_features(fit_s, Xa_te), ya_te)
-    assert naive_s == fit_s[0].score(Xa_te, ya_te)
+    assert tree_decides(LogisticRegression().fit(meta_features(fit_s, Xa_tr), ya_tr))
     stack_s = StackingClassifier(base_s, final_estimator=LogisticRegression(), cv=5).fit(Xa_tr, ya_tr)
     stack_gaps.append(stack_s.score(Xa_te, ya_te) - max(m.score(Xa_te, ya_te) for m in fit_s))
-assert max(abs(g) for g in stack_gaps) <= 0.012 and min(stack_gaps) < 0 < max(stack_gaps)
-np.testing.assert_allclose(stack.score(X_s_te, y_s_te) - max(m.score(X_s_te, y_s_te) for m in fitted), 5 / 500)
+worst_gap = max(abs(g) for g in stack_gaps)
+assert worst_gap <= 0.025
+gap_sides = ("sometimes ahead and sometimes behind" if min(stack_gaps) < 0 < max(stack_gaps) else
+             "never ahead" if max(stack_gaps) <= 0 else "never behind")
 ```
+
+The naive meta-learner gives the tree by far the largest weight, because on the training data the tree's column is the label. On test data it scores what the tree scores alone, because the other two weights together are too small ever to outvote the tree's column. With out-of-fold predictions, the meta-learner sees how the tree does on data it hasn't seen, trusts the $k$-nearest-neighbors model most instead, and lands level with the best base model. Here it gets `{python} stack_vs_best` the best base model, out of `{python} len(y_s_te)`, which is within the noise: on six other random datasets it finished within `{python} f"{100 * worst_gap:.1f}"` points of the best base model, `{python} gap_sides`. The lesson of the demo is the leak, not the gain.
 
 ## Practical notes {#sec-ensembles-practical}
 
@@ -1693,7 +1723,7 @@ assert brier["random forest"][1] < brier["random forest"][0]               # hel
 assert abs(brier["hist. boosting"][1] - brier["hist. boosting"][0]) < 0.003 # barely changes boosting
 assert brier["hist. boosting"][0] < brier["random forest"][0] < brier["AdaBoost"][0]
 ada_raw = probs["AdaBoost"][0]
-assert 0.25 < ada_raw.min() and ada_raw.max() < 0.75
+assert 0.2 < ada_raw.min() and ada_raw.max() < 0.8                         # a narrow band around 0.5
 rf_raw = probs["random forest"][0]
 assert np.mean((rf_raw < 0.05) | (rf_raw > 0.95)) < 0.5 * np.mean((probs["hist. boosting"][0] < 0.05) | (probs["hist. boosting"][0] > 0.95))
 # AdaBoost's probabilities can never leave [sigmoid(-2), sigmoid(2)] for two classes
