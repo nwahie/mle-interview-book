@@ -69,6 +69,10 @@ Write the way a good senior colleague explains something at a whiteboard: patien
   - Any line that isn't obvious gets an inline comment ("equal values can't be separated").
   - Don't narrate the obvious ("increment i").
 - All code runs during the build. Check claims numerically, e.g. with `np.testing.assert_allclose` in a cell marked `#| include: false` when the check isn't worth showing.
+- **Numbers from fitted models must survive another machine.** Trees, forests, boosting, nearest neighbors and iterative solvers break exact ties using last-bit rounding, which differs between the author's Mac (arm64) and CI (Linux x86_64). Their scores can therefore move by a prediction or two.
+  - Print such numbers in the text from the run itself, with inline code such as `` `{python} f"{acc:.3f}"` ``.
+  - Assert only the claim the text makes ("more than doubles", "within a point"), with a margin that still holds after adding $10^{-9}$ noise to the inputs or changing the seed.
+  - Keep exact asserts for hand calculations, closed-form results and counts. CI catches whatever slips through.
 
 ## Citations and quotations
 
