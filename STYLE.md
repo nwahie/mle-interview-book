@@ -30,7 +30,7 @@ Write the way a good senior colleague explains something at a whiteboard: patien
 
 - Start from `templates/chapter-template.qmd` and keep its section order.
 - Chapter heading: `# Title {#sec-<chapter-id>}`. Section IDs: `{#sec-<chapter-id>-<slug>}`. Chapter IDs never change; refer to chapters as `@sec-<chapter-id>`.
-- Length follows from full depth (PLAN.md, decision 10): keep every technical detail, and never cut an explanation to save pages. The pilot runs about 40 printed pages. A compact edition may come later.
+- Length follows from full depth (PLAN.md, decision 10): keep every technical detail, and never cut an explanation to save pages. Chapters so far run 39–65 printed pages. A compact edition may come later.
 
 ## Math
 

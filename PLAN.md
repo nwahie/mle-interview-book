@@ -116,7 +116,7 @@ The working title is a placeholder: *The MLE Interview Handbook* (decision in §
 - System design is self-contained, so someone preparing only for an ML system-design round can start at Part VI.
 - Readers see the foundations first, but **we write them last.** They are partly assembled from detours in later chapters, so writing them last avoids duplication.
 
-**Size.** The first estimate was 500–600 printed pages at 7×10 in. Full depth (decision 10) makes chapters longer: the pilot runs about 40 pages, so v1 could pass 1,000 pages. A KDP paperback at 7×10 in tops out at 828 pages (black ink, white paper). So the print edition will need either the compact version or two volumes. The natural split is Vol. 1 *ML Foundations* (Parts I–IV) and Vol. 2 *LLMs & ML System Design* (Parts V–VI). Decide this together with the publishing route.
+**Size.** The first estimate was 500–600 printed pages at 7×10 in. Full depth (decision 10) makes chapters much longer. The first three run 39, 54 and 65 pages, about 4 printed pages per page of notes, so v1 would come to roughly 1,600–2,000 pages. A KDP paperback at 7×10 in tops out at 828 pages (black ink, white paper). So the print edition will need either the compact edition or a split into three or more volumes along part boundaries. Decide this together with the publishing route.
 
 ## 3. Chapter anatomy and house style
 
@@ -361,7 +361,7 @@ The options considered:
 | 7 | Code stack | **Decided:** Python 3.12, NumPy, SciPy, pandas, scikit-learn, statsmodels, matplotlib, PyTorch. |
 | 8 | Weekly time budget | Open ("we'll see"). The pace adjusts to how quickly drafts get reviewed (§7). |
 | 9 | Pilot chapter | **Decided: Decision trees.** Drafted on 26 Oct 2026, then rewritten in the voice of decision 11. Awaiting the author's review. |
-| 10 | Depth | **Decided (26 Oct 2026): full depth in v1.** Chapters keep every technical detail, even when that makes them long. A compact edition can come later. |
+| 10 | Depth | **Decided (26 Oct 2026): full depth in v1.** Chapters keep every technical detail, even when that makes them long. A compact edition can come later. Reconfirmed on 27 Oct 2026, after chapters 7 and 8 came in at 54 and 65 pages. |
 | 11 | Voice | **Decided (26 Oct 2026):** easy to follow and clearly written by a person. Concrete examples come before terms, sentences are short, every formula is walked through with numbers, side topics go in collapsed *Going deeper* boxes, and all code is commented. The rules are in `STYLE.md` ("Readers" and "Voice"). |
 
 ## 11. After v1: backlog
