@@ -89,3 +89,18 @@ Not adopted: a TimeSeriesSplit diagram, and a visible simulation for the stratif
 | The two McNemar example tables reuse the numbers of Raschka (2018), with credit. Replace them with our own? | Keep them. |
 
 No change to the chapter. Approved for merging by the author and merged into main on 27 Oct 2026.
+
+## Platform robustness (27 Oct 2026, after merging)
+
+CI on Linux failed hidden checks that passed on the Mac: trees and nearest neighbors meet exact ties, and rounding breaks them differently on the two machines. Every score from a fitted model in the prose, the alt texts and Q7 is now printed from the run with inline code, and the hidden checks test only the claims the text makes, with margins. Exact checks remain for hand calculations, closed forms, data shapes and fixed counts.
+
+Tested by rerunning every cell 97 times with ties disturbed (multiplicative 1e-9 noise on the features; decision trees with a remapped `random_state` and 1e-9 sample-weight jitter): no check fails and every inline value evaluates. The old exact checks failed in 13 places under the same test. Reworded claims:
+
+| Where | Before | After |
+|---|---|---|
+| CV from scratch | "differ by two flowers out of 150, 1.3 points"; seeds move the score "between about 93% and 95%" | any gap comes only from the folds; the range over ten other seeds is printed from the run |
+| 5x2cv run | F significant under all three shuffles, $t$ under exactly one; lower in every split | the two verdicts and the number of splits are printed from the run; a general sentence explains why the $t$ verdict can swing |
+| scikit-learn CV | the two CV runs "differ by almost a point"; the test score's standard error "about 4 points" | they "differ only in their folds"; "a score near 95% has a standard error of about 4.5 points" |
+| One-SE rule, alt text | "near 0.93 from about 0.18 to 30", best "about 18", chosen "about 0.18" | a plateau "just above 0.9" spanning more than two powers of ten; best near its right end, chosen at its left edge |
+| .632 tree, repeated holdout | "within two points"; 90/10 dots at "0.80, 0.87, 0.93 and 1.0" | "within about two points"; "a few levels from about 0.8 to 1.0" |
+| CI section | "Now try our iris tree, with 22 right out of 23" | "Now try a test set as small as our tree's: 22 right out of 23" (the hand calculation no longer depends on the fit) |
