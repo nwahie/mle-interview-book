@@ -17,6 +17,13 @@ def draw_block(ax, x, y, w, label, color, h=0.62, fontsize=7):
     ax.add_patch(Rectangle((x, y), w, h, facecolor=color, edgecolor="white", lw=1.5))
     ax.text(x + w / 2, y + h / 2, label, ha="center", va="center", fontsize=fontsize,
             color="black" if color == TRAIN else "white")
+
+# Scores of fitted models are printed in the text from the run itself, with these two
+# helpers. Trees and nearest neighbors meet exact ties (equal split gains, equal
+# distances), and rounding breaks them differently on different machines, so such a
+# score can move by an example or two. The hidden checks test the claims instead.
+pct = lambda v, d=1: f"{100 * v:.{d}f}%".replace("100.0%", "100%")   # 0.96 -> "96.0%"
+pts = lambda v: f"{100 * v:.1f}"                                  # 0.022 -> "2.2"
 ```
 
 ::: {.callout-note appearance="minimal"}
@@ -82,10 +89,30 @@ One part needs extra care. Once you've used a validation set to choose between m
 
 ### Why the training score is optimistic and the test score pessimistic {#sec-model-evaluation-bias}
 
+```{python}
+#| include: false
+from sklearn.datasets import load_iris
+from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeClassifier
+
+iris = load_iris()
+X_iris, y_iris = iris.data, iris.target
+# 15% of iris for testing, stratified (127 / 23 flowers)
+X_tr, X_te, y_tr, y_te = train_test_split(X_iris, y_iris, test_size=0.15, random_state=123,
+                                          stratify=y_iris)
+deep_tree = DecisionTreeClassifier(random_state=123).fit(X_tr, y_tr)
+tree_right = int(np.sum(deep_tree.predict(X_te) == y_te))      # printed in the text
+assert (len(y_tr), len(y_te)) == (127, 23)
+# A fully grown tree fits every training example unless two of them share their features
+# but not their label, which never happens in iris, however the ties break
+assert deep_tree.score(X_tr, y_tr) == 1.0
+assert tree_right < 23                                         # the test score is lower
+```
+
 Let's make this concrete with the iris flowers from @sec-decision-trees. We set aside 23 of the 150 flowers, grow a decision tree with no depth limit on the other 127, and score it twice:
 
 - on the 127 flowers it trained on, it's right 100% of the time;
-- on the 23 flowers it never saw, it's right on 22, which is 95.7%.
+- on the 23 flowers it never saw, it's right on `{python} tree_right`, which is `{python} pct(tree_right / 23)`.
 
 Which number belongs in a report? The second one. Three facts explain why.
 
@@ -133,7 +160,7 @@ ax.legend(frameon=False, loc="lower right")
 plt.show()
 ```
 
-Two things happen as the training set grows. Test accuracy climbs, from about 61% with 50 training images to 96% with all 1,257, because more examples teach the model more. And training accuracy *falls*. With 50 images, the model can fit every one of them. With 1,257, it can't, so its training score comes down toward its test score. That's healthy: the model has stopped memorizing.
+Two things happen as the training set grows. Test accuracy climbs, from about `{python} pct(lc_test[0], 0)` with 50 training images to `{python} pct(lc_test[-1], 0)` with all 1,257, because more examples teach the model more. And training accuracy *falls*. With 50 images, the model can fit every one of them. With 1,257, it can't, so its training score comes down toward its test score. That's healthy: the model has stopped memorizing.
 
 Now look at the right-hand edge. Our test score is measured on a model trained with 1,257 images, because the other 540 are in the test set. The model we ship will train on all 1,797. If the curve is still rising at the edge, the shipped model is better than the number we report. A bigger test set makes this worse, because it leaves less data for training. Here the curve has nearly flattened, so the pessimism is small. Earlier in the curve, it would be large.
 
@@ -141,22 +168,14 @@ Does this pessimism matter when all you want is to *rank* models? Often it doesn
 
 ```{python}
 #| include: false
-from sklearn.datasets import load_iris
-from sklearn.tree import DecisionTreeClassifier
-
-iris = load_iris()
-X_iris, y_iris = iris.data, iris.target
-# 15% of iris for testing, stratified (127 / 23 flowers)
-X_tr, X_te, y_tr, y_te = train_test_split(X_iris, y_iris, test_size=0.15, random_state=123,
-                                          stratify=y_iris)
-deep_tree = DecisionTreeClassifier(random_state=123).fit(X_tr, y_tr)
-assert (len(y_tr), len(y_te)) == (127, 23)
-assert deep_tree.score(X_tr, y_tr) == 1.0
-assert np.sum(deep_tree.predict(X_te) == y_te) == 22 and round(22 / 23, 3) == 0.957
 assert len(y_dig) == 1797 and len(y_dig_tr) == 1257 and len(y_dig_te) == 540
-assert abs(lc_test[0] - 0.61) < 0.01 and abs(lc_test[-1] - 0.96) < 0.005
-assert lc_train[0] == 1.0 and all(np.diff(lc_train) <= 1e-9)      # training accuracy falls
-assert all(np.diff(lc_test) > 0) and lc_test[-1] - lc_test[-2] < 0.005   # rises, then nearly flat
+# The learning-curve claims, checked loosely enough to hold on any machine
+assert lc_test[0] < 0.7 and lc_test[-1] > 0.93                     # "climbs, from about ... to ..."
+assert lc_train[0] == 1.0                                          # 50 images: it fits every one
+assert np.all(np.diff(lc_train) < 0.003) and lc_train[0] - lc_train[-1] > 0.02   # training accuracy falls
+assert np.all(np.diff(lc_test) > -0.005) and lc_test[-1] - lc_test[-2] < 0.01    # rises, then nearly flat
+# The alt text: training "declines slowly to about 0.96"; test "starts near 0.6", "levels off near 0.96"
+assert abs(lc_train[-1] - 0.96) < 0.015 and abs(lc_test[0] - 0.6) < 0.05 and abs(lc_test[-1] - 0.96) < 0.015
 ```
 
 ### The holdout method {#sec-model-evaluation-holdout}
@@ -205,7 +224,7 @@ np.testing.assert_allclose(1.96 * np.sqrt(0.9 * 0.1 / 10_000) * 100, 0.6, atol=0
 
 ### How sure are you? Confidence intervals for a test score {#sec-model-evaluation-ci}
 
-Our tree got 22 of 23 test flowers right: 95.7%. A different set of 23 flowers would have given a different number. How different? A *confidence interval* answers that.
+Our tree got `{python} tree_right` of 23 test flowers right: `{python} pct(tree_right / 23)`. A different set of 23 flowers would have given a different number. How different? A *confidence interval* answers that.
 
 Start with one test example. The model either gets it right or it doesn't, like a coin that lands heads with probability $p$, the model's true accuracy. Score each example 1 if the prediction is right and 0 if it's wrong. (The *0-1 loss* is the mirror image, 1 for a mistake and 0 otherwise. Accuracy averages the first score and the error rate averages the second, so everything below works the same for either one.)
 
@@ -251,7 +270,7 @@ When you mention a test score in an interview, give its uncertainty with it: "92
 
 #### When the formula breaks
 
-Now try our iris tree, with 22 right out of 23. Then $\hat p = 22/23 = 0.957$, $\operatorname{SE} = \sqrt{\tfrac{22}{23} \times \tfrac{1}{23} / 23} = 0.0425$, and the interval is $0.957 \pm 0.083$: from 87.3% to **104.0%**. An accuracy above 100% is impossible, so something has gone wrong.
+Now try a test set as small as our tree's: 22 right out of 23. Then $\hat p = 22/23 = 0.957$, $\operatorname{SE} = \sqrt{\tfrac{22}{23} \times \tfrac{1}{23} / 23} = 0.0425$, and the interval is $0.957 \pm 0.083$: from 87.3% to **104.0%**. An accuracy above 100% is impossible, so something has gone wrong.
 
 The culprit is the normal approximation. When almost every prediction is right, the binomial count is lopsided. It can't go above $n$, so its distribution has a long tail on one side only. The normal curve is symmetric, so it spills over the edge. A common rule of thumb says the approximation is fine when $n\hat p$ and $n(1 - \hat p)$ are both at least 10. Here $n(1 - \hat p) = 1$: the whole interval rests on a single mistake.
 
@@ -328,7 +347,7 @@ There's an easy way to see both kinds of randomness at once. Repeat the holdout 
 #| label: fig-model-evaluation-repeated-holdout
 #| echo: false
 #| fig-cap: "Repeated holdout on iris with a 3-nearest-neighbor classifier: 50 random stratified splits for each split ratio. With 75 test flowers (left) the scores stay in a narrow band. With 15 test flowers (right) they swing widely, in steps of 1/15. The dashed line is the average of the 50 scores."
-#| fig-alt: "Two dot plots of test accuracy for 50 repetitions each, on a vertical axis from 0.75 to 1. Left, 50/50 splits: dots between about 0.85 and 0.99, mostly near 0.96. Right, 90/10 splits: dots jump between 0.80, 0.87, 0.93 and 1.0. Both have a dashed average line near 0.96."
+#| fig-alt: "Two dot plots of test accuracy for 50 repetitions each, on a vertical axis from 0.75 to 1. Left, 50/50 splits: dots between about 0.85 and 0.99, mostly near 0.96. Right, 90/10 splits: dots jump between a few levels from about 0.8 to 1.0, in steps of 1/15. Both have a dashed average line near 0.96."
 from sklearn.neighbors import KNeighborsClassifier
 
 repeated = {}
@@ -354,10 +373,9 @@ plt.show()
 #| include: false
 # The numbers below are printed from the run itself. Nearest neighbors on iris
 # meets exact distance ties, and rounding breaks them differently on different
-# machines, so a hard-coded score can drift by a flower or two.
+# machines, so a hard-coded score can drift by a flower or two. (pct and pts are
+# defined in the first cell of the chapter.)
 r50, r90 = repeated[0.5], repeated[0.1]
-pct = lambda v: f"{100 * v:.1f}%".replace("100.0%", "100%")   # 0.96 -> "96.0%"
-pts = lambda v: f"{100 * v:.1f}"                              # 0.022 -> "2.2"
 ```
 
 Compare the two panels:
@@ -365,7 +383,7 @@ Compare the two panels:
 - With a **50/50 split**, 75 test flowers, the 50 scores average `{python} pct(r50.mean())`, with a standard deviation of `{python} pts(r50.std(ddof=1))` points. Most sit between 93% and 99%, with a few low ones down to `{python} pct(r50.min())`.
 - With a **90/10 split**, 15 test flowers, the standard deviation more than doubles, to `{python} pts(r90.std(ddof=1))` points, and the scores swing from `{python} pct(r90.min())` to `{python} pct(r90.max())`. With only 15 flowers, accuracy moves in steps of 6.7 points, so each mistake is a big jump.
 
-The average barely moves: `{python} pct(r90.mean())` for the 90/10 splits, the same as `{python} pct(r50.mean())` within the noise. But any *single* 90/10 split could have told you anything from 80% to 100%. What varies from split to split is the *estimate*: each split trains a slightly different model and scores it on a different sample of flowers. With only 15 flowers in each test set, most of the spread comes from the test set, a tiny and noisy sample of the population.
+The average barely moves: `{python} pct(r90.mean())` for the 90/10 splits, the same as `{python} pct(r50.mean())` within the noise. But any *single* 90/10 split could have told you anything from `{python} pct(r90.min())` to `{python} pct(r90.max())`. What varies from split to split is the *estimate*: each split trains a slightly different model and scores it on a different sample of flowers. With only 15 flowers in each test set, most of the spread comes from the test set, a tiny and noisy sample of the population.
 
 So the average of many repetitions is a steadier estimate than any one split, and the spread tells you how far to trust a single split. Two cautions, though:
 
@@ -380,7 +398,9 @@ Each repetition samples *without* replacement: every flower lands in exactly one
 assert r90.std(ddof=1) > 2 * r50.std(ddof=1)                        # "more than doubles"
 assert abs(r90.mean() - r50.mean()) < 0.01                          # "the average barely moves"
 assert r90.max() == 1.0 and np.allclose(r90 * 15, np.round(r90 * 15))   # 100% occurs; steps of 1/15
-assert np.mean((r50 >= 0.93) & (r50 <= 0.99)) > 0.9 and np.sum(r50 < 0.93) <= 3   # "most ... a few low ones"
+assert np.mean((r50 >= 0.93) & (r50 <= 0.99)) >= 0.85 and np.sum(r50 < 0.93) <= 6   # "most ... a few low ones"
+# The alt text: "between about 0.85 and 0.99", "from about 0.8 to 1.0", averages "near 0.96"
+assert r50.min() > 0.8 and r90.min() > 0.7 and abs(r50.mean() - 0.96) < 0.01 and abs(r90.mean() - 0.96) < 0.01
 ```
 
 ### The bootstrap {#sec-model-evaluation-bootstrap}
@@ -778,15 +798,15 @@ grid_pts = np.array([(x, y) for x in (1 / 6, 1 / 2, 5 / 6) for y in (1 / 6, 1 / 
 random_pts = np.random.default_rng(12).uniform(0.04, 0.96, size=(9, 2))
 xs = np.linspace(0, 1, 300)
 fig, axes = plt.subplots(1, 2, figsize=(6.6, 3.3))
-for ax, pts, name in [(axes[0], grid_pts, "grid search"), (axes[1], random_pts, "random search")]:
+for ax, trials, name in [(axes[0], grid_pts, "grid search"), (axes[1], random_pts, "random search")]:
     ax.add_patch(Rectangle((0, 0), 1, 1, fill=False, edgecolor="0.6", lw=0.8))
     ax.plot(xs, 1.08 + 0.3 * score_curve(xs), color=COLORS[2])                 # important: peaked
     ax.plot(-0.07 - 0.12 * (0.5 + 0.05 * np.sin(6 * xs)), xs, color=COLORS[3])  # unimportant: flat
-    for x, y in pts:
+    for x, y in trials:
         ax.plot([x, x], [y, 1.08 + 0.3 * score_curve(x)], color="0.8", lw=0.6, zorder=1)
-    ax.scatter(pts[:, 0], pts[:, 1], s=18, color=COLORS[0], zorder=3)
-    ax.scatter(pts[:, 0], 1.08 + 0.3 * score_curve(pts[:, 0]), s=10, color=COLORS[1], zorder=3)
-    n_distinct = len(np.unique(pts[:, 0].round(6)))
+    ax.scatter(trials[:, 0], trials[:, 1], s=18, color=COLORS[0], zorder=3)
+    ax.scatter(trials[:, 0], 1.08 + 0.3 * score_curve(trials[:, 0]), s=10, color=COLORS[1], zorder=3)
+    n_distinct = len(np.unique(trials[:, 0].round(6)))
     ax.set_title(f"{name}: {n_distinct} distinct values", fontsize=8)
     ax.text(0.5, -0.08, "important hyperparameter", ha="center", fontsize=7)
     ax.text(-0.22, 0.5, "unimportant", rotation=90, va="center", fontsize=7)
@@ -883,10 +903,11 @@ print(f"wrong way: {wrong.mean():.0%}   right way: {right.mean():.0%}")
 
 ```{python}
 #| include: false
-assert wrong.mean() == 1.0 and abs(right.mean() - 0.56) < 1e-9
+# The text prints both scores from the run; check its claims: near-perfect, and a coin flip
+assert wrong.mean() >= 0.9 and 0.35 <= right.mean() <= 0.65
 ```
 
-The wrong way reports a perfect 100% on data with no signal at all. With 5,000 noise features, some are bound to line up with the labels by chance, and choosing them with all the data lets every validation fold vote on which features to keep. The right way gives 56%, about the coin flip it should be.
+The wrong way reports `{python} pct(wrong.mean(), 0)` on data with no signal at all. With 5,000 noise features, some are bound to line up with the labels by chance, and choosing them with all the data lets every validation fold vote on which features to keep. The right way gives `{python} pct(right.mean(), 0)`, about the coin flip it should be.
 
 A *pipeline* is the clean way to keep every step inside the loop. It chains the preprocessing steps and the model into one object, and cross-validation fits the whole chain on each split's training folds, so every step learns only from them. `make_pipeline` names each step after its class, in lowercase. To set a step's hyperparameter, write the step name, two underscores and the parameter name: `kneighborsclassifier__n_neighbors`. If you build the pipeline with `Pipeline([("scale", StandardScaler()), ("knn", KNeighborsClassifier())])`, you choose the names yourself, and the same parameter becomes `knn__n_neighbors`.
 
@@ -910,7 +931,7 @@ Two details are easy to get wrong. It's the standard *error*, not the standard d
 #| label: fig-model-evaluation-one-se
 #| echo: false
 #| fig-cap: 'The one-standard-error rule for an RBF-kernel SVM on two noisy concentric circles (300 points), with 10-fold cross-validation. Error bars show one standard error. The best mean accuracy (triangle) comes at a large $\gamma$, but a whole plateau of smaller, smoother settings scores within one standard error of it (above the dashed line). The rule picks the smallest $\gamma$ on that plateau (square).'
-#| fig-alt: "Line plot of cross-validated accuracy against gamma on a log scale from 0.01 to 1000. Accuracy rises from about 0.6 at small gamma to a plateau near 0.93 from about 0.18 to 30, then falls to about 0.72 at gamma 1000. A dashed horizontal line sits one standard error below the best point. The best point, a triangle, is at gamma about 18; the chosen point, a square, is at gamma about 0.18."
+#| fig-alt: "Line plot of cross-validated accuracy against gamma on a log scale from 0.01 to 1000. Accuracy rises from about 0.6 at small gamma to a plateau just above 0.9 that spans more than two powers of ten, then falls to about 0.7 at gamma 1000. A dashed horizontal line sits one standard error below the best point. The best point, a triangle, is at a large gamma near the right end of the plateau; the chosen point, a square, is at its left edge."
 from sklearn.datasets import make_circles
 from sklearn.svm import SVC
 
@@ -940,22 +961,34 @@ ax.legend(frameon=False, loc="lower center")
 plt.show()
 ```
 
-@fig-model-evaluation-one-se shows the rule at work on an SVM with an RBF kernel (@sec-kernels-svm). Its hyperparameter $\gamma$ sets how wiggly the decision boundary can be. A small $\gamma$ means a wide kernel and a smooth, nearly straight boundary, which is a *simple* model. A large $\gamma$ means a narrow kernel that can bend around individual points, which is a *complex* one. The best CV accuracy, 93.3%, comes at $\gamma \approx 17.8$. But most settings from about 0.18 to 30 score within one standard error of it, and the rule picks the smallest, $\gamma \approx 0.18$, at 92.7%. That's a $\gamma$ a hundred times smaller, which makes the kernel ten times wider, for 0.7 points of accuracy. Notice that the chosen setting sits at the very edge of the plateau, where the curve falls off a cliff. If that makes you nervous, step one setting inward at almost no cost. The rule is a principled default, not a law.
+```{python}
+#| include: false
+# Printed in the text from the run itself (see the note in the first cell)
+band = np.flatnonzero(within)                          # the settings within one SE of the best
+g_best = f"{gammas[i_best]:.3g}"                                 # "17.8"
+g_lo, g_hi = (f"{gammas[i]:.2g}" for i in (band[0], band[-1]))  # "0.18", "32"
+ratio = gammas[i_best] / gammas[i_chosen]
+times_smaller, times_wider = f"{ratio:.0f}", f"{np.sqrt(ratio):.0f}"
+```
+
+@fig-model-evaluation-one-se shows the rule at work on an SVM with an RBF kernel (@sec-kernels-svm). Its hyperparameter $\gamma$ sets how wiggly the decision boundary can be. A small $\gamma$ means a wide kernel and a smooth, nearly straight boundary, which is a *simple* model. A large $\gamma$ means a narrow kernel that can bend around individual points, which is a *complex* one. The best CV accuracy, `{python} pct(gamma_mean[i_best])`, comes at $\gamma \approx$ `{python} g_best`. But most settings from about `{python} g_lo` to `{python} g_hi` score within one standard error of it, and the rule picks the smallest, $\gamma \approx$ `{python} g_lo`, at `{python} pct(gamma_mean[i_chosen])`. That's a $\gamma$ `{python} times_smaller` times smaller, which makes the kernel `{python} times_wider` times wider, for `{python} pts(gamma_mean[i_best] - gamma_mean[i_chosen])` points of accuracy. Notice that the chosen setting sits at the very edge of the plateau, where the curve falls off a cliff. If that makes you nervous, step one setting inward at almost no cost. The rule is a principled default, not a law.
 
 The same logic works for other dials, as long as you know which way "simpler" points. For $k$-nearest neighbors, *more* neighbors means averaging over a bigger neighborhood and a smoother boundary, so if 2 and 4 neighbors score the same, take 4. For trees, take the shallower one. For a regularized model, take the stronger penalty. In scikit-learn you can hand the rule to `GridSearchCV` as its `refit` argument, as @sec-model-evaluation-code shows.
 
 ```{python}
 #| include: false
-np.testing.assert_allclose([gamma_mean[i_best], gamma_mean[i_chosen]], [0.933, 0.927], atol=5e-4)
-np.testing.assert_allclose([gammas[i_best], gammas[i_chosen]], [17.8, 0.178], rtol=3e-3)
-plateau = (gammas > 0.17) & (gammas < 32)                    # "most settings from about 0.18 to 30"
-assert within[plateau].sum() >= plateau.sum() - 1 and not within[~plateau].any()
-assert 95 < gammas[i_best] / gammas[i_chosen] < 105          # "a gamma a hundred times smaller"
-# The RBF kernel is exp(-gamma * d^2), so its width scales as 1/sqrt(gamma): ten times wider
-np.testing.assert_allclose(np.sqrt(gammas[i_best] / gammas[i_chosen]), 10, rtol=0.01)
-assert gamma_mean[i_chosen - 1] < threshold - 0.03                # "falls off a cliff" just below it
-assert gamma_mean[i_chosen + 1] >= gamma_mean[i_chosen]           # one setting inward costs nothing
-np.testing.assert_allclose((gamma_mean[i_best] - gamma_mean[i_chosen]) * 100, 0.7, atol=0.05)
+# The claims in the text and the figure, checked loosely enough to hold on any machine.
+# (The RBF kernel is exp(-gamma * d^2), so its width scales as 1/sqrt(gamma).)
+assert gammas[i_best] > 3 and gammas[i_chosen] < 1 and ratio > 20      # a large gamma; much smaller
+assert np.sum(band < i_best) >= 4                                      # "a whole plateau" below the best
+assert within[band[0]:band[-1] + 1].mean() >= 0.75                     # "most settings from ... to ..."
+assert gamma_mean[i_chosen - 1] < threshold - 0.02                     # "falls off a cliff" just below it
+assert gamma_mean[i_chosen + 1] >= gamma_mean[i_chosen] - 0.005        # one setting inward costs almost nothing
+assert 0 <= gamma_mean[i_best] - gamma_mean[i_chosen] < 0.015          # "for ... points of accuracy"
+# The alt text: "about 0.6" at the left, "just above 0.9", "more than two powers of ten",
+# "about 0.7" at the right, the best "near the right end of the plateau"
+assert abs(gamma_mean[0] - 0.6) < 0.05 and gamma_mean[band].min() > 0.9 and gammas[band[-1]] / gammas[band[0]] > 100
+assert abs(gamma_mean[-1] - 0.7) < 0.05 and band[-1] - i_best <= 2
 ```
 
 ### Is one model really better than another? {#sec-model-evaluation-mcnemar}
@@ -1401,19 +1434,23 @@ for name, scores in [("ours", ours), ("scikit-learn", theirs)]:
           f"(SD of the fold scores {scores.std(ddof=1):.3f})")
 ```
 
-The two differ by two flowers out of 150, 1.3 points, only because their folds are shuffled differently. A CV score carries some luck: rerun either one with other seeds and its score moves between about 93% and 95%.
-
 ```{python}
 #| include: false
 toy_folds = stratified_folds(np.repeat([0, 1, 2], [7, 5, 3]), 4, np.random.default_rng(0))
 assert sorted(np.concatenate(toy_folds).tolist()) == list(range(15))      # a partition
 assert max(map(len, toy_folds)) - min(map(len, toy_folds)) <= 1
-assert len(ours) == 10 and np.isclose(abs(ours.mean() - theirs.mean()), 2 / 150)
-for s in range(6):                         # "between about 93% and 95%" across seeds
-    for scores_s in (kfold_accuracy(make_tree, X, y, k=10, seed=s),
-                     cross_val_score(make_tree(), X, y, cv=StratifiedKFold(10, shuffle=True, random_state=s))):
-        assert 0.93 <= scores_s.mean() <= 0.955
+assert len(ours) == 10
+# Rerun both with ten other seeds. The text prints the range from the run itself, because
+# the tree's tied splits can break differently on another machine.
+reruns = [kfold_accuracy(make_tree, X, y, k=10, seed=s).mean() for s in range(1, 11)]
+reruns += [cross_val_score(make_tree(), X, y, cv=StratifiedKFold(10, shuffle=True, random_state=s)).mean()
+           for s in range(1, 11)]
+rerun_lo, rerun_hi = min(reruns), max(reruns)
+assert 0.9 < rerun_lo and rerun_hi < 0.99 and rerun_hi - rerun_lo >= 0.01   # "moves between ... and ..."
+assert abs(ours.mean() - theirs.mean()) <= rerun_hi - rerun_lo              # the gap is that same luck
 ```
+
+Any gap between the two comes only from their folds, which are shuffled differently. A CV score carries that kind of luck: rerun either one with other seeds and its score moves between `{python} pct(rerun_lo)` and `{python} pct(rerun_hi)`.
 
 ### From scratch: the .632 and .632+ bootstrap
 
@@ -1479,17 +1516,17 @@ for name, (make, X_case, y_case) in cases.items():
           f"   .632+ {acc_632_plus:.3f}")
 ```
 
-For the tree, all three estimates fall within two points of each other, because there's little overfitting to correct. For the guessing classifier, the .632 estimate claims 69% accuracy. The .632+ estimate pulls it back to 51%, right next to the out-of-bag score and the true 50%.
-
 ```{python}
 #| include: false
+# Printed in the text from the run itself (the deep tree meets exact ties)
 tree_632 = bootstrap_632(make_deep_tree, X, y)
 rand_632 = bootstrap_632(make_1nn, X_rand, y_rand)
-np.testing.assert_allclose(tree_632, [0.947, 0.967, 0.966], atol=5e-4)
-assert max(tree_632) - min(tree_632) < 0.02
-np.testing.assert_allclose(rand_632, [0.508, 0.689, 0.513], atol=5e-4)
-assert round(rand_632[1], 2) == 0.69 and round(rand_632[2], 2) == 0.51
+assert max(tree_632) - min(tree_632) < 0.025                            # "within about two points"
+assert rand_632[1] > 0.65                                                # the .632 estimate is fooled
+assert abs(rand_632[2] - rand_632[0]) < 0.02 and abs(rand_632[2] - 0.5) < 0.05   # "right next to"
 ```
+
+For the tree, all three estimates fall within about two points of each other, because there's little overfitting to correct. For the guessing classifier, the .632 estimate claims `{python} pct(rand_632[1], 0)` accuracy. The .632+ estimate pulls it back to `{python} pct(rand_632[2], 0)`, right next to the out-of-bag score and the true 50%.
 
 ### From scratch: McNemar's test
 
@@ -1585,16 +1622,17 @@ for seed in range(3):
           f"F = {f:4.1f} (p = {p_f:.3f})")
 ```
 
-The $t$ statistics are negative because each difference is logistic regression's error minus the tree's: logistic regression makes fewer mistakes, lower in every one of the 30 splits and by about 5 points on average. The combined F test says the gap is real under all three shuffles. The $t$-test agrees under one shuffle and not under the other two, because its numerator rests on a single difference. That's why the F test is preferable to it.
-
 ```{python}
 #| include: false
+# Printed in the text from the run itself: the deep tree meets exact ties in its splits,
+# so its errors, and with them both p-values, can move on another machine
 runs = [five_by_two_cv(make_logreg, make_deep_tree, X_bc, y_bc, s) for s in range(3)]
 p_t_all, p_f_all = [r[1] for r in runs], [r[3] for r in runs]
-assert all(pf < 0.05 for pf in p_f_all)
-assert sum(pt < 0.05 for pt in p_t_all) == 1
+n_t, n_f = sum(p < 0.05 for p in p_t_all), sum(p < 0.05 for p in p_f_all)
+f_verdict = ["none of the three shuffles", "one of the three shuffles",
+             "two of the three shuffles", "all three shuffles"][n_f]
+t_verdict = ["none", "only one", "two", "all three"][n_t]
 assert X_bc.shape == (569, 30)
-# "lower in every one of the 30 splits, by about 5 points on average"
 gaps = []                                     # tree error minus logistic-regression error
 for s in range(3):
     rng_chk = np.random.default_rng(s)        # the same splits as five_by_two_cv(..., seed=s)
@@ -1603,8 +1641,13 @@ for s in range(3):
         for tr, te in [(h1, h2), (h2, h1)]:
             gaps.append(make_logreg().fit(X_bc[tr], y_bc[tr]).score(X_bc[te], y_bc[te])
                         - make_deep_tree().fit(X_bc[tr], y_bc[tr]).score(X_bc[te], y_bc[te]))
-assert len(gaps) == 30 and min(gaps) > 0 and 0.04 < np.mean(gaps) < 0.06
+n_lower = sum(g > 0 for g in gaps)
+lower_text = "every one of the 30 splits" if n_lower == 30 else f"{n_lower} of the 30 splits"
+gap_points = f"{100 * np.mean(gaps):.0f}"
+assert len(gaps) == 30 and n_lower >= 25 and 0.04 < np.mean(gaps) < 0.06   # "fewer", "about 5 points"
 ```
+
+The $t$ statistics are negative because each difference is logistic regression's error minus the tree's. Logistic regression makes fewer mistakes in `{python} lower_text`, by about `{python} gap_points` points on average. The combined F test finds the gap significant under `{python} f_verdict`, and the $t$-test under `{python} t_verdict`. The $t$ statistic's numerator rests on a single difference, the first one, so its verdict can swing from one shuffle to the next, while the F statistic uses all ten. That's why the F test is preferable to it.
 
 ### With scikit-learn
 
@@ -1629,13 +1672,14 @@ print(f"10-fold CV, cv=10:          {cv_default.mean():.2%}")
 print(f"test set (23 flowers):      {test_acc:.2%}")
 ```
 
-The two CV runs differ by almost a point only because their folds differ: `cv=10` gives an unshuffled `StratifiedKFold`. The test score lands close to the CV estimate, but don't read much into that. With 23 test flowers, its standard error is about 4 points (@sec-model-evaluation-ci).
+The two CV runs differ only in their folds: `cv=10` gives an unshuffled `StratifiedKFold`. The test score lands close to both CV estimates, but don't read much into that. With only 23 test flowers, a score near 95% has a standard error of about 4.5 points (@sec-model-evaluation-ci).
 
 ```{python}
 #| include: false
-np.testing.assert_allclose([cv_shuffled.mean(), cv_default.mean(), test_acc], [0.9526, 0.9609, 0.9565], atol=5e-5)
-np.testing.assert_allclose(np.sqrt(test_acc * (1 - test_acc) / 23), 0.04, atol=0.003)
-assert 0.005 < cv_default.mean() - cv_shuffled.mean() < 0.01
+# Claims only: the tree's scores can move with tie-breaking on another machine
+assert abs(test_acc - cv_shuffled.mean()) < 0.03 and abs(test_acc - cv_default.mean()) < 0.03
+assert abs(test_acc - 0.95) <= 0.05                                    # "a score near 95%"
+np.testing.assert_allclose(np.sqrt(0.95 * 0.05 / 23), 0.045, atol=5e-4)   # "about 4.5 points"
 ```
 
 `GridSearchCV` runs the whole CV-based selection recipe of @sec-model-evaluation-selection. Here it tunes a pipeline, so the scaler is refit inside every split:
@@ -1659,16 +1703,15 @@ The best CV accuracy is the maximum over 30 candidates, so the winner's curse ma
 
 ```{python}
 #| include: false
-assert search.best_params_ == {"kneighborsclassifier__n_neighbors": 8, "kneighborsclassifier__p": 2}
-np.testing.assert_allclose([search.best_score_, search.score(X_te, y_te)], [0.9609, 21 / 23], atol=5e-5)
+# The text quotes no scores here (nearest neighbors on iris meets distance ties);
+# check that the reported best score is the maximum over the 30 candidates
 assert len(search.cv_results_["params"]) == 30
-# A list of grids for a tree: best 96.09% with Gini impurity and depth 3
+assert np.isclose(search.best_score_, search.cv_results_["mean_test_score"].max())
+# A list of grids for a tree: 4 + 7 = 11 candidates
 tree_grids = [{"criterion": ["gini"], "max_depth": [1, 2, 3, None]},
               {"criterion": ["entropy"], "max_depth": [1, 2, 3, 4, 5, 6, None]}]
 tree_search = GridSearchCV(DecisionTreeClassifier(random_state=123), tree_grids, cv=10).fit(X_tr, y_tr)
-assert tree_search.best_params_ == {"criterion": "gini", "max_depth": 3}
-np.testing.assert_allclose(tree_search.best_score_, 0.9609, atol=5e-5)
-assert len(tree_search.cv_results_["params"]) == 11
+assert len(tree_search.cv_results_["params"]) == 11 and "criterion" in tree_search.best_params_
 ```
 
 `RandomizedSearchCV` has the same interface, with distributions instead of lists. Here it tunes an RBF-kernel SVM on the breast-cancer data, sampling both scale-type hyperparameters on a log scale:
@@ -1785,26 +1828,28 @@ final = GridSearchCV(model, grid, cv=inner).fit(X_bc, y_bc)
 print("final setting:", final.best_params_)
 ```
 
-Logistic regression has the best nested score, 97.7%, against 96.7% for $k$-nearest neighbors. That number estimates how well "logistic regression, with `C` tuned over these five values by 2-fold CV" does on new data. It isn't the accuracy of any particular model. Is it really better than $k$-nearest neighbors? Not necessarily. With five outer folds whose scores spread by more than a point, a one-point gap is within the noise, and you'd need a test from @sec-model-evaluation-algorithms to settle it. Both beat the decision tree by a much wider margin. Between two algorithms that score about the same, the simpler and cheaper one is a reasonable pick, here logistic regression. The last two lines build the model you'd ship: `final.best_estimator_`, tuned and refit on all the data.
-
-(Older code passes `multi_class="multinomial"` to `LogisticRegression`. That argument was deprecated in scikit-learn 1.5 and has since been removed; the multinomial loss is already the default when there are more than two classes.)
-
 ```{python}
 #| include: false
+# Printed in the text from the run itself: the tree meets exact ties, and an inner search
+# can pick a different setting when two settings tie
 nested_scores, nested_sd = {}, {}
 for name_n, (model_n, grid_n) in candidates.items():
     s_n = cross_val_score(GridSearchCV(model_n, grid_n, cv=inner), X_bc, y_bc, cv=outer)
     nested_scores[name_n], nested_sd[name_n] = s_n.mean(), s_n.std(ddof=1)
-np.testing.assert_allclose(list(nested_scores.values()), [0.977, 0.967, 0.921], atol=5e-4)
-assert max(nested_scores, key=nested_scores.get) == "logistic regression"
-# "spread by more than a point", "a one-point gap", "a much wider margin" over the tree
-assert nested_sd["logistic regression"] > 0.01 and nested_sd["k-nearest neighbors"] > 0.01
-np.testing.assert_allclose(nested_scores["logistic regression"] - nested_scores["k-nearest neighbors"], 0.01, atol=0.002)
-assert nested_scores["k-nearest neighbors"] - nested_scores["decision tree"] > 0.04
+nested_lr, nested_knn, nested_tree = nested_scores.values()
+assert max(nested_scores, key=nested_scores.get) == "logistic regression"   # "the best nested score"
+# "spread by more than a point", a gap "within the noise", "a much wider margin" over the tree
+assert min(nested_sd["logistic regression"], nested_sd["k-nearest neighbors"]) > 0.01
+assert 0 < nested_lr - nested_knn < min(nested_sd.values())
+assert nested_knn - nested_tree > 3 * (nested_lr - nested_knn)
 assert "logisticregression__C" in final.best_params_
 import inspect
 assert "multi_class" not in inspect.signature(LogisticRegression).parameters
 ```
+
+Logistic regression has the best nested score, `{python} pct(nested_lr)`, against `{python} pct(nested_knn)` for $k$-nearest neighbors. That number estimates how well "logistic regression, with `C` tuned over these five values by 2-fold CV" does on new data. It isn't the accuracy of any particular model. Is it really better than $k$-nearest neighbors? Not necessarily. With five outer folds whose scores spread by more than a point, a gap of `{python} pts(nested_lr - nested_knn)` points is within the noise, and you'd need a test from @sec-model-evaluation-algorithms to settle it. Both beat the decision tree by a much wider margin. Between two algorithms that score about the same, the simpler and cheaper one is a reasonable pick, here logistic regression. The last two lines build the model you'd ship: `final.best_estimator_`, tuned and refit on all the data.
+
+(Older code passes `multi_class="multinomial"` to `LogisticRegression`. That argument was deprecated in scikit-learn 1.5 and has since been removed; the multinomial loss is already the default when there are more than two classes.)
 
 ## Practical notes {#sec-model-evaluation-practical}
 
@@ -1932,7 +1977,7 @@ And here are the tests for comparing models and algorithms:
 :::
 
 ::: {.callout-tip title="Q7 (medium). You standardize the features, select the 100 most predictive ones, and then run 5-fold CV. What's wrong?" collapse="true"}
-**Answer.** Both steps used the whole dataset, including every validation fold, so information leaked into training, and the CV score is optimistic. For feature selection, the leak can be dramatic. On pure noise, with 50 examples and 5,000 features, selecting features on all the data and then cross-validating gives 100% accuracy, while selecting inside each split gives about the 50% you'd expect. The fix is to put every data-dependent step inside the loop, with a pipeline, so each split fits the scaler and the selector on its own training folds. The same goes for imputation, target encoding and oversampling.
+**Answer.** Both steps used the whole dataset, including every validation fold, so information leaked into training, and the CV score is optimistic. For feature selection, the leak can be dramatic. On pure noise, with 50 examples and 5,000 features, selecting features on all the data and then cross-validating gives `{python} pct(wrong.mean(), 0)` accuracy, while selecting inside each split gives about the 50% you'd expect. The fix is to put every data-dependent step inside the loop, with a pipeline, so each split fits the scaler and the selector on its own training folds. The same goes for imputation, target encoding and oversampling.
 
 **Likely follow-up.** *Is leaking the scaler's statistics really a problem?* Usually a small one, because means and standard deviations barely change from fold to fold. But it's the same mistake in principle, and a pipeline makes it free to avoid.
 
