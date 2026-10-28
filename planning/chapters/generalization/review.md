@@ -62,4 +62,11 @@ It re-derived every equation and found no algebra errors, re-ran all the code un
 
 ## Author review (step 9)
 
-_Pending._
+Answers to the hand-over questions, 27 Oct 2026:
+
+- **Length:** 54 printed pages is fine for now.
+- **CS229 credit on the minimum-norm figure:** probably not CS229's figure, so the credit stays dropped.
+- **First-person intro to Common mistakes:** keep it, as in the pilot.
+- **Merge conflicts in `references.bib` and `accept.txt`:** expected; resolve them at merge time.
+
+The full review is still pending.
