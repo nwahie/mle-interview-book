@@ -1,11 +1,2060 @@
 # Metrics & imbalanced data {#sec-metrics-imbalance}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** balanced accuracy, ROC/AUC, micro/macro/weighted; class imbalance, SMOTE, ADASYN, cost-sensitive.
+```{python}
+#| include: false
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy import stats
 
-**Source notes:** r050–r053, s022–s024 (ML-system-design notebook, Raschka notebook).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#AA3377"]   # colorblind-safe (Paul Tol "bright")
 
-**Not in the notes, to add:** confusion matrix, precision/recall/F1, PR curves, calibration (thin in notes).
+# Scores of fitted models are printed in the text from the run itself, with these helpers.
+# Trees, nearest neighbors and iterative solvers can break exact ties differently on
+# different machines, so such a number can move a little. The hidden checks test the claims.
+pct = lambda v, d=1: f"{100 * v:.{d}f}%".replace("100.0%", "100%")   # 0.96 -> "96.0%"
+num = lambda v, d=3: f"{v:.{d}f}"                                   # 0.9612 -> "0.961"
+```
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** every model ends in a number that someone acts on. How you score a classifier, where you put its threshold and what you do about a rare class show whether you can connect a model to the decision it serves. The classic traps are quick to probe: 99% accuracy on fraud, ROC AUC on a one-in-a-thousand problem, SMOTE before cross-validation.\
+**You should be able to:** compute precision, recall, F1, balanced accuracy and MCC from a confusion matrix, and macro, micro and weighted averages for many classes; say what ROC AUC measures and compute it by hand; explain when a precision–recall curve tells you more than a ROC curve; pick a decision threshold from the costs of mistakes; check and fix calibration; explain what class weights, undersampling and SMOTE do to a model, and when they help.\
+**Prerequisites:** holdout and cross-validation (@sec-model-evaluation). Bayes' rule (@sec-prob-bayes) and logistic regression (@sec-linear-models) help, but each idea is explained here as it comes up.\
+**How often it comes up:** in nearly every ML breadth round, and at the end of every system-design round ("how would you evaluate it?") · **Reading time:** about 2 hours
 :::
+
+## The 60-second answer {#sec-metrics-imbalance-short}
+
+Most classifiers don't output a yes or a no. They output a score, such as a probability of fraud, and you turn the score into a decision by comparing it with a threshold. So there are three different things to evaluate. The **decisions** at one threshold are summed up by the confusion matrix: how many of the real positives you caught (recall), how many of your alarms were real (precision), and combinations such as F1. The **ranking** across all thresholds is summed up by curves: the ROC curve, whose area (the AUC) is the chance that a random positive scores above a random negative, and the precision–recall curve. And the **probabilities** themselves are judged by calibration. When the model says 30%, does it happen 30% of the time? The Brier score and the log loss score the probabilities, rewarding both calibration and good ranking.
+
+Accuracy is the wrong default when one class is rare. A fraud model that never flags anything is 99% accurate if 1% of transactions are fraud. Use precision and recall instead. Prefer the precision–recall curve to the ROC curve when positives are rare and you act on the top of the list. And in a multi-class problem, use macro averages when small classes matter.
+
+For an imbalanced training set, fix the evaluation and the threshold first. Class weights and resampling (dropping majority examples, copying minority ones, or making synthetic ones with SMOTE) change what the model trains on. For a model that estimates probabilities, they mostly have the same effect as lowering the decision threshold, and they make the predicted probabilities too high, which you then have to correct. They can help weaker models. And they never touch the validation or test data: resample inside each training fold only.
+
+## Intuition {#sec-metrics-imbalance-intuition}
+
+Suppose you're building a fraud detector for a card company. In a test month you score 1,000 transactions, and 20 of them turn out to be fraud. Two models are on the table.
+
+- **Model A** says "legitimate" for every transaction. It never catches anything.
+- **Model B** flags 40 transactions for review. Sixteen of them are fraud, so it catches 16 of the 20.
+
+Which is more accurate? Model A is right about all 980 legitimate transactions, so its accuracy is 98%. Model B gets 16 frauds and 956 legitimate transactions right, 972 in all, so its accuracy is 97.2%. By accuracy, the model that does nothing wins.
+
+No fraud team would agree. Accuracy counts every mistake the same, so the 980 easy legitimate transactions swamp the 20 that matter. When one class is rare, a model can score high by ignoring it. This is called the *accuracy paradox*, and it's the reason this chapter exists.
+
+To see what model B does, sort its 1,000 outcomes into four groups:
+
+| | flagged as fraud | passed as legitimate | total |
+|---|---|---|---|
+| **actually fraud** | 16 caught | 4 missed | 20 |
+| **actually legitimate** | 24 false alarms | 956 correctly passed | 980 |
+
+That table is a *confusion matrix*. Almost every metric in this chapter is built from its four numbers.
+
+### Where the four numbers come from
+
+Model B doesn't decide "fraud" or "legitimate" directly. Like most classifiers, it gives each transaction a *score*, a number that's higher the more fraud-like the transaction looks. Then it flags every transaction whose score is above a *threshold*. @fig-metrics-imbalance-scores shows the scores behind its confusion matrix.
+
+```{python}
+#| label: fig-metrics-imbalance-scores
+#| echo: false
+#| fig-cap: "The scores behind model B. Left: the two classes drawn at the same height, as in most textbook sketches. Everything to the right of the threshold (dashed) is flagged. Right: the same scores at true scale, 980 legitimate transactions against 20 frauds. Only a thin tail of the legitimate transactions crosses the threshold, but that tail is bigger than the fraud the model catches."
+#| fig-alt: "Two panels of two overlapping bell curves over a fraud score, with a vertical dashed threshold. Left: equal-height curves, legitimate on the left and fraud on the right, with the regions labeled true negatives, false negatives, false positives and true positives. Right: the legitimate curve is drawn 49 times larger and runs off the top of the chart; the shaded area of its tail to the right of the threshold, 24 false alarms, is larger than the shaded fraud area to the right, 16 caught frauds, while 4 frauds fall to the left."
+t_b = stats.norm.ppf(1 - 24 / 980)              # threshold: 24 of the 980 legitimate are above it
+mu_b = t_b - stats.norm.ppf(1 - 16 / 20)        # mean fraud score: 16 of the 20 frauds are above it
+s = np.linspace(-3.5, 6.0, 800)
+legit, fraud = stats.norm.pdf(s), stats.norm.pdf(s, loc=mu_b)
+flag = s >= t_b
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.7))
+for ax, (n_l, n_f) in zip(axes, [(1.0, 1.0), (980, 20)]):
+    ax.plot(s, n_l * legit, color=COLORS[0], lw=1.2, label="legitimate")
+    ax.plot(s, n_f * fraud, color=COLORS[1], lw=1.2, label="fraud")
+    ax.fill_between(s[flag], n_l * legit[flag], color=COLORS[0], alpha=0.35, lw=0)
+    ax.fill_between(s[flag], n_f * fraud[flag], color=COLORS[1], alpha=0.45, lw=0)
+    ax.fill_between(s[~flag], n_f * fraud[~flag], color=COLORS[1], alpha=0.15, lw=0)
+    ax.axvline(t_b, ls="--", color="black", lw=1)
+    ax.set(xlabel="fraud score (arbitrary units)", yticks=[])
+ax_l, ax_r = axes
+ax_l.set(title="same height", ylabel="density", ylim=(0, 0.56))
+for x, y_txt, label in [(-0.6, 0.18, "TN"), (3.4, 0.18, "TP")]:
+    ax_l.text(x, y_txt, label, ha="center", fontsize=8)
+ax_l.annotate("FN", xy=(1.6, 0.03), xytext=(0.5, 0.47), fontsize=8, arrowprops=dict(arrowstyle="->", lw=0.6))
+ax_l.annotate("FP", xy=(2.25, 0.02), xytext=(4.6, 0.10), fontsize=8, arrowprops=dict(arrowstyle="->", lw=0.6))
+ax_l.annotate("", xy=(t_b + 1.2, 0.43), xytext=(t_b, 0.43), arrowprops=dict(arrowstyle="->", lw=0.8))
+ax_l.text(t_b + 0.1, 0.445, "raise the threshold:\nfewer false alarms,\nmore misses", fontsize=6, va="bottom")
+ax_l.legend(frameon=False, fontsize=7, loc="upper left")
+ax_r.set(title="true scale: 980 legitimate, 20 fraud", ylabel="transactions per unit of score", ylim=(0, 60))
+ax_r.text(0.0, 50, "peak at\nabout 390,\noff the chart", fontsize=6, ha="center")
+ax_r.annotate("24 false alarms", xy=(2.25, 14), xytext=(3.4, 38), fontsize=7, arrowprops=dict(arrowstyle="->", lw=0.6))
+ax_r.annotate("16 caught", xy=(3.3, 5), xytext=(4.3, 20), fontsize=7, arrowprops=dict(arrowstyle="->", lw=0.6))
+ax_r.annotate("4 missed", xy=(1.6, 2.5), xytext=(-2.4, 14), fontsize=7, arrowprops=dict(arrowstyle="->", lw=0.6))
+plt.show()
+```
+
+```{python}
+#| include: false
+# Model B's counts, and the score model drawn in the figure.
+TP, FN, FP, TN = 16, 4, 24, 956
+assert TP + FN == 20 and FP + TN == 980 and TP + FP == 40
+assert np.isclose((TP + TN) / 1000, 0.972) and np.isclose(980 / 1000, 0.98)
+np.testing.assert_allclose(980 * stats.norm.sf(t_b), 24)                  # false alarms above the threshold
+np.testing.assert_allclose(20 * stats.norm.sf(t_b, loc=mu_b), 16)         # frauds caught
+np.testing.assert_allclose(24 / 980, 0.0245, atol=5e-5)
+assert 380 < 980 * stats.norm.pdf(0) < 400                                # "up to about 390"
+# The annotated regions: the false-alarm tail is bigger than the caught fraud
+assert 980 * stats.norm.sf(t_b) > 20 * stats.norm.sf(t_b, loc=mu_b)
+```
+
+Every fraud to the right of the threshold is caught, and every legitimate transaction to the right is a false alarm. Slide the threshold right, and you raise fewer false alarms but miss more fraud. Slide it left, and you catch more fraud at the price of more false alarms. No threshold avoids both kinds of mistake, because the two humps overlap.
+
+The right-hand panel shows the trouble with rare classes. Legitimate transactions outnumber frauds 49 to 1. Only 2.4% of them score above the threshold, but 2.4% of 980 is 24, more than the 16 frauds the model catches. A thin tail of a big class can outnumber the whole of a small one.
+
+Keep this picture in mind. The rest of the chapter evaluates three different things in it:
+
+1. **The decisions at one threshold:** the four counts, and the rates built from them (@sec-metrics-imbalance-confusion to @sec-metrics-imbalance-multiclass).
+2. **The ranking:** how well the scores separate the two humps, over every possible threshold. That's what the ROC and precision–recall curves measure (@sec-metrics-imbalance-roc and @sec-metrics-imbalance-pr), and it's what tells you where to put the threshold (@sec-metrics-imbalance-choosing).
+3. **The scores as probabilities:** if the model says 0.3, is fraud really 30% likely? That's calibration (@sec-metrics-imbalance-calibration).
+
+Then we'll turn to the imbalance itself: what it breaks, and what class weights and resampling do about it.
+
+## How it works {#sec-metrics-imbalance-how}
+
+### The confusion matrix {#sec-metrics-imbalance-confusion}
+
+For a two-class problem, call the class you're looking for, here fraud, the *positive* class, and the other one *negative*. Every prediction lands in one of four cells:
+
+| | predicted positive | predicted negative |
+|---|---|---|
+| **actually positive** | true positive (TP) | false negative (FN) |
+| **actually negative** | false positive (FP) | true negative (TN) |
+
+The names are easier to remember in two parts. The second word is what the model *said*: positive or negative. The first word says whether that was *right*. A false positive, then, is a positive prediction that was wrong: a false alarm. A false negative is a negative prediction that was wrong: a miss. Statisticians call a false positive a *type I error* and a false negative a *type II error*, the same names they use in hypothesis testing (@sec-hypothesis-tests).
+
+Model B has $TP = 16$, $FN = 4$, $FP = 24$ and $TN = 956$.
+
+Before reading any confusion matrix, check which way round it is. scikit-learn's `confusion_matrix` puts the actual classes in the rows and the predicted classes in the columns, both in sorted order. With labels 0 for legitimate and 1 for fraud, its top-left cell is therefore TN, not TP. Some books and tools put the predicted classes in the rows instead.
+
+**Accuracy** is the share of predictions that are right:
+
+$$
+\text{accuracy} = \frac{TP + TN}{TP + FP + FN + TN} .
+$$
+
+For model B that's $(16 + 956)/1000 = 0.972$, and the *error rate* is $1 - 0.972 = 0.028$. On its own the number means little. Always compare it with the accuracy of predicting the majority class for everything, which is the majority class's share of the data: 98% here. A model has to beat that baseline before its accuracy says anything at all.
+
+### Precision, recall and their relatives {#sec-metrics-imbalance-rates}
+
+A fraud team asks two questions about model B:
+
+1. Of all the frauds, how many did we catch?
+2. Of all the alarms we raised, how many were real fraud?
+
+The first is **recall**. It divides the frauds caught by all the actual frauds:
+
+$$
+\text{recall} = \frac{TP}{TP + FN} = \frac{16}{20} = 0.8 .
+$$
+
+Recall is also called *sensitivity*, the *true positive rate* (TPR) or the *hit rate*. The second question is **precision**. It divides the frauds caught by everything the model flagged:
+
+$$
+\text{precision} = \frac{TP}{TP + FP} = \frac{16}{40} = 0.4 .
+$$
+
+Precision is also called the *positive predictive value* (PPV), and one minus precision, the share of alarms that are false, is the *false discovery rate* (FDR). The two have the same numerator and different denominators. Recall divides by a *row* of the confusion matrix, the actual frauds. Precision divides by a *column*, the flagged transactions.
+
+Four more rates complete the family. Each one divides one cell by the total of its row or its column:
+
+| Name (other names) | Formula | Divides by | Model B |
+|-------------------------|-----------------|-------------------|---------------|
+| recall (sensitivity, TPR) | $TP/(TP + FN)$ | actual positives, a row | $16/20 = 0.800$ |
+| false negative rate (miss rate) | $FN/(TP + FN)$ | actual positives, a row | $4/20 = 0.200$ |
+| specificity (TNR) | $TN/(TN + FP)$ | actual negatives, a row | $956/980 = 0.976$ |
+| false positive rate (fall-out) | $FP/(FP + TN)$ | actual negatives, a row | $24/980 = 0.024$ |
+| precision (PPV) | $TP/(TP + FP)$ | predicted positives, a column | $16/40 = 0.400$ |
+| negative predictive value (NPV) | $TN/(TN + FN)$ | predicted negatives, a column | $956/960 = 0.996$ |
+
+The false negative rate is $1 - \text{recall}$, and the false positive rate is $1 - \text{specificity}$.
+
+Here's a rule that keeps them apart. The four *rates* (true and false, positive and negative) divide by an *actual* class, a row. The two *predictive values* divide by a *predicted* class, a column. Mixing up those denominators is the most common slip with these formulas, and it's worth a second look whenever you write one down.
+
+Recall and precision pull against each other. Lower the threshold and the model flags more transactions. Recall can only go up, since every fraud that was caught stays caught. Precision usually goes down, because most of the extra flags land on the big legitimate class. In the extreme, flagging every transaction gives a recall of 1 and a precision of $20/1000 = 0.02$.
+
+Which one matters more depends on what each mistake costs:
+
+- **A spam filter** should favor precision. A false positive hides a real email, which is worse than letting some spam through.
+- **A cancer screening test** should favor recall. A miss can cost a life, while a false alarm costs a follow-up test.
+- **A fraud model** pays for both kinds of mistake, in money: a missed fraud costs the amount stolen, and a false alarm costs an analyst's time and an annoyed customer. @sec-metrics-imbalance-choosing turns those costs into a threshold.
+
+#### Why precision falls when positives are rare
+
+Recall and the false positive rate are each computed within one actual class, so they don't care how common fraud is. Precision mixes the two classes, so it does. Bayes' rule makes the connection exact, and it's easiest to write with *odds*.
+
+Odds are another way to write a probability: the chance that something happens divided by the chance that it doesn't, $p/(1 - p)$. A probability of 0.2 is odds of $0.2/0.8 = 0.25$, or "1 to 4". To go back, $p = \text{odds}/(1 + \text{odds})$, so odds of 0.25 give $0.25/1.25 = 0.2$ again.
+
+Now write $\pi$ for the *prevalence*, the share of positives in the data. Out of $n$ examples, the number of true positives is $\text{TPR} \cdot \pi n$ and the number of false positives is $\text{FPR} \cdot (1 - \pi) n$. Precision is $TP/(TP + FP)$ and $1 - \text{precision}$ is $FP/(TP + FP)$, so their ratio is $TP/FP$. Dividing the two counts gives
+
+$$
+\frac{\text{precision}}{1 - \text{precision}} = \frac{\pi}{1 - \pi} \times \frac{\text{TPR}}{\text{FPR}} .
+$$ {#eq-metrics-imbalance-precision-odds}
+
+Read it as odds. On the left are the *posterior odds*: the odds that a transaction is fraud once the model has flagged it. The first factor on the right is the *prior odds*, the odds of fraud before the model looks at anything. The second factor, $\text{TPR}/\text{FPR}$, says how many times more often the model flags a fraud than a legitimate transaction. It's called the *positive likelihood ratio*.
+
+Let's check it on model B. The prior odds are $20/980 = 1/49$. The likelihood ratio is $0.8/0.0245 = 32.7$, using the unrounded false positive rate, $24/980$. So the posterior odds are $32.7/49 = 0.667$, and converting back, the precision is $0.667/(1 + 0.667) = 0.4$, as before.
+
+Now take the same model, with the same recall and false positive rate, to a bank where only 1 transaction in 1,000 is fraud. The prior odds drop to $1/999$, the posterior odds to $32.7/999 = 0.033$, and the precision to 3.2%. Thirty-one of every 32 alarms would be false. Nothing about the model changed. Only the base rate did. This is the base-rate effect from @sec-prob-bayes, and it's why detecting rare events is hard: a model has to be extremely specific before its alarms are mostly right.
+
+```{python}
+#| include: false
+recall, precision = TP / (TP + FN), TP / (TP + FP)
+specificity, fpr = TN / (TN + FP), FP / (FP + TN)
+np.testing.assert_allclose([recall, FN / 20, specificity, fpr, precision, TN / (TN + FN)],
+                           [0.800, 0.200, 0.976, 0.024, 0.400, 0.996], atol=5e-4)
+lr_pos = recall / fpr
+np.testing.assert_allclose(lr_pos, 32.7, atol=5e-2)
+odds_b = (20 / 980) * lr_pos
+np.testing.assert_allclose([odds_b, odds_b / (1 + odds_b)], [0.667, 0.4], atol=5e-4)   # eq: precision odds
+odds_rare = lr_pos / 999
+np.testing.assert_allclose([odds_rare, odds_rare / (1 + odds_rare)], [0.033, 0.032], atol=5e-4)
+assert round(1 / (odds_rare / (1 + odds_rare))) == 32                     # 31 of every 32 alarms are false
+assert np.isclose(20 / 1000, 0.02)
+```
+
+### One number: F1, balanced accuracy and MCC {#sec-metrics-imbalance-single}
+
+Precision and recall describe a model well, but comparing two models on two numbers is awkward, and tuning a model needs a single score. Each of the metrics below folds the confusion matrix into one number in a different way.
+
+#### F1 and F-beta
+
+The **F1 score** is the *harmonic mean* of precision ($P$) and recall ($R$): the reciprocal of the average of their reciprocals.
+
+$$
+F_1 = \frac{2}{1/P + 1/R} = \frac{2PR}{P + R} = \frac{2\,TP}{2\,TP + FP + FN} .
+$$ {#eq-metrics-imbalance-f1}
+
+For model B, $F_1 = 2 \times 0.4 \times 0.8 / 1.2 = 0.533$. The count form on the right gives the same thing: $32/(32 + 24 + 4) = 32/60 = 0.533$.
+
+Why a harmonic mean and not a plain average? Because the harmonic mean is dragged toward the smaller of the two numbers. The model that flags everything has $P = 0.02$ and $R = 1$. Their plain average is 0.51, which would make a useless model look half decent. Its F1 is $2 \times 0.02 \times 1 / 1.02 = 0.039$. To score well on F1, a model needs both precision and recall.
+
+Look at what's missing from the count form: the true negatives. F1 never looks at the 956 legitimate transactions passed correctly. That's a feature when negatives are plentiful and uninteresting, as in fraud alerts or search results. It also means F1 changes if you swap which class you call positive.
+
+When recall matters more than precision, or the other way round, use the **F-beta score**:
+
+$$
+F_\beta = \frac{(1 + \beta^2)\, P R}{\beta^2 P + R} .
+$$
+
+The parameter $\beta$ says how many times more you care about recall than about precision [@vanrijsbergen1979information]. (It appears squared because of how van Rijsbergen derived the formula. In practice, $\beta > 1$ favors recall and $\beta < 1$ favors precision.) $\beta = 1$ gives F1. For model B, $PR = 0.4 \times 0.8 = 0.32$. With $\beta = 2$, which leans toward recall, $1 + \beta^2 = 5$ and $\beta^2 P = 4 \times 0.4 = 1.6$, so $F_2 = 5 \times 0.32/(1.6 + 0.8) = 0.667$. That's higher than its F1, because recall is model B's strong side. With $\beta = 0.5$, which leans toward precision, $1 + \beta^2 = 1.25$ and $\beta^2 P = 0.1$, so $F_{0.5} = 1.25 \times 0.32/(0.1 + 0.8) = 0.444$.
+
+#### Balanced accuracy
+
+**Balanced accuracy** is the average of the recalls of the two classes, which is the average of the true positive rate and the true negative rate:
+
+$$
+\text{balanced accuracy} = \frac{1}{2}\left(\text{TPR} + \text{TNR}\right) .
+$$
+
+Model B scores $(0.800 + 0.976)/2 = 0.888$. Model A, which never flags anything, scores $(0 + 1)/2 = 0.5$, which is the level of a coin flip. That exposes it at once. Balanced accuracy is the accuracy you'd get if the two classes were equally common [@brodersen2010balanced]. With $K$ classes it's the average of the $K$ recalls, and chance level is $1/K$. scikit-learn's `balanced_accuracy_score` has an `adjusted=True` option that rescales it so that chance scores 0 and a perfect model scores 1.
+
+#### The Matthews correlation coefficient
+
+The **Matthews correlation coefficient** (MCC) is the correlation between the predicted labels and the actual labels, both coded as 0 and 1 [@matthews1975comparison]:
+
+$$
+\text{MCC} = \frac{TP \cdot TN - FP \cdot FN}{\sqrt{(TP + FP)(TP + FN)(TN + FP)(TN + FN)}} .
+$$
+
+The numerator compares the right answers ($TP \cdot TN$) with the wrong ones ($FP \cdot FN$). The square root under it holds the four totals of the matrix's rows and columns, and scales the result to lie between $-1$ and $+1$. For model B:
+
+$$
+\text{MCC} = \frac{16 \times 956 - 24 \times 4}{\sqrt{40 \times 20 \times 980 \times 960}} = \frac{15{,}200}{27{,}434} = 0.554 .
+$$
+
+An MCC of $+1$ is a perfect model, 0 is no better than chance, and $-1$ means every prediction is wrong. For model A one of the totals is zero, so the formula divides by zero. scikit-learn returns 0 in that case, which is the right verdict for a model that ignores its input. MCC uses all four cells and treats the two classes symmetrically, which is why some authors recommend it as the default single number for binary problems [@chicco2020advantages].
+
+::: {.callout-note title="Going deeper: Cohen's kappa" collapse="true"}
+*Cohen's kappa* also corrects accuracy for chance, in a different way [@cohen1960coefficient]. It asks how much better the model agrees with the labels than a model that predicts each class just as often, but at random:
+
+$$
+\kappa = \frac{p_o - p_e}{1 - p_e} .
+$$
+
+Here $p_o$ is the observed accuracy and $p_e$ is the accuracy you'd expect by chance from the same totals. Model B flags 4% of transactions and 2% are fraud, so $p_e = 0.04 \times 0.02 + 0.96 \times 0.98 = 0.9416$, and $\kappa = (0.972 - 0.9416)/(1 - 0.9416) = 0.521$. Kappa comes from measuring agreement between two human raters, and it's still mostly used for that. For evaluating a classifier, MCC and balanced accuracy are easier to interpret.
+:::
+
+#### Which one to use
+
+- **F1 or F-beta** when the positive class is what you care about and the true negatives are plentiful and uninteresting: fraud alerts, defect detection, search.
+- **Balanced accuracy** when both classes matter equally, whatever their sizes. Medical tests are often reported this way, as sensitivity and specificity.
+- **MCC** when you want one robust summary that can't be inflated by a model that ignores either class.
+
+Every one of these depends on the threshold, and every one hides a trade-off between the two kinds of mistake. When you know what each mistake costs, the best metric is the cost itself, as we'll see in @sec-metrics-imbalance-choosing.
+
+```{python}
+#| include: false
+f1 = 2 * precision * recall / (precision + recall)
+np.testing.assert_allclose([f1, 2 * TP / (2 * TP + FP + FN)], [0.533, 32 / 60], atol=5e-4)
+np.testing.assert_allclose([(0.02 + 1) / 2, 2 * 0.02 * 1 / 1.02], [0.51, 0.039], atol=5e-4)
+fbeta = lambda b, p, r: (1 + b**2) * p * r / (b**2 * p + r)
+np.testing.assert_allclose([fbeta(2, precision, recall), fbeta(0.5, precision, recall)], [0.667, 0.444], atol=5e-4)
+np.testing.assert_allclose([5 * 0.32 / (1.6 + 0.8), 1.25 * 0.32 / (0.1 + 0.8)], [0.667, 0.444], atol=5e-4)
+ba = (recall + specificity) / 2
+np.testing.assert_allclose(ba, 0.888, atol=5e-4)
+mcc = (TP * TN - FP * FN) / np.sqrt((TP + FP) * (TP + FN) * (TN + FP) * (TN + FN))
+assert TP * TN - FP * FN == 15200
+np.testing.assert_allclose(np.sqrt(40 * 20 * 980 * 960), 27434, atol=0.5)
+np.testing.assert_allclose(mcc, 0.554, atol=5e-4)
+p_e = 0.04 * 0.02 + 0.96 * 0.98
+np.testing.assert_allclose([p_e, (0.972 - p_e) / (1 - p_e)], [0.9416, 0.521], atol=5e-4)
+# The same numbers from scikit-learn, on labels rebuilt from the matrix
+from sklearn.metrics import (matthews_corrcoef, cohen_kappa_score, balanced_accuracy_score,
+                             f1_score, fbeta_score, precision_score, recall_score, confusion_matrix)
+y_b = np.r_[np.ones(20, int), np.zeros(980, int)]
+p_b = np.r_[np.ones(16, int), np.zeros(4, int), np.ones(24, int), np.zeros(956, int)]
+assert confusion_matrix(y_b, p_b).tolist() == [[956, 24], [4, 16]]     # actual in rows, top-left is TN
+np.testing.assert_allclose([f1_score(y_b, p_b), fbeta_score(y_b, p_b, beta=2), balanced_accuracy_score(y_b, p_b),
+                            matthews_corrcoef(y_b, p_b), cohen_kappa_score(y_b, p_b)], [f1, fbeta(2, 0.4, 0.8), ba, mcc, 0.5205], atol=5e-5)
+import warnings
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    assert matthews_corrcoef(y_b, np.zeros(1000, int)) == 0.0            # model A: scikit-learn returns 0
+assert balanced_accuracy_score(y_b, np.zeros(1000, int)) == 0.5
+assert balanced_accuracy_score(y_b, np.zeros(1000, int), adjusted=True) == 0.0
+```
+
+### More than two classes {#sec-metrics-imbalance-multiclass}
+
+Most of these metrics were defined for two classes. With more, we compute them one class at a time and then average. The interesting part is how to average, because the classes usually differ in size.
+
+Let's use a three-class example from Sebastian Raschka's lecture notes [@raschka-stat451-2020], with 90 examples: 3 in class 0, 69 in class 1 and 18 in class 2.
+
+| actual \\ predicted | class 0 | class 1 | class 2 | total |
+|---|---|---|---|---|
+| **class 0** | 3 | 0 | 0 | 3 |
+| **class 1** | 7 | 50 | 12 | 69 |
+| **class 2** | 0 | 0 | 18 | 18 |
+| **total** | 10 | 50 | 30 | 90 |
+
+The correct predictions sit on the diagonal: $3 + 50 + 18 = 71$, so the accuracy is $71/90 = 0.789$. Notice how little class 0 contributes. If the model got all three of its examples wrong, accuracy would only fall to $68/90 = 0.756$.
+
+#### One class against the rest
+
+To get precision and recall for class $k$, treat class $k$ as positive and every other class as negative. This is called *one-vs-rest*. The four counts come straight from the matrix:
+
+- $TP_k$ is the diagonal entry for class $k$;
+- $FN_k$ is the rest of row $k$: examples of class $k$ predicted as something else;
+- $FP_k$ is the rest of column $k$: other examples predicted as class $k$;
+- $TN_k$ is everything else.
+
+For class 0 that gives $TP = 3$, $FN = 0$, $FP = 7$ and $TN = 80$. Here are the per-class scores:
+
+| class | examples | precision $TP_k/(TP_k + FP_k)$ | recall $TP_k/(TP_k + FN_k)$ |
+|---|---|---|---|
+| 0 | 3 | $3/10 = 0.30$ | $3/3 = 1.00$ |
+| 1 | 69 | $50/50 = 1.00$ | $50/69 = 0.725$ |
+| 2 | 18 | $18/30 = 0.60$ | $18/18 = 1.00$ |
+
+The model never misses class 0 or class 2, but it over-predicts both: 7 of its 10 class-0 predictions and 12 of its 30 class-2 predictions actually belong to class 1. Class 1 pays for it, with 19 of its 69 examples missed.
+
+#### Three ways to average
+
+Now we want one precision for the whole model. There are three common recipes.
+
+**Macro averaging** computes the metric for each class and takes the plain average. Every class counts the same, whatever its size:
+
+$$
+P_{\text{macro}} = \frac{1}{K}\sum_{k=1}^{K} P_k = \frac{0.30 + 1.00 + 0.60}{3} = 0.633 .
+$$
+
+**Micro averaging** pools the counts of all the classes first and computes the metric once. Every *example* counts the same:
+
+$$
+P_{\text{micro}} = \frac{\sum_k TP_k}{\sum_k TP_k + \sum_k FP_k} = \frac{71}{71 + 19} = 0.789 .
+$$
+
+**Weighted averaging** takes the per-class metrics and weights each one by its class's *support*, the number of actual examples of that class:
+
+$$
+P_{\text{weighted}} = \sum_{k=1}^{K} \frac{n_k}{n} P_k = \frac{3 \times 0.30 + 69 \times 1.00 + 18 \times 0.60}{90} = 0.897 .
+$$
+
+The micro average equals the accuracy, 0.789, and that's no coincidence. Every wrong prediction is a false positive for the class it was given and a false negative for the class it belongs to. So the total of the false positives over all classes is the number of mistakes, and so is the total of the false negatives. Micro precision, micro recall and micro F1 are therefore all equal to accuracy, whenever each example has exactly one label. The weighted recall is accuracy too: $\sum_k \frac{n_k}{n} \cdot \frac{TP_k}{n_k} = \sum_k TP_k / n$.
+
+Which average should you use? It depends on who you're asking about.
+
+- **Micro and weighted averages** answer "how good is the model on a typical *example*?" Big classes dominate them, so a weak small class barely shows.
+- **The macro average** answers "how good is the model on a typical *class*?" A class with 3 examples gets the same say as one with 69. When rare classes matter, which is usually why you're worried about imbalance, this is the one to look at.
+
+Here's a small example of the difference. Suppose class A has 90 examples and a precision of 0.9, while class B has 10 examples and a precision of 0.5. The weighted precision is $0.9 \times 0.9 + 0.1 \times 0.5 = 0.86$, which looks fine. The macro precision is $(0.9 + 0.5)/2 = 0.70$, which shows that one class is in trouble. On balanced data the three averages nearly agree, and the choice matters little. Whatever you report, look at the per-class numbers too. scikit-learn's `classification_report` prints all of them at once.
+
+In scikit-learn, every metric of this kind takes an `average` argument: `"binary"` (the default, which scores only the class given by `pos_label` and raises an error on multi-class labels), `"micro"`, `"macro"`, `"weighted"`, `"samples"` (for multi-label data, below) or `None` (one score per class). Their `zero_division` argument sets what to return when a class is never predicted, which makes its precision $0/0$.
+
+The same matrix shows the three averages of the recall: macro 0.908, micro 0.789 and weighted 0.789. The macro-averaged recall has its own name, which you met in @sec-metrics-imbalance-single: it's the **balanced accuracy**, $(1.00 + 0.725 + 1.00)/3 = 0.908$. Watch out for a similar-sounding number, the *average per-class accuracy*, which some tools also call balanced. It isn't: the box below shows that it's ordinary accuracy in disguise.
+
+::: {.callout-note title="Going deeper: the average per-class accuracy is accuracy in disguise" collapse="true"}
+The **average per-class accuracy** averages the *accuracies* of the three one-vs-rest problems. Class 0's one-vs-rest accuracy is $(TP + TN)/n = (3 + 80)/90$. Class 1's is $(50 + 21)/90$, and class 2's is $(18 + 60)/90$. Their average is
+
+$$
+\frac{1}{3}\left(\frac{83}{90} + \frac{71}{90} + \frac{78}{90}\right) = 0.859 .
+$$
+
+That sounds like it treats classes equally, but it doesn't. Follow one wrong prediction, say a class-1 example predicted as class 2. In the class-1 problem it's a miss. In the class-2 problem it's a false alarm. In the class-0 problem it's a correct "not class 0". So a wrong prediction counts as wrong in exactly two of the $K$ one-vs-rest problems, and a right prediction is right in all $K$. Add up the $K$ accuracies: each example contributes $K$ if it's right and $K - 2$ if it's wrong, so the sum is $K - 2(1 - \text{accuracy})$, and the average is
+
+$$
+1 - \frac{2}{K}\,(1 - \text{accuracy}) = 1 - \frac{2}{3} \times \frac{19}{90} = 0.859 .
+$$
+
+It rises and falls with accuracy, only squeezed toward 1, so it ignores small classes as much as accuracy does. The mlxtend library computes it as `accuracy_score(..., method="average")`, and computes scikit-learn's balanced accuracy as `method="balanced"`. Only balanced accuracy, `balanced_accuracy_score` in scikit-learn, gives every class an equal say.
+:::
+
+::: {.callout-note title="Going deeper: two macro F1 scores, multi-class AUC and multi-label data" collapse="true"}
+**Macro F1 has two definitions** [@opitz2019macro]. scikit-learn averages the per-class F1 scores: here $(0.462 + 0.840 + 0.750)/3 = 0.684$. Some papers instead take the harmonic mean of macro precision and macro recall: $2 \times 0.633 \times 0.908/(0.633 + 0.908) = 0.746$. The two can rank models differently, so say which one you report.
+
+**Multi-class ROC AUC** (the AUC is explained in @sec-metrics-imbalance-roc) also needs a binary problem. *One-vs-rest* scores each class's predicted probability against all the other classes and averages the $K$ areas, with equal weights or weighted by class size. *One-vs-one* computes the area for every pair of classes, using only the examples of those two classes, and averages over the pairs [@hand2001simple]. In scikit-learn that's `roc_auc_score(y, proba, multi_class="ovr")` or `"ovo"`. The one-vs-one version with equal weights isn't affected by the class sizes, which the one-vs-rest version is, because the class sizes decide what "the rest" contains.
+
+**Multi-label problems**, where an example can have several labels at once (a photo tagged both "beach" and "dog"), compute a binary metric for each label and then average. Here micro averaging no longer equals accuracy. `average="samples"` computes the metric for each example, over its labels, and averages over the examples. `multilabel_confusion_matrix` returns one two-by-two matrix per label.
+
+**With many classes**, as in image classification, *top-k accuracy* counts a prediction as right when the true class is among the model's $k$ highest-scoring classes (`top_k_accuracy_score`).
+:::
+
+```{python}
+#| include: false
+from sklearn.metrics import accuracy_score, classification_report, roc_auc_score
+cm3 = np.array([[3, 0, 0], [7, 50, 12], [0, 0, 18]])
+# Rebuild one label pair per example from the matrix
+y3 = np.repeat([0, 0, 0, 1, 1, 1, 2, 2, 2], cm3.ravel())
+p3 = np.repeat([0, 1, 2, 0, 1, 2, 0, 1, 2], cm3.ravel())
+assert confusion_matrix(y3, p3).tolist() == cm3.tolist() and len(y3) == 90
+np.testing.assert_allclose([accuracy_score(y3, p3), 68 / 90], [0.789, 0.756], atol=5e-4)
+P_k, R_k = np.diag(cm3) / cm3.sum(0), np.diag(cm3) / cm3.sum(1)
+np.testing.assert_allclose(P_k, [0.30, 1.00, 0.60]); np.testing.assert_allclose(R_k, [1.00, 0.72, 1.00], atol=5e-3)
+tp0, fn0, fp0 = 3, 0, 7; tn0 = 90 - tp0 - fn0 - fp0
+assert tn0 == 80 and cm3[1:, 1:].sum() == 80                                  # class 0's TN
+assert cm3[0, 1:].sum() + cm3[2, :2].sum() == 0 and cm3[1].sum() - 50 == 19     # class 1 misses 19
+p_avg = {a: precision_score(y3, p3, average=a) for a in ("macro", "micro", "weighted")}
+np.testing.assert_allclose([p_avg["macro"], p_avg["micro"], p_avg["weighted"]], [0.633, 0.789, 0.897], atol=5e-4)
+np.testing.assert_allclose(p_avg["micro"], 71 / 90)
+r_avg = {a: recall_score(y3, p3, average=a) for a in ("macro", "micro", "weighted")}
+np.testing.assert_allclose([r_avg["macro"], r_avg["micro"], r_avg["weighted"]], [0.908, 0.789, 0.789], atol=5e-4)
+assert np.isclose(r_avg["micro"], accuracy_score(y3, p3)) and np.isclose(r_avg["weighted"], accuracy_score(y3, p3))
+assert np.isclose(f1_score(y3, p3, average="micro"), accuracy_score(y3, p3))
+np.testing.assert_allclose(balanced_accuracy_score(y3, p3), r_avg["macro"])
+# The weighted-vs-macro example with classes A (90 examples) and B (10)
+np.testing.assert_allclose([0.9 * 0.9 + 0.1 * 0.5, (0.9 + 0.5) / 2], [0.86, 0.70])
+# Average per-class accuracy: the slide's 85.93%, and its link to accuracy
+apc = np.mean([(np.diag(cm3)[k] + (90 - cm3[k].sum() - cm3[:, k].sum() + cm3[k, k])) / 90 for k in range(3)])
+np.testing.assert_allclose(apc, (83 + 71 + 78) / 270)
+np.testing.assert_allclose([apc, 1 - 2 / 3 * (19 / 90)], [0.859, 0.859], atol=5e-4)
+np.testing.assert_allclose(apc, 0.8593, atol=5e-5)                          # mlxtend's 85.93%
+assert [(3 + 80), (50 + 21), (18 + 60)] == [83, 71, 78]
+# Two macro F1 scores
+f1_k = 2 * P_k * R_k / (P_k + R_k)
+np.testing.assert_allclose(f1_k, [0.462, 0.840, 0.750], atol=5e-4)
+np.testing.assert_allclose([f1_score(y3, p3, average="macro"), np.mean(f1_k)], [0.684, 0.684], atol=5e-4)
+np.testing.assert_allclose(2 * p_avg["macro"] * r_avg["macro"] / (p_avg["macro"] + r_avg["macro"]), 0.746, atol=5e-4)
+# The default average="binary" refuses multi-class labels
+try:
+    precision_score(y3, p3)
+    raise AssertionError("expected an error")
+except ValueError:
+    pass
+```
+
+### The ROC curve and its area {#sec-metrics-imbalance-roc}
+
+Every metric so far judged the model at one threshold. But the threshold is a choice we make after training, so it helps to judge the scores themselves: how well do they separate the two classes, whatever threshold we end up using?
+
+Each threshold gives one confusion matrix, and so one pair of rates: the true positive rate (recall) and the false positive rate. Sweep the threshold from the top of the scores to the bottom and plot the pairs, with the false positive rate across and the true positive rate up. The result is the **ROC curve**, short for *receiver operating characteristic*. The name comes from signal detection theory, which used these curves long before machine learning did [@fawcett2006introduction].
+
+Let's trace one by hand. Ten transactions have been scored, and four are fraud:
+
+| rank | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| score | 0.90 | 0.80 | 0.70 | 0.60 | 0.50 | 0.40 | 0.35 | 0.30 | 0.20 | 0.10 |
+| fraud? | yes | yes | no | yes | no | no | yes | no | no | no |
+
+Start with the threshold above 0.9. Nothing is flagged, so both rates are 0, and the curve starts at $(0, 0)$. Now lower the threshold past one score at a time. Each time it passes a fraud, that fraud gets caught, and the true positive rate goes up by $1/4$. Each time it passes a legitimate transaction, that one becomes a false alarm, and the false positive rate goes up by $1/6$. Reading the table from left to right, the curve goes up, up, right, up, right, right, up, right, right, right, and ends at $(1, 1)$, where everything is flagged. The left panel of @fig-metrics-imbalance-toy-curves shows it.
+
+Two reference curves help to read it:
+
+- **A random model** flags transactions at random, so it catches the same share of frauds as of legitimate transactions. Its true positive rate equals its false positive rate, and its curve is the diagonal.
+- **A perfect model** scores every fraud above every legitimate transaction. Its curve goes straight up the left edge to $(0, 1)$, catching every fraud before the first false alarm, then along the top.
+
+The closer a curve hugs the top-left corner, the better the scores separate the classes.
+
+#### The area under the curve
+
+To summarize the whole curve with one number, take the **area under the curve**, the AUC (also written ROC AUC or AUROC). It's 1 for a perfect model and 0.5 for a random one. Our staircase is easy to measure. Each step to the right is $1/6$ wide, and its height is the true positive rate at that point: $0.5$, $0.75$, $0.75$, $1$, $1$ and $1$. Adding them up, the area is $(0.5 + 0.75 + 0.75 + 1 + 1 + 1)/6 = 5/6 = 0.833$.
+
+The AUC has a much more useful meaning than "area". **It's the probability that a randomly chosen fraud gets a higher score than a randomly chosen legitimate transaction.** Let's check by counting. There are $4 \times 6 = 24$ pairs of one fraud and one legitimate transaction. The frauds scored 0.9 and 0.8 beat all six legitimate scores. The one scored 0.6 beats five of them, all but 0.7. The one scored 0.35 beats three: 0.3, 0.2 and 0.1. That's $6 + 6 + 5 + 3 = 20$ pairs in the right order, out of 24, which is $0.833$ again.
+
+Why do the two agree? Each step right on the curve belongs to one legitimate transaction, and its height is the share of frauds that scored above it. Adding up the steps averages that share over all the legitimate transactions, which is the share of all pairs that are in the right order. When a fraud and a legitimate transaction have the same score, the curve takes a diagonal step instead, which counts that pair as half right. In statistics this count is the Mann–Whitney $U$ statistic, divided by the number of pairs [@mann1947test; @hanley1982meaning].
+
+That reading explains the main properties of the AUC:
+
+- **It depends only on the order of the scores.** Rescale the scores, take their logarithm or square them, and the AUC doesn't change, as long as their order stays the same. That means the AUC says nothing about whether the scores are good probabilities. That's calibration's job (@sec-metrics-imbalance-calibration).
+- **It summarizes every threshold at once**, including thresholds you'd never use in practice.
+- **An AUC below 0.5 means the order is mostly backwards.** A model with an AUC of 0.2 is useful: flip its scores and you get 0.8. In practice, an AUC well below 0.5 usually means the labels were coded the wrong way round somewhere.
+- **It doesn't care how common each class is.** The true positive rate is computed from the frauds alone, and the false positive rate from the legitimate transactions alone. If every legitimate transaction were copied ten times, with the same scores, every step to the right would be ten times as many transactions but the same fraction of them, and the curve wouldn't move.
+
+That last property is why people often say ROC AUC "isn't affected by imbalance". It's true, and it's also the problem. Think back to model B. Its false positive rate is 2.4%, which sounds tiny, and its point on the ROC curve, $(0.024, 0.8)$, sits close to the top-left corner. Yet it raises 24 false alarms for 16 catches. The ROC curve never compares false positives with true positives, so it can't show you that. Here's how far that goes. With 20 frauds among 1,000 transactions, a false positive rate above $20/980 = 1/49$ means more than 20 false alarms. That's more false alarms than there are frauds to catch, so the false alarms win even if every fraud is caught. And false positive rates above $1/49$ make up 98% of the width of the plot. When the positive class is rare, most of the area under a ROC curve comes from thresholds at which the false alarms already swamp the catches. The next section's curve shows what the ROC curve hides.
+
+::: {.callout-tip title="Interview tip: say what AUC means, not what it is"}
+"The area under the ROC curve" is a definition, not an explanation. The answer interviewers want is the ranking one: the AUC is the chance that the model scores a random positive above a random negative. A score of 0.5 is a coin flip, 1.0 is a perfect ranking, and the number doesn't depend on any threshold. Then add the catch: it doesn't depend on the class balance either, so on rare positives a high AUC can still come with mostly false alarms.
+:::
+
+If only the low false positive rates matter, you can restrict the area to them. scikit-learn's `roc_auc_score(y, scores, max_fpr=0.05)` returns a *partial AUC* over false positive rates up to 5%, rescaled so that 0.5 still means random and 1 means perfect.
+
+::: {.callout-note title="Going deeper: Gini and KS, the same ideas under credit-scoring names" collapse="true"}
+Credit and fraud teams often report two numbers that are close relatives of the ROC curve.
+
+- **The Gini coefficient** is $2 \times \text{AUC} - 1$. It rescales the AUC so that a random model scores 0 and a perfect one scores 1. Our ten transactions have a Gini of $2 \times 0.833 - 1 = 0.667$.
+- **The KS statistic** (after the Kolmogorov–Smirnov test) is the largest gap between the two classes' score distributions: the biggest difference, over all thresholds, between the share of positives above the threshold and the share of negatives above it. That's the largest value of $\text{TPR} - \text{FPR}$, so it's the highest Youden's J of @sec-metrics-imbalance-choosing, the point of the ROC curve farthest above the diagonal. For the ten transactions it's $0.75 - 1/6 = 0.583$, at a threshold just below 0.6.
+:::
+
+### Precision–recall curves {#sec-metrics-imbalance-pr}
+
+The **precision–recall curve** (PR curve) uses the same sweep of thresholds, but plots precision against recall. Back to the ten transactions. Flag the top one: precision 1, recall $1/4$. Flag the top two: precision 1, recall $2/4$. The third is legitimate, so precision drops to $2/3$ while recall stays at $2/4$. The fourth is a fraud, and precision recovers to $3/4$. Each fraud moves the curve right, and usually up. Each legitimate transaction pulls it straight down. So, unlike a ROC curve, a PR curve goes down as well as up. The right panel of @fig-metrics-imbalance-toy-curves shows it.
+
+```{python}
+#| label: fig-metrics-imbalance-toy-curves
+#| echo: false
+#| fig-cap: "The ten scored transactions. Left: the ROC curve, with its area (AUC = 0.833) shaded. Copying every legitimate transaction ten times leaves this curve unchanged. Right: the precision–recall curve for the same scores (solid), and for the same scores with every legitimate transaction copied ten times (dashed), drawn as steps whose area is the average precision. The dotted lines show the precision of random flagging, which equals the share of frauds."
+#| fig-alt: "Left: a staircase ROC curve from (0, 0) to (1, 1) rising steeply on the left, above a dashed diagonal labeled random, with the area below it shaded. Right: two zigzagging precision-recall curves; the solid one stays between 0.4 and 1, the dashed one with ten times more legitimate transactions drops below 0.25 after recall 0.5. Two horizontal dotted lines mark the random baselines at 0.4 and about 0.06."
+toy_scores = np.array([0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.35, 0.3, 0.2, 0.1])
+toy_fraud = np.array([1, 1, 0, 1, 0, 0, 1, 0, 0, 0])
+
+def sweep(y, weight):
+    """Running TP and FP counts as the threshold drops past each (sorted) score."""
+    return np.cumsum(y * weight), np.cumsum((1 - y) * weight)
+
+fig, (ax_roc, ax_pr) = plt.subplots(1, 2, figsize=(7.0, 2.9))
+for copies, style, label in [(1, "-", "as observed"), (10, "--", "legitimate copied 10 times")]:
+    w = np.where(toy_fraud == 1, 1, copies)
+    tp, fp = sweep(toy_fraud, w)
+    tpr, fpr_ = np.r_[0, tp / tp[-1]], np.r_[0, fp / fp[-1]]
+    if copies == 1:
+        ax_roc.step(fpr_, tpr, where="post", color=COLORS[0], lw=1.5)
+        ax_roc.fill_between(fpr_, tpr, step="post", color=COLORS[0], alpha=0.15)
+    prec = tp / (tp + fp)
+    color = COLORS[0] if copies == 1 else COLORS[1]
+    # Precision P_j holds over the recall step that ends at R_j, so draw "steps-pre"
+    ax_pr.plot(np.r_[0, tp / tp[-1]], np.r_[prec[0], prec], style, drawstyle="steps-pre", color=color, label=label)
+    ax_pr.plot(tp / tp[-1], prec, "o", ms=3, color=color)
+    ax_pr.axhline(tp[-1] / (tp[-1] + fp[-1]), ls=":", lw=1, color=color)
+ax_roc.plot([0, 1], [0, 1], "--", color="grey", lw=1)
+ax_roc.text(0.55, 0.42, "random", color="grey", fontsize=7, rotation=38)
+ax_roc.text(0.58, 0.14, "AUC = 0.833", fontsize=8)
+ax_roc.set(xlabel="false positive rate", ylabel="true positive rate (recall)", xlim=(-0.02, 1.02), ylim=(-0.02, 1.02), aspect="equal")
+ax_pr.set(xlabel="recall", ylabel="precision", xlim=(0, 1.05), ylim=(0, 1.05))
+ax_pr.legend(frameon=False, fontsize=7, loc="upper right", bbox_to_anchor=(1.0, 0.97))
+plt.show()
+```
+
+```{python}
+#| include: false
+from sklearn.metrics import roc_auc_score, average_precision_score, roc_curve
+assert len(toy_scores) == 10 and toy_fraud.sum() == 4
+assert np.isclose(roc_auc_score(toy_fraud, toy_scores), 5 / 6) and np.isclose(5 / 6, 0.8333, atol=5e-5)
+np.testing.assert_allclose((0.5 + 0.75 + 0.75 + 1 + 1 + 1) / 6, 5 / 6)
+pairs = sum(sp > sn for sp in toy_scores[toy_fraud == 1] for sn in toy_scores[toy_fraud == 0])
+assert pairs == 20 and 6 + 6 + 5 + 3 == 20
+# The PR walk: 1 at recall 1/4 and 2/4, then 2/3, then 3/4
+tp_c, fp_c = np.cumsum(toy_fraud), np.cumsum(1 - toy_fraud)
+np.testing.assert_allclose((tp_c / (tp_c + fp_c))[:4], [1, 1, 2 / 3, 3 / 4])
+ap_toy = average_precision_score(toy_fraud, toy_scores)
+np.testing.assert_allclose([ap_toy, (1 + 1 + 3 / 4 + 4 / 7) / 4], [0.830, 0.830], atol=5e-4)
+# Ten copies of each legitimate transaction: the same ROC AUC, a much lower AP
+w10 = np.where(toy_fraud == 1, 1, 10)
+assert np.isclose(roc_auc_score(toy_fraud, toy_scores, sample_weight=w10), 5 / 6)
+ap_10 = average_precision_score(toy_fraud, toy_scores, sample_weight=w10)
+np.testing.assert_allclose([ap_10, (1 + 1 + 3 / 13 + 4 / 34) / 4], [0.587, 0.587], atol=5e-4)
+np.testing.assert_allclose(4 / 64, 0.0625)                                 # dashed baseline
+# One swapped pair near the top costs AP far more than near the bottom; AUC drops by 1/24 either way
+def swapped(i, j):
+    f = toy_fraud.copy(); f[[i, j]] = f[[j, i]]; return f
+np.testing.assert_allclose([average_precision_score(swapped(1, 2), toy_scores), average_precision_score(swapped(6, 7), toy_scores)],
+                           [0.747, 0.8125], atol=5e-4)
+np.testing.assert_allclose([roc_auc_score(swapped(1, 2), toy_scores), roc_auc_score(swapped(6, 7), toy_scores)], [19 / 24, 19 / 24])
+# The point of model B on the ROC plane
+np.testing.assert_allclose([24 / 980, 16 / 20], [0.024, 0.8], atol=5e-4)
+# With 2% fraud, FP > TP for any FPR above 20/980 = 1/49, even at TPR = 1: 98% of the plot's width
+# Gini and KS of the ten transactions
+fpr_t, tpr_t, _ = roc_curve(toy_fraud, toy_scores)
+np.testing.assert_allclose([2 * roc_auc_score(toy_fraud, toy_scores) - 1, np.max(tpr_t - fpr_t)], [0.667, 0.583], atol=5e-4)
+assert np.isclose(np.max(tpr_t - fpr_t), 0.75 - 1 / 6)
+# Production prior shift from 2% to 0.5%
+ratio_prior = (0.005 / 0.995) / (0.02 / 0.98)
+np.testing.assert_allclose([ratio_prior, 0.25 * 0.25 / (1 + 0.25 * 0.25)], [0.25, 0.059], atol=5e-3)
+assert np.isclose(2 / 98, 1 / 49) and 980 * (1 / 49 + 1e-9) > 20 * 1.0 and abs((1 - 1 / 49) - 0.98) < 0.001
+# Partial AUC up to FPR 0.05 is rescaled: random scores give about 0.5
+rng_p = np.random.default_rng(0)
+y_rand = rng_p.integers(0, 2, 20000)
+assert abs(roc_auc_score(y_rand, rng_p.random(20000), max_fpr=0.05) - 0.5) < 0.02
+```
+
+Notice where the curve ends. Flag everything and recall is 1, while precision falls to the share of frauds, $4/10 = 0.4$. That share is also the precision of a model that flags transactions at random, at any recall. On a PR curve, then, the "random" baseline isn't a diagonal. It's a horizontal line at the *prevalence*, $\pi$. For model B's 1,000 transactions, that line would sit at 0.02.
+
+#### Average precision
+
+The usual one-number summary of a PR curve is the **average precision** (AP). Walk down the ranking, and every time recall goes up, record the precision at that point. Then average those precisions, weighting each by how much recall rose:
+
+$$
+\text{AP} = \sum_{j} \left(R_j - R_{j-1}\right) P_j ,
+$$ {#eq-metrics-imbalance-ap}
+
+where $R_j$ and $P_j$ are the recall and precision at the $j$-th threshold, from the highest down. When no two scores tie, recall rises by $1/(\text{number of positives})$ at each fraud, and AP is the average of the precisions at the frauds' positions in the ranking. For our ten transactions the frauds sit at ranks 1, 2, 4 and 7, so
+
+$$
+\text{AP} = \frac{1}{4}\left(\frac{1}{1} + \frac{2}{2} + \frac{3}{4} + \frac{4}{7}\right) = 0.830 .
+$$
+
+Why not join the points with straight lines and add up the areas of the trapezoids underneath (the *trapezoid rule*), as for ROC? Because between two points of a PR curve, precision doesn't fall along a straight line. Say one threshold flags 2 frauds and no false alarms (recall 0.5, precision 1), and a lower one flags 4 frauds and 4 false alarms (recall 1, precision 0.5). Halfway between, with 3 frauds and 2 false alarms, the precision is $3/5 = 0.6$, not the 0.75 a straight line would suggest. Straight lines overstate the area [@davis2006relationship]. scikit-learn's `average_precision_score` uses @eq-metrics-imbalance-ap. Some tools call a trapezoid area "PR AUC", so when you compare numbers across tools, check which one you have.
+
+#### What happens as positives get rarer
+
+Now copy every legitimate transaction ten times, with the same scores. The ROC curve, as we saw, doesn't move: the AUC stays at 0.833. But precision at each fraud's rank collapses, because each legitimate score above it now counts ten times. The frauds at ranks 4 and 7 now sit below 10 and 30 legitimate copies, so
+
+$$
+\text{AP} = \frac{1}{4}\left(1 + 1 + \frac{3}{13} + \frac{4}{34}\right) = 0.587 .
+$$
+
+The model ranks as well as before, so the ROC curve is right to stay put. But the PR curve tells you what you'd *experience*: of the transactions you flag, how many are fraud. And that depends on how rare fraud is.
+
+@fig-metrics-imbalance-roc-vs-pr shows the same effect for a model whose scores are normally distributed in each class. The ROC curve is identical whether 50%, 10% or 1% of the examples are positive. The PR curve sinks as positives get rarer, and with it the average precision.
+
+```{python}
+#| label: fig-metrics-imbalance-roc-vs-pr
+#| echo: false
+#| fig-cap: "One model, three prevalences. The scores of negatives follow a standard normal distribution and those of positives the same distribution shifted to the right, which gives an AUC of 0.90. Left: the ROC curve doesn't depend on the share of positives. Right: the precision–recall curve sinks as positives get rarer; the legend gives the average precision."
+#| fig-alt: "Left: a single smooth ROC curve bowed toward the top-left corner above a dashed diagonal, labeled the same for 50, 10 and 1 percent positives. Right: three precision-recall curves; the one for 50 percent positives stays above 0.8 for most recall values, the one for 10 percent falls from 1 to about 0.1, and the one for 1 percent stays below 0.4 for most recall values and ends near 0.01."
+shift = np.sqrt(2) * stats.norm.ppf(0.90)              # separation that gives AUC = 0.90
+thr = np.linspace(-6, 9, 4000)[::-1]                   # thresholds, high to low
+tpr_n, fpr_n = stats.norm.sf(thr, loc=shift), stats.norm.sf(thr)
+fig, (ax_roc, ax_pr) = plt.subplots(1, 2, figsize=(7.0, 2.9))
+ax_roc.plot(fpr_n, tpr_n, color="black", lw=1.5, label="50%, 10% or 1% positives:\nAUC = 0.90")
+ax_roc.plot([0, 1], [0, 1], "--", color="grey", lw=1)
+ax_roc.set(xlabel="false positive rate", ylabel="true positive rate", aspect="equal", xlim=(0, 1), ylim=(0, 1.01))
+ax_roc.legend(frameon=False, fontsize=7, loc="lower right")
+ap_by_prev = {}
+for prev, color in [(0.5, COLORS[0]), (0.1, COLORS[2]), (0.01, COLORS[1])]:
+    prec_n = prev * tpr_n / (prev * tpr_n + (1 - prev) * fpr_n)
+    ap_by_prev[prev] = np.sum(np.diff(np.r_[0, tpr_n]) * prec_n)      # the AP sum, on a fine grid
+    ax_pr.plot(tpr_n, prec_n, color=color, lw=1.5, label=f"{prev:.0%} positives: AP = {ap_by_prev[prev]:.2f}")
+ax_pr.set(xlabel="recall", ylabel="precision", xlim=(0, 1), ylim=(0, 1.01))
+ax_pr.legend(frameon=False, fontsize=7, loc="lower left")
+plt.show()
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(np.trapezoid(tpr_n, fpr_n), 0.90, atol=1e-3)                # AUC = 0.90
+assert ap_by_prev[0.5] > 0.85 and 0.45 < ap_by_prev[0.1] < 0.7 and ap_by_prev[0.01] < 0.25
+# The same scores sampled: ROC AUC doesn't move with prevalence, AP does
+rng_n = np.random.default_rng(1)
+neg_s, pos_s = rng_n.standard_normal(200_000), rng_n.standard_normal(2_000) + shift
+for n_pos in (2_000, 200):
+    y_s = np.r_[np.ones(n_pos), np.zeros(len(neg_s))]
+    assert abs(roc_auc_score(y_s, np.r_[pos_s[:n_pos], neg_s]) - 0.90) < 0.01
+```
+
+Which curve should you use?
+
+- **Use the PR curve and average precision** when positives are rare and you act on the top of the ranking: fraud alerts, defect detection, search results, any queue that people work through from the top. It answers the question your users will ask: if I review the cases the model flags, how many are real?
+- **Use the ROC curve and AUC** when both classes matter, or when you need a number that doesn't depend on the prevalence. That's the case when you compare models across datasets or populations with different base rates, or when the prevalence after deployment will differ from your test set's.
+- **Report the prevalence next to an average precision.** An AP of 0.3 is excellent when 1% of examples are positive and poor when 30% are.
+
+The two curves never disagree about which of two models is better *everywhere*. If one model's ROC curve is above another's at every point, its PR curve is too [@davis2006relationship]. They disagree when the curves cross, because they weight mistakes differently. Take the ten transactions and make one mistake, swapping a fraud with the legitimate transaction just below it. Swap ranks 2 and 3, near the top, and the AP falls from 0.830 to 0.747. Swap ranks 7 and 8, near the bottom, and it falls only to 0.8125. The ROC AUC falls by the same $1/24$ either way, because each swap puts exactly one pair in the wrong order. Average precision cares most about the top of the ranking; ROC AUC weights every positive equally, wherever it ranks [@mcdermott2024closer]. So "always use PR AUC for imbalanced data" is too simple. It's the right choice when, and because, the top of the list is what you use.
+
+### Choosing the threshold {#sec-metrics-imbalance-choosing}
+
+The model gives scores, and someone has to decide where to cut. The default of 0.5, the rule "predict the more likely class", only makes sense when the two kinds of mistake cost the same and the scores are calibrated probabilities. Fraud is nothing like that. There are three good ways to choose instead.
+
+**1. From the costs of mistakes.** Suppose the model's scores are calibrated probabilities (@sec-metrics-imbalance-calibration). A transaction with fraud probability $p$ costs us, on average, $p \cdot C_{FN}$ if we let it through, where $C_{FN}$ is the cost of a missed fraud. It costs $(1 - p) \cdot C_{FP}$ if we flag it, where $C_{FP}$ is the cost of a false alarm. Correct decisions cost nothing. So we should flag it when $p \, C_{FN} > (1 - p)\, C_{FP}$, which rearranges to
+
+$$
+p > t^* = \frac{C_{FP}}{C_{FP} + C_{FN}} .
+$$ {#eq-metrics-imbalance-cost-threshold}
+
+This is the classic result of cost-sensitive learning [@elkan2001foundations]. Say a false alarm costs \$20, in an analyst's time and an annoyed customer, and a missed fraud costs \$400 on average. Then $t^* = 20/420 = 0.048$. We should flag any transaction with more than about a 5% chance of fraud, which is ten times lower than the default.
+
+Two refinements come up as follow-up questions. If correct decisions cost something too, compare the *extra* cost of each mistake: flag when $p > (C_{FP} - C_{TN})/\big((C_{FP} - C_{TN}) + (C_{FN} - C_{TP})\big)$. For instance, if every flagged transaction gets a \$20 review whether it's fraud or not, a caught fraud also costs \$20, and the threshold becomes $20/(20 + 380) = 0.05$. And if a missed fraud costs its amount, the threshold differs per transaction: $t_i = C_{FP}/(C_{FP} + \text{amount}_i)$, so a \$2,000 transaction gets flagged at a 1% chance and a \$20 one only above 50%.
+
+**2. From a constraint.** Often the requirement is a number someone set: "catch at least 90% of fraud", "at least half of our alerts must be real", or "the team can review 200 cases a day". Compute the PR curve on validation data and read off the threshold that meets the constraint, with a little room to spare: a threshold that only just reaches 90% recall on the validation data will miss it about half the time on new data. A fixed review capacity is simplest of all: rank the cases and take the top 200. The precision of that list is called *precision at k*.
+
+**3. From a metric.** With no costs or constraints, choose the threshold that maximizes a metric: F1, or *Youden's J*, which is $\text{TPR} - \text{FPR}$ [@youden1950index]. J picks the point of the ROC curve farthest above the diagonal. Since balanced accuracy is $(\text{TPR} + 1 - \text{FPR})/2 = (1 + J)/2$, maximizing J also maximizes balanced accuracy. This is convenient, but each metric is a hidden choice of costs. Prefer real costs when you can get them.
+
+Whichever way you choose, **the threshold is a hyperparameter**. Choose it on validation data, or by cross-validation, never on the test set (@sec-model-evaluation). scikit-learn (version 1.5 and later) automates this. `TunedThresholdClassifierCV` searches the threshold with cross-validation for any score you give it, and `FixedThresholdClassifier` sets one by hand. We'll use both in @sec-metrics-imbalance-code.
+
+Let's see what the choice is worth. To get data with a known answer, we'll simulate card transactions in which the true fraud probability is a logistic function of the features. About 2% are fraud. Two extra columns nearly copy two of the others, the way an amount and the same amount in another currency would. We train a logistic regression on 20,000 transactions, and keep 10,000 for validation and 10,000 for testing:
+
+```{python}
+#| label: metrics-imbalance-transactions
+import numpy as np
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score
+
+def make_transactions(n, seed, intercept=-7.0):
+    """Simulate n transactions: features X, labels y, true P(fraud)."""
+    rng = np.random.default_rng(seed)
+    Z = rng.standard_normal((n, 8))            # 8 independent features
+    # The last three features don't matter: they're pure noise
+    w = np.array([2.0, -1.5, 1.0, 0.8, 0.5, 0.0, 0.0, 0.0])
+    # The true fraud probability is a logistic function of Z. The
+    # intercept sets the fraud rate: -7 gives about 2%.
+    p_true = 1 / (1 + np.exp(-(Z @ w + intercept)))
+    # One biased coin flip per transaction: 1 = fraud
+    y = (rng.random(n) < p_true).astype(int)
+    # Two more columns that nearly copy the first two (they'll trip
+    # up naive Bayes in the calibration section)
+    X = np.c_[Z, Z[:, :2] + 0.3 * rng.standard_normal((n, 2))]
+    return X, y, p_true
+
+X, y, p_true = make_transactions(40_000, seed=0)
+# Rows are independent, so we can split them in order
+X_tr, y_tr = X[:20_000], y[:20_000]
+X_va, y_va = X[20_000:30_000], y[20_000:30_000]
+X_te, y_te = X[30_000:], y[30_000:]
+print(f"fraud rate {y.mean():.2%}; test frauds: {y_te.sum()}")
+
+model = LogisticRegression(max_iter=1000).fit(X_tr, y_tr)
+p_va = model.predict_proba(X_va)[:, 1]     # predicted P(fraud)
+p_te = model.predict_proba(X_te)[:, 1]
+print(f"test AUC {roc_auc_score(y_te, p_te):.3f}")
+```
+
+```{python}
+#| include: false
+from sklearn.metrics import precision_recall_curve, brier_score_loss, log_loss
+C_FP, C_FN = 20, 400
+t_star = C_FP / (C_FP + C_FN)
+np.testing.assert_allclose(t_star, 0.048, atol=5e-4)
+
+def total_cost(y, flagged):
+    """Dollars lost on these transactions if we flag the given ones."""
+    return C_FP * np.sum(flagged & (y == 0)) + C_FN * np.sum(~flagged & (y == 1))
+
+# Validation sweep: the threshold with the lowest cost, and the one with the best F1
+grid_t = np.unique(p_va)
+cost_va = np.array([total_cost(y_va, p_va >= t) for t in grid_t])
+t_cost_va = grid_t[np.argmin(cost_va)]
+prec_v, rec_v, thr_v = precision_recall_curve(y_va, p_va)
+f1_v = 2 * prec_v * rec_v / np.maximum(prec_v + rec_v, 1e-12)
+t_f1_va = thr_v[np.argmax(f1_v[:-1])]
+
+def at_threshold(t):
+    """Test-set recall, precision, share flagged and cost per 1,000 transactions."""
+    flagged = p_te >= t
+    return dict(recall=flagged[y_te == 1].mean(), precision=y_te[flagged].mean(),
+                flagged=flagged.mean(), cost=total_cost(y_te, flagged) / len(y_te) * 1000)
+res_05, res_f1, res_star = at_threshold(0.5), at_threshold(t_f1_va), at_threshold(t_star)
+cost_nothing = total_cost(y_te, np.zeros(len(y_te), bool)) / len(y_te) * 1000
+ratio_05 = res_05["cost"] / res_star["cost"]
+assert 0.015 < y.mean() < 0.025 and 150 < y_te.sum() < 260
+assert res_05["recall"] < 0.4 and res_star["recall"] > 0.7                  # 0.5 misses most fraud
+assert ratio_05 > 1.5 and res_f1["cost"] > res_star["cost"]                  # the cost threshold is cheapest
+assert res_star["cost"] < 0.5 * cost_nothing
+assert res_05["precision"] > res_star["precision"] and res_05["precision"] > 0.5      # most alarms real at 0.5
+assert 0.12 < res_star["precision"] < 0.3 and res_star["flagged"] > 5 * res_05["flagged"]  # one in five, far more flags
+# The cost-optimal threshold on validation data lands near t* because the model is close to calibrated,
+# and the expected cost at t* is within 10% of the validation optimum
+assert 0.5 * t_star < t_cost_va < 2 * t_star
+assert abs(t_f1_va - f1_v.max() / 2) > 0.03                              # F1 is flat: the F1*/2 rule is loose here
+assert total_cost(y_va, p_va >= t_star) < 1.1 * cost_va.min()
+```
+
+```{python}
+#| label: fig-metrics-imbalance-threshold
+#| echo: false
+#| fig-cap: "Choosing a threshold on the validation transactions (log scale across). Left: recall falls and precision rises as the threshold goes up; F1 peaks in between. Right: the cost of the decisions, with \\$20 per false alarm and \\$400 per missed fraud. The cheapest threshold is close to $t^* = 20/420$, about ten times below the default of 0.5."
+#| fig-alt: "Two line plots against the threshold on a log axis from 0.001 to 1. Left: recall decreasing from 1, precision increasing from near 0, and F1 rising to a peak at a threshold around 0.2 to 0.4. Right: cost per 1,000 transactions, a U-shaped curve with its minimum near the dotted line at 0.048 and much higher values at 0.5, which is marked with a dashed line."
+fig, (ax_m, ax_c) = plt.subplots(1, 2, figsize=(7.2, 2.8), gridspec_kw={"wspace": 0.4})
+ax_m.plot(thr_v, rec_v[:-1], color=COLORS[0], label="recall")
+ax_m.plot(thr_v, prec_v[:-1], color=COLORS[1], label="precision")
+ax_m.plot(thr_v, f1_v[:-1], color="black", lw=1.2, label="F1")
+visible = grid_t >= 1e-3
+cost_per_1000 = cost_va / len(y_va) * 1000
+ax_c.plot(grid_t[visible], cost_per_1000[visible], color=COLORS[2])
+for ax in (ax_m, ax_c):
+    ax.axvline(0.5, ls="--", color="grey", lw=1)
+    ax.axvline(t_star, ls=":", color="black", lw=1)
+    ax.set(xscale="log", xlim=(1e-3, 1), xlabel="threshold")
+    ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:g}"))
+ax_m.set(ylabel="validation score", ylim=(0, 1.02))
+ax_m.legend(frameon=False, fontsize=7, loc="center left")
+ax_m.text(t_star * 1.08, 0.93, "$t^*$", fontsize=8)
+ax_m.text(0.5 * 0.55, 0.93, "0.5", fontsize=8, color="grey")
+ax_c.set(ylabel="dollars per 1,000 transactions", ylim=(0, 1.1 * cost_per_1000[visible].max()))
+ax_c.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:,.0f}"))
+ax_c.text(t_star * 1.08, ax_c.get_ylim()[1] * 0.92, "$t^*$", fontsize=8)
+ax_c.text(0.5 * 0.55, ax_c.get_ylim()[1] * 0.92, "0.5", fontsize=8, color="grey")
+plt.show()
+```
+
+Here's what three thresholds do on the test set. The first is the default, the second is the threshold with the best F1 on the validation data, and the third is $t^*$ from the cost formula:
+
+| threshold | share flagged | recall | precision | dollars lost per 1,000 transactions |
+|---|---|---|---|---|
+| default, 0.5 | `{python} pct(res_05["flagged"])` | `{python} pct(res_05["recall"], 0)` | `{python} pct(res_05["precision"], 0)` | `{python} f"{res_05['cost']:,.0f}"` |
+| best F1 on validation, `{python} num(t_f1_va, 2)` | `{python} pct(res_f1["flagged"])` | `{python} pct(res_f1["recall"], 0)` | `{python} pct(res_f1["precision"], 0)` | `{python} f"{res_f1['cost']:,.0f}"` |
+| $t^* = 0.048$ | `{python} pct(res_star["flagged"])` | `{python} pct(res_star["recall"], 0)` | `{python} pct(res_star["precision"], 0)` | `{python} f"{res_star['cost']:,.0f}"` |
+
+At 0.5 the model is cautious: most of its alarms are real, but it misses most of the fraud. At $t^*$ it flags far more transactions and catches most frauds, though only about one alarm in five is real. Which is better? The costs decide, and they say $t^*$: the default threshold loses `{python} f"{ratio_05:.1f}"` times as much money. Flagging nothing at all would lose \$`{python} f"{cost_nothing:,.0f}"` per 1,000 transactions.
+
+Notice two things. First, the cheapest threshold on the validation data (@fig-metrics-imbalance-threshold, right, which shows the validation transactions, so its dollar amounts differ a little from the table's) is `{python} num(t_cost_va)`, close to the $t^*$ that @eq-metrics-imbalance-cost-threshold predicts. That's because a logistic regression trained on enough data gives nearly calibrated probabilities. With a miscalibrated model, the formula would point at the wrong place, and you'd have to either calibrate first or take the threshold from the validation sweep. Second, the best-F1 threshold isn't the cheapest one. F1 weights precision and recall equally, while these costs value a caught fraud 20 times more than an avoided false alarm.
+
+::: {.callout-note title="Derivation: the best threshold for F1 is half the best F1" collapse="true"}
+There's a neat fact about F1 that sometimes comes up [@lipton2014optimal]. If the scores are calibrated probabilities, the threshold that maximizes the expected F1 equals half of that maximum F1.
+
+Write the count form of F1 as $F_1 = 2\,TP / D$, where $D = 2\,TP + FP + FN$. Since $TP + FN$ is the number of actual positives and $TP + FP$ the number of flagged examples, $D$ is the number flagged plus the number of positives. Now flag one more example, with probability $p$ of being positive. On average, $TP$ grows by $p$, and $D$ grows by 1, since one more example is flagged and the number of positives doesn't change. F1 goes up if
+
+$$
+\frac{2\,(TP + p)}{D + 1} > \frac{2\,TP}{D}
+\iff D\,(TP + p) > TP\,(D + 1)
+\iff p > \frac{TP}{D} = \frac{F_1}{2} .
+$$
+
+So adding an example helps exactly when its probability exceeds half the current F1. At the best threshold no example can be added or removed to improve the score, so the threshold sits at $F_1^*/2$. A model with a best F1 of 0.6 should flag everything above 0.3. The argument works with expected counts, so it holds for large datasets, and only for calibrated probabilities. On finite data, F1 is flat near its peak, so the best threshold can land some way from $F_1^*/2$: on our validation transactions the best F1, `{python} num(f1_v.max(), 2)`, comes at a threshold of `{python} num(t_f1_va, 2)`, while $F_1^*/2$ would be `{python} num(f1_v.max() / 2, 2)`.
+:::
+
+### Calibration: can you trust the probabilities? {#sec-metrics-imbalance-calibration}
+
+The cost threshold of @eq-metrics-imbalance-cost-threshold only works if a predicted probability of 0.05 really means a 5% chance. The same goes for expected-value calculations ("these 200 flagged transactions hold about 30 frauds"), and combining models through their probabilities, by averaging them as soft voting does or by feeding them to another model as stacking does (@sec-ensembles). All of them need **calibrated** probabilities.
+
+A model is calibrated if, among all the examples it gives a probability of 0.3, about 30% turn out to be positive, and the same at every other probability. Calibration is a different property from ranking. A model can rank perfectly and be badly calibrated: multiply every probability by 0.1, and the AUC doesn't change, but every probability is ten times too small. And a model can be perfectly calibrated and rank poorly: predicting the prevalence for every example is calibrated, and its AUC is 0.5.
+
+#### Reliability diagrams
+
+To check calibration, sort the predictions into bins by predicted probability: the 10% smallest, the next 10% and so on, or fixed ranges such as 0 to 0.1. In each bin, compare the average predicted probability with the fraction of examples that were actually positive. Plot one against the other and you have a **reliability diagram**, or calibration curve. A calibrated model's points lie on the diagonal. Points below the diagonal mean the model's probabilities are too high in that range: it predicted more positives than there were. Points above it mean they're too low.
+
+Two details matter in practice. With few positives, the fraction in each bin is noisy, so use a few large bins and keep their sizes in mind. And when most predictions are tiny, as with rare classes, equal-width bins put almost everything in the first bin. Use bins with equal numbers of examples instead, which is `strategy="quantile"` in scikit-learn's `calibration_curve`.
+
+The diagram can be summed up in one number, the **expected calibration error** (ECE): the average gap between the predicted probability and the fraction of positives over the bins, with each bin weighted by its share of the examples [@naeini2015obtaining]. It depends on how you choose the bins, and it can't rank models on its own: a model that predicts the prevalence for everyone has an ECE of about zero, yet it can't tell any two examples apart.
+
+#### Scoring probabilities: the Brier score and log loss
+
+Better summaries score each predicted probability against what actually happened. The **Brier score** is the mean squared difference between the predicted probability and the 0/1 label [@brier1950verification]:
+
+$$
+\text{BS} = \frac{1}{n}\sum_{i=1}^{n}\left(\hat{p}^{(i)} - y^{(i)}\right)^2 ,
+$$ {#eq-metrics-imbalance-brier}
+
+where $\hat{p}^{(i)}$ is the predicted probability that example $i$ is positive and $y^{(i)}$ is its label. Lower is better. Say four transactions get probabilities 0.9, 0.6, 0.2 and 0.1, and only the first is fraud. The squared errors are $0.1^2$, $0.6^2$, $0.2^2$ and $0.1^2$, so $\text{BS} = (0.01 + 0.36 + 0.04 + 0.01)/4 = 0.105$. The 0.6 given to a legitimate transaction does most of the damage.
+
+The **log loss**, also called cross-entropy, charges $-\log$ of the probability the model gave to what actually happened:
+
+$$
+\text{log loss} = -\frac{1}{n}\sum_{i=1}^{n}\left[y^{(i)} \log \hat{p}^{(i)} + \left(1 - y^{(i)}\right)\log\left(1 - \hat{p}^{(i)}\right)\right] .
+$$
+
+For the same four transactions, using the natural logarithm, that's $-(\log 0.9 + \log 0.4 + \log 0.8 + \log 0.9)/4 = 0.338$. The 0.4, 0.8 and 0.9 are the probabilities given to "legitimate" for the last three: $1 - 0.6$, $1 - 0.2$ and $1 - 0.1$. The log loss punishes confident mistakes far more than the Brier score does. A fraud given a probability of 0.001 costs $-\log 0.001 = 6.9$, and one given exactly 0 costs infinity. It's the same quantity that logistic regression minimizes during training (@sec-linear-models), and the cross-entropy you met with decision trees (@sec-decision-trees).
+
+Both are *strictly proper scoring rules*: on average, you get the best score by reporting the true probability, and only by reporting it [@gneiting2007strictly]. Here's why for the Brier score. Suppose an event happens with probability $p$, and you forecast $q$. If it happens ($Y = 1$, with probability $p$), your squared error is $(1 - q)^2$; if it doesn't, it's $q^2$. So your expected squared error is
+
+$$
+p\,(1 - q)^2 + (1 - p)\,q^2 = q^2 - 2qp + p = (q - p)^2 + p(1 - p) .
+$$
+
+The middle step multiplies out the brackets, and the last step adds and subtracts $p^2$. Only the first term depends on your forecast, and it's smallest, zero, when $q = p$. Say the true chance is $p = 0.3$. Forecasting 0.3 scores $0 + 0.21 = 0.21$ on average, while forecasting 0.5 scores $0.04 + 0.21 = 0.25$. No amount of hedging or exaggerating can beat an honest forecast. Accuracy at a threshold of 0.5 is proper, but not strictly: every forecast on the same side of 0.5 earns the same credit, so it can't tell 0.51 from 0.99.
+
+A Brier score means little on its own, especially with rare classes. A model that predicts the prevalence $\pi$ for every example scores $\pi(1 - \pi)$, which is only 0.0196 when 2% are positive. Compare against that baseline. The *Brier skill score*, $1 - \text{BS}/(\pi(1 - \pi))$, does it for you: 0 means no better than predicting the prevalence, and 1 is perfect. scikit-learn calls it `d2_brier_score`.
+
+::: {.callout-note title="Going deeper: the Brier score splits into calibration and discrimination" collapse="true"}
+Group the predictions into bins in which every prediction has the same value $\hat{p}_b$. Write $n_b$ for the size of bin $b$, $\bar{o}_b$ for the fraction of positives in it, and $\bar{o}$ for the overall fraction. Then the Brier score splits into three terms [@murphy1973new]:
+
+$$
+\text{BS} = \underbrace{\sum_b \frac{n_b}{n}\left(\hat{p}_b - \bar{o}_b\right)^2}_{\text{reliability}} - \underbrace{\sum_b \frac{n_b}{n}\left(\bar{o}_b - \bar{o}\right)^2}_{\text{resolution}} + \underbrace{\bar{o}\,(1 - \bar{o})}_{\text{uncertainty}} .
+$$
+
+*Reliability* is the calibration error: the squared gaps of the reliability diagram, weighted by bin size. Smaller is better. *Resolution* measures how far the bins' actual rates spread away from the overall rate, which is how well the model separates the classes. Bigger is better, which is why it's subtracted. *Uncertainty* is the Brier score of always predicting the overall rate, and doesn't depend on the model. So a good Brier score needs both calibration and discrimination. When the predictions take many different values, binning them makes the split approximate.
+:::
+
+```{python}
+#| include: false
+p4, y4 = np.array([0.9, 0.6, 0.2, 0.1]), np.array([1, 0, 0, 0])
+np.testing.assert_allclose([brier_score_loss(y4, p4), (0.01 + 0.36 + 0.04 + 0.01) / 4], [0.105, 0.105])
+np.testing.assert_allclose([log_loss(y4, p4), -(np.log(0.9) + np.log(0.4) + np.log(0.8) + np.log(0.9)) / 4], [0.338, 0.338], atol=5e-4)
+np.testing.assert_allclose(-np.log(0.001), 6.9, atol=0.01)
+# The Brier score is proper: E[(q - Y)^2] = (q - p)^2 + p(1 - p), smallest at q = p
+for p_ in (0.1, 0.37, 0.8):
+    qs = np.linspace(0, 1, 1001)
+    expected = p_ * (qs - 1) ** 2 + (1 - p_) * qs ** 2
+    np.testing.assert_allclose(expected, (qs - p_) ** 2 + p_ * (1 - p_))
+    assert abs(qs[np.argmin(expected)] - p_) < 1e-3
+np.testing.assert_allclose(0.02 * 0.98, 0.0196)
+# A constant forecast of the prevalence scores pi(1 - pi); the skill score matches d2_brier_score
+from sklearn.metrics import d2_brier_score
+np.testing.assert_allclose(brier_score_loss(y_te, np.full(len(y_te), y_te.mean())), y_te.mean() * (1 - y_te.mean()))
+np.testing.assert_allclose(d2_brier_score(y_te, p_te), 1 - brier_score_loss(y_te, p_te) / (y_te.mean() * (1 - y_te.mean())))
+# Murphy's split is exact when the forecasts take a few distinct values
+rng_m = np.random.default_rng(0)
+f_m = rng_m.choice([0.05, 0.2, 0.5, 0.9], size=5000)
+o_m = (rng_m.random(5000) < np.clip(f_m + rng_m.normal(0, 0.1, 5000), 0, 1)).astype(int)
+rel = sum(np.mean(f_m == v) * (v - o_m[f_m == v].mean()) ** 2 for v in np.unique(f_m))
+res_ = sum(np.mean(f_m == v) * (o_m[f_m == v].mean() - o_m.mean()) ** 2 for v in np.unique(f_m))
+np.testing.assert_allclose(brier_score_loss(o_m, f_m), rel - res_ + o_m.mean() * (1 - o_m.mean()))
+# ECE (10 equal-width bins) of a constant forecast of the prevalence is zero, though it can't rank at all
+def ece(y, p, bins=10):
+    idx = np.minimum((p * bins).astype(int), bins - 1)
+    return sum(np.mean(idx == b) * abs(p[idx == b].mean() - y[idx == b].mean()) for b in np.unique(idx))
+const = np.full(len(y_te), y_te.mean())
+assert ece(y_te, const) < 1e-12 and roc_auc_score(y_te, const) == 0.5
+```
+
+#### Why models are miscalibrated
+
+Some models produce good probabilities almost by construction, and others don't come close.
+
+- **Logistic regression** is usually well calibrated, because it's trained to minimize the log loss, a proper scoring rule. Strong regularization pulls its probabilities toward the overall rate of positives, because the intercept isn't penalized.
+- **Naive Bayes** assumes the features are independent given the class. When features are correlated, it counts the same evidence twice, and its probabilities get pushed toward 0 and 1 (@sec-generative-classifiers).
+- **Support vector machines** output a distance from the boundary, not a probability at all (@sec-kernels-svm).
+- **Decision trees** predict the class fractions in a leaf. A deep tree has small, mostly pure leaves, so it predicts 0 or 1 for almost everything (@sec-decision-trees).
+- **Tree ensembles** differ. Random forests rarely predict near 0 or 1, and AdaBoost's scores need recalibrating [@niculescu2005predicting]. Gradient boosting with the log loss is often close to calibrated, as long as it doesn't overfit (@sec-ensembles).
+- **Neural networks** trained until their training loss is tiny are often overconfident [@guo2017calibration].
+- **Class weights and resampling** shift every probability, on purpose. We'll see how in @sec-metrics-imbalance-weights.
+- **A change in the data**, such as a new fraud rate after deployment, breaks calibration even for a model that was calibrated on its test set.
+
+#### Fixing calibration
+
+The fix is a small second model, fitted *on data the first model didn't train on*, that maps the first model's scores to probabilities. Three are common.
+
+- **Platt scaling** fits a sigmoid to the scores: $\hat{p} = \sigma(a\,s + b)$, where $\sigma(z) = 1/(1 + e^{-z})$ is the S-shaped sigmoid function, $s$ is the model's score, and $a$ and $b$ are fitted by logistic regression on held-out data [@platt1999probabilistic]. With only two parameters, it needs little data. Platt also replaced the 0/1 targets by $(N_+ + 1)/(N_+ + 2)$ and $1/(N_- + 2)$, where $N_+$ and $N_-$ count the positives and negatives, so that the fit can't chase probabilities of exactly 0 or 1; scikit-learn does the same. The sigmoid can only correct distortions of one shape, though.
+- **Isotonic regression** fits the best non-decreasing step function from scores to probabilities, by least squares [@zadrozny2002transforming]. The *pool adjacent violators* algorithm finds it: whenever a higher score has a lower fraction of positives than the score below it, merge the two into one step. It can fix any distortion that keeps the order of the scores, but it overfits on small calibration sets. scikit-learn's documentation advises against it with well under 1,000 calibration examples.
+- **Temperature scaling** works on a neural network's *logits*, the raw scores it computes before the final softmax turns them into probabilities. It divides them all by one number $T > 0$, fitted on held-out data [@guo2017calibration]. $T > 1$ softens overconfident predictions. Because every logit is divided by the same number, the most likely class never changes. It's the standard fix for multi-class networks.
+
+All three keep the order of the scores, so they leave a two-class model's ranking alone: Platt scaling and temperature scaling don't change its ROC AUC at all. Isotonic regression can merge neighboring scores into ties, which can move the AUC a little. With more than two classes, temperature scaling keeps each example's most likely class, but it can reorder examples by one class's probability, so the one-vs-rest areas under the curve can shift slightly. Calibration makes the numbers honest. It can't make the ranking better.
+
+In scikit-learn, `CalibratedClassifierCV(model, method="sigmoid")` does Platt scaling, and `method="isotonic"` and `method="temperature"` (added in version 1.8) do the other two. By default it uses 5-fold cross-validation on the data you give it: it trains five copies of the model, calibrates each on its held-out fold, and averages the five calibrated models' probabilities. If your model is already trained, wrap it in `FrozenEstimator` and fit the calibrator on a separate calibration set; then only the calibrator is trained.
+
+#### Calibrating a decision tree
+
+@sec-decision-trees promised a closer look at tree probabilities. Let's calibrate four models on a version of our transactions in which fraud is more common, about one in five, so that most bins of the reliability diagram hold enough frauds to estimate their rate. Each model is trained on 15,000 transactions and calibrated with isotonic regression on another 7,500, and everything is scored on the last 7,500:
+
+```{python}
+#| label: metrics-imbalance-calibration
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.metrics import brier_score_loss
+from sklearn.frozen import FrozenEstimator
+from sklearn.naive_bayes import GaussianNB
+from sklearn.tree import DecisionTreeClassifier
+
+# Fraud in about 1 transaction in 5: train / calibrate / test
+X_c, y_c, _ = make_transactions(30_000, seed=1, intercept=-3.0)
+X_c_tr, y_c_tr = X_c[:15_000], y_c[:15_000]
+X_c_cal, y_c_cal = X_c[15_000:22_500], y_c[15_000:22_500]
+X_c_te, y_c_te = X_c[22_500:], y_c[22_500:]
+
+models = {
+    "logistic": LogisticRegression(max_iter=1000),
+    "naive Bayes": GaussianNB(),
+    "deep tree": DecisionTreeClassifier(random_state=0),
+    "big-leaf tree": DecisionTreeClassifier(min_samples_leaf=100,
+                                            random_state=0),
+}
+probs = {}
+for name, m in models.items():
+    raw = m.fit(X_c_tr, y_c_tr).predict_proba(X_c_te)[:, 1]
+    # Freeze the trained model; fit only the calibrator
+    cal = CalibratedClassifierCV(FrozenEstimator(m), method="isotonic")
+    fixed = cal.fit(X_c_cal, y_c_cal).predict_proba(X_c_te)[:, 1]
+    probs[name] = raw, fixed
+    print(f"{name:11s} Brier {brier_score_loss(y_c_te, raw):.3f} -> "
+          f"{brier_score_loss(y_c_te, fixed):.3f}   AUC "
+          f"{roc_auc_score(y_c_te, raw):.3f} -> "
+          f"{roc_auc_score(y_c_te, fixed):.3f}")
+```
+
+```{python}
+#| label: fig-metrics-imbalance-reliability
+#| echo: false
+#| fig-cap: "Reliability diagrams for the four models on 7,500 test transactions, with ten bins of equal size. Left: as trained. Logistic regression follows the diagonal; naive Bayes is overconfident at the top; the deep tree predicts only 0 or 1. Right: after isotonic calibration on held-out data, every model is close to the diagonal, but the deep tree still has only two distinct probabilities, drawn as two separate points."
+#| fig-alt: "Two square plots of the fraction of frauds against the mean predicted probability, both from 0 to 1, with a dashed diagonal. Left: the logistic regression curve follows the diagonal, the naive Bayes curve falls below it at high probabilities, the big-leaf tree curve is close to the diagonal, and the deep tree has two points, one near zero and one at predicted probability 1 with a much lower actual fraction. Right: all four curves lie close to the diagonal; the deep tree's has only two points."
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.3))
+styles = {"logistic": (COLORS[0], "o"), "naive Bayes": (COLORS[1], "s"),
+          "deep tree": (COLORS[3], "^"), "big-leaf tree": (COLORS[2], "D")}
+from sklearn.calibration import calibration_curve
+for ax, which, title in [(axes[0], 0, "as trained"), (axes[1], 1, "after isotonic calibration")]:
+    ax.plot([0, 1], [0, 1], "--", color="grey", lw=1)
+    for name, (color, marker) in styles.items():
+        frac, mean_p = calibration_curve(y_c_te, probs[name][which], n_bins=10, strategy="quantile")
+        two_points = name == "deep tree"                     # only two predicted values: no line between them
+        ax.plot(mean_p, frac, marker=marker, ms=5 if two_points else 3, ls="none" if two_points else "-",
+                lw=1, color=color, label=name)
+    ax.set(title=title, xlabel="mean predicted probability", ylabel="fraction of frauds",
+           xlim=(0, 1), ylim=(0, 1), aspect="equal")
+axes[0].legend(frameon=False, fontsize=7, loc="upper left")
+plt.show()
+```
+
+```{python}
+#| include: false
+brier_c = {name: (brier_score_loss(y_c_te, r), brier_score_loss(y_c_te, f)) for name, (r, f) in probs.items()}
+auc_c = {name: (roc_auc_score(y_c_te, r), roc_auc_score(y_c_te, f)) for name, (r, f) in probs.items()}
+prev_c = y_c_te.mean()
+assert 0.17 < prev_c < 0.23                                                   # about one in five
+deep_raw, deep_fixed = probs["deep tree"]
+assert set(np.unique(deep_raw)) <= {0.0, 1.0} and len(np.unique(deep_fixed)) <= 2
+deep_says_one = y_c_te[deep_raw == 1].mean()                                  # fraction of frauds where it says 1.0
+assert deep_says_one < 0.6
+assert abs(auc_c["deep tree"][1] - auc_c["deep tree"][0]) < 1e-9             # two values in, two out: same ranking
+assert brier_c["deep tree"][1] < 0.85 * brier_c["deep tree"][0]               # calibration helps the deep tree a lot
+assert brier_c["deep tree"][1] > brier_c["big-leaf tree"][1] + 0.01              # but it stays much worse
+assert auc_c["big-leaf tree"][0] > auc_c["deep tree"][0] + 0.1
+assert brier_c["naive Bayes"][1] < brier_c["naive Bayes"][0]                  # calibration helps naive Bayes
+assert abs(brier_c["logistic"][1] - brier_c["logistic"][0]) < 0.002          # and barely changes logistic regression
+assert brier_c["logistic"][0] < min(b[0] for k, b in brier_c.items() if k != "logistic")
+assert abs(auc_c["naive Bayes"][1] - auc_c["naive Bayes"][0]) < 0.01
+nb_raw = probs["naive Bayes"][0]
+nb_frac, nb_mean = calibration_curve(y_c_te, nb_raw, n_bins=10, strategy="quantile")
+nb_bin_said, nb_bin_rate = nb_mean[-2], nb_frac[-2]                          # its second-highest bin
+assert nb_bin_rate < nb_bin_said - 0.08                                     # overconfident there
+```
+
+Look at the two trees first. The deep tree predicts only 0 or 1. Where it says 1, only `{python} pct(deep_says_one, 0)` of the transactions are fraud. Calibration can replace its two values with the right fraud rates, and that improves its Brier score a lot. But it can't create a ranking where there is none: two distinct scores in give two distinct probabilities out, and the AUC doesn't move. The big-leaf tree, with at least 100 transactions per leaf, predicts the fraction of frauds in a decent-sized group, which is already a reasonable probability. It ranks far better, with an AUC of `{python} num(auc_c["big-leaf tree"][0])` against `{python} num(auc_c["deep tree"][0])`, and it ends with a much better Brier score after calibration. So if you need probabilities from a single tree, **keep the leaves big, then calibrate**, or use a forest or boosted trees.
+
+The other two models behave as the list above predicts. Logistic regression starts calibrated, and calibration changes its Brier score by less than 0.002. Naive Bayes counts the two near-duplicate columns twice and is overconfident: in its second-highest bin of @fig-metrics-imbalance-reliability, it predicts `{python} pct(nb_bin_said, 0)` on average, but only `{python} pct(nb_bin_rate, 0)` of those transactions are fraud. Calibration fixes its probabilities without changing its ranking much.
+
+::: {.callout-important title="In production: calibration drifts"}
+A model calibrated on last quarter's data is calibrated for last quarter's fraud rate. When the rate changes, every probability shifts, even if the model ranks as well as before. Watch the average predicted probability against the observed rate of positives, once the labels arrive, and recalibrate on recent data when they drift apart. If only the prevalence changed, and you know the new value, you can also adjust the probabilities directly, with the kind of correction in @sec-metrics-imbalance-weights. @sec-monitoring-mlops covers monitoring in general.
+:::
+
+### Class imbalance: what it breaks, and what it doesn't {#sec-metrics-imbalance-what-breaks}
+
+We now have everything we need to look at imbalanced data with a cool head. Start with the good news: **imbalance on its own doesn't stop a model from learning.** Our logistic regression trained on 2% fraud, and it gave nearly calibrated probabilities and the test AUC of `{python} num(roc_auc_score(y_te, p_te))` printed back in @sec-metrics-imbalance-choosing. What goes wrong with imbalanced data is usually one of four things.
+
+1. **The metric and the threshold.** Accuracy rewards ignoring the rare class, and the default threshold of 0.5 rarely matches the costs. We've fixed both: precision, recall and PR curves for evaluation, and a threshold chosen from costs on validation data.
+2. **Too few examples of the rare class.** What matters is how many there are, not the percentage. Two percent of a million transactions is 20,000 frauds, plenty to learn from. Two percent of a thousand is 20, and no model will learn much from 20 examples, however they're weighted.
+3. **Overlap and rare subtypes.** The rare class often overlaps the common one, and it may consist of several small, different groups, such as different fraud schemes, each with only a handful of examples [@he2009learning]. These make the problem hard whatever the class balance.
+4. **Training that pays little attention to the rare class.** Some learning procedures are dominated by the majority. A tree's impurity scores barely move when a split isolates a few positives (@sec-decision-trees). A neural network's minibatches may contain no positives at all (a sampler that draws the rare class more often, such as PyTorch's `WeightedRandomSampler`, fixes that, with the same side effects as oversampling), and its loss is dominated by thousands of easy negatives. Early stopping on accuracy stops as soon as the model predicts "negative" well.
+
+Only the fourth is something the training procedure itself can fix, and that's where class weights and resampling come in. So here's the order in which to try things on an imbalanced problem:
+
+1. **Evaluate properly.** Use stratified splits so that every fold has its share of positives (@sec-model-evaluation), a metric that matches the use (precision and recall, average precision, or cost), and a per-class report.
+2. **Train a good model on the data as it is.** Check its calibration, and choose the threshold from costs or constraints on validation data. Often this is all you need.
+3. **If the model still neglects the rare class, add class weights**, and tune the weight like any other hyperparameter (@sec-metrics-imbalance-weights).
+4. **Try resampling** if weights aren't available or don't help, and only on the training data (@sec-metrics-imbalance-resampling).
+5. **Get more examples of the rare class, or better features.** This is usually the biggest win, and it's the only one that adds information.
+6. **When there are almost no labeled positives**, treat the problem as anomaly detection: model what normal looks like, and flag what doesn't fit. An isolation forest, for example, flags the points that a few random splits can separate from all the rest [@liu2008isolation].
+
+### Class weights and cost-sensitive learning {#sec-metrics-imbalance-weights}
+
+The idea of *cost-sensitive learning* is to make the training loss care more about mistakes on the rare class. Give every example a weight that depends on its class, and minimize the weighted average loss:
+
+$$
+J_w(\boldsymbol{\theta}) = \frac{1}{n}\sum_{i=1}^{n} w_{y^{(i)}}\; \ell\left(\hat{y}^{(i)}, y^{(i)}\right) ,
+$$
+
+where $\boldsymbol{\theta}$ stands for the model's parameters, $w_{y^{(i)}}$ is the weight of example $i$'s class, and $\ell$ is the usual per-example loss. With a weight of 49 on fraud, a fraud whose loss is 0.5 adds $49 \times 0.5 = 24.5$ to the sum, as much as 49 legitimate transactions with the same loss.
+
+In scikit-learn, most classifiers take a `class_weight` argument. `class_weight={0: 1, 1: 49}` sets the weights by hand. `class_weight="balanced"` sets each class's weight to
+
+$$
+w_k = \frac{n}{K\, n_k} ,
+$$
+
+where $n$ is the number of training examples, $K$ the number of classes and $n_k$ the number of examples in class $k$. That gives every class the same total weight. For model B's 1,000 transactions, the frauds get $1000/(2 \times 20) = 25$ and the legitimate transactions $1000/(2 \times 980) = 0.51$, so each class adds up to a total weight of 500. For weights that differ from example to example, for instance by transaction amount, pass `sample_weight` to `fit` instead. `compute_sample_weight("balanced", y)` turns class weights into per-example weights.
+
+For any loss that adds up over examples, a whole-number weight is the same as copying the example. A weight of 3 counts an example three times, exactly as three copies would. Class weights and duplicated minority examples are two ways of doing the same thing. Weights are faster, and they don't add the randomness of choosing which examples to copy.
+
+#### What weights do to the probabilities
+
+Here's the catch. Weighting the classes changes what the model learns to predict. Suppose a model is flexible enough to predict any probability for any input, and that inputs like $\mathbf{x}$ are fraud with probability $p$. Trained on the weighted loss, it doesn't learn $p$. It learns the probability of a world in which every fraud counts $r = w_1/w_0$ times, where $w_1$ and $w_0$ are the weights of fraud and of legitimate transactions:
+
+$$
+\frac{p_w}{1 - p_w} = r \cdot \frac{p}{1 - p} .
+$$ {#eq-metrics-imbalance-weighted-odds}
+
+The predicted *odds* get multiplied by $r$. With balanced weights, $r$ is the ratio of the class sizes, 49 for model B, so the weighted model's probabilities are far too high. To undo the damage, divide the odds on the left by $r$ and convert back to a probability:
+
+$$
+p = \frac{p_w}{p_w + r\,(1 - p_w)} .
+$$ {#eq-metrics-imbalance-prior-correction}
+
+A weighted model that says 0.8, with $r = 49$, really means $0.8/(0.8 + 49 \times 0.2) = 0.075$. Resampling has the same effect: copying every fraud $r$ times, or keeping only one legitimate transaction in $r$, multiplies the odds by $r$, and the same correction applies, with the $r$ you used [@elkan2001foundations].
+
+How exact is this? @eq-metrics-imbalance-weighted-odds describes a model that predicts the average outcome of many similar examples, and gets the shape of the probabilities right. Our simulated logistic regression is such a model, and below the correction works almost perfectly. A model that's wrong about the shape of the data, or that nearly memorizes its training examples, lands somewhere between 1 and $r$ times the true odds, and dividing by $r$ can then make things worse. So use the correction for a well-specified model, and otherwise recalibrate on held-out data with the real class balance.
+
+::: {.callout-note title="Derivation: weights multiply the odds" collapse="true"}
+Take all the training examples that share one input $\mathbf{x}$. A fraction $p$ of them are fraud. If the model predicts $q$ for this input, its weighted log loss on them is, per example,
+
+$$
+L(q) = -\,w_1\, p \log q \;-\; w_0\, (1 - p) \log(1 - q) .
+$$
+
+The derivative is $-w_1 p/q + w_0(1 - p)/(1 - q)$. Setting it to zero gives $w_1 p\,(1 - q) = w_0 (1 - p)\, q$, which rearranges to
+
+$$
+\frac{q}{1 - q} = \frac{w_1}{w_0} \cdot \frac{p}{1 - p} .
+$$
+
+So the best prediction is the true odds multiplied by $r = w_1/w_0$. The squared loss gives the same answer: minimizing $w_1 p (1 - q)^2 + w_0 (1 - p) q^2$ gives $q = w_1 p/(w_1 p + w_0(1 - p))$, the same odds. For logistic regression, which models the log-odds as a linear function, multiplying the odds by $r$ adds $\log r$ to the intercept. When the model is right about the shape of the log-odds, weighting moves only the intercept in large samples, and the slopes stay where they were, apart from extra noise.
+:::
+
+#### Weights are a threshold in disguise
+
+@eq-metrics-imbalance-weighted-odds has a useful consequence. The weighted model flags a transaction when $p_w > 0.5$, which is when its odds are above 1. Those are $r$ times the true odds, so it flags when the true odds are above $1/r$. Odds of $1/r$ are a probability of $(1/r)/(1 + 1/r) = 1/(1 + r)$, so it flags when $p > 1/(1 + r)$. For $r = 49$ that's $1/50 = 0.02$, the fraud rate. **Training with weights and thresholding at 0.5 makes roughly the same decisions as training without weights and thresholding at $1/(1 + r)$.**
+
+With balanced weights, $r = n_0/n_1$, so $1/(1 + r) = n_1/n$: the threshold lands at the prevalence. That's rarely the threshold your costs call for. For our costs, @eq-metrics-imbalance-cost-threshold asks for $1/21$, which corresponds to $r = 20$, the ratio of the costs, not of the class sizes. So if you use weights to set the decision, set them from the costs, `class_weight={0: C_FP, 1: C_FN}`, and treat the weight as a hyperparameter to tune [@elkan2001foundations].
+
+Let's check all of this on the simulated transactions:
+
+```{python}
+#| label: metrics-imbalance-weights
+from sklearn.utils.class_weight import compute_class_weight
+
+# "balanced" weights, n / (K n_k), for classes 0 and 1
+w_bal = compute_class_weight("balanced", classes=np.array([0, 1]),
+                             y=y_tr)
+r = w_bal[1] / w_bal[0]                   # how much more a fraud counts
+print(f"weights {np.round(w_bal, 3)}, ratio r = {r:.1f}")
+
+weighted = LogisticRegression(max_iter=1000, class_weight="balanced")
+p_w = weighted.fit(X_tr, y_tr).predict_proba(X_te)[:, 1]
+p_fixed = p_w / (p_w + r * (1 - p_w))     # undo the weights
+
+for name, p in [("unweighted", p_te), ("weighted", p_w),
+                ("weighted, corrected", p_fixed)]:
+    print(f"{name:20s} mean P(fraud) {p.mean():.3f}   "
+          f"Brier {brier_score_loss(y_te, p):.4f}   "
+          f"AUC {roc_auc_score(y_te, p):.3f}")
+print(f"{'actual fraud rate':20s} {y_te.mean():.3f}")
+
+# Weighted at 0.5 against unweighted at 1 / (1 + r): of the
+# transactions either one flags, the share both flag
+flag_w, flag_t = p_w >= 0.5, p_te >= 1 / (1 + r)
+same = np.sum(flag_w & flag_t) / np.sum(flag_w | flag_t)
+print(f"flagged by both: {same:.1%} of those flagged by either")
+shift = weighted.intercept_[0] - model.intercept_[0]
+print(f"intercept moved by {shift:.2f}; log r = {np.log(r):.2f}")
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose([1000 / (2 * 20), 1000 / (2 * 980), 20 * 25, 980 * 1000 / (2 * 980)], [25, 0.51, 500, 500], atol=5e-3)
+np.testing.assert_allclose(0.8 / (0.8 + 49 * 0.2), 0.075, atol=5e-4)
+np.testing.assert_allclose(w_bal, [len(y_tr) / (2 * (y_tr == 0).sum()), len(y_tr) / (2 * (y_tr == 1).sum())])
+assert np.isclose(r, (y_tr == 0).sum() / (y_tr == 1).sum())
+assert p_w.mean() > 5 * y_te.mean()                                        # weighted probabilities far too high
+assert abs(p_fixed.mean() - y_te.mean()) < 0.006 and abs(p_te.mean() - y_te.mean()) < 0.006
+brier_unw, brier_w, brier_fix = (brier_score_loss(y_te, q) for q in (p_te, p_w, p_fixed))
+assert brier_w > 3 * brier_unw and abs(brier_fix - brier_unw) < 0.001       # the correction restores the Brier score
+assert abs(roc_auc_score(y_te, p_w) - roc_auc_score(y_te, p_te)) < 0.005    # the ranking barely moves
+assert same > 0.85
+assert abs(shift - np.log(r)) < 0.3                                         # weighting moved the intercept by about log r
+w_u, w_w = model.coef_.ravel(), weighted.coef_.ravel()
+assert w_u @ w_w / (np.linalg.norm(w_u) * np.linalg.norm(w_w)) > 0.95        # ...and the slopes only a little
+assert np.isclose(1 / (1 + 20), 1 / 21) and np.isclose(t_star, 1 / 21)
+```
+
+Every transaction's predicted odds were multiplied by $r$ = `{python} f"{r:.0f}"`, which pushes the weighted model's average predicted probability up to `{python} num(p_w.mean())`, against an actual fraud rate of `{python} num(y_te.mean())`. That ruins the Brier score. The correction of @eq-metrics-imbalance-prior-correction brings the probabilities back into line, with a Brier score within 0.001 of the unweighted model's. The AUC barely moves, because here weighting mostly shifted the intercept. That's what multiplying the odds by $r$ means for logistic regression, which models the log-odds as a linear function: adding $\log r$ to the log-odds is the same as adding it to the intercept. The intercept moved by `{python} f"{shift:.2f}"`, against $\log r$ = `{python} f"{np.log(r):.2f}"`. And the two flag nearly the same transactions: of those flagged by either, `{python} pct(same)` are flagged by both. (Agreement over *all* transactions would look even better, padded by the many easy legitimate ones, which is this chapter's lesson about accuracy again.) On this data, class weights bought nothing that a threshold of $1/(1 + r)$ couldn't, and they have a hidden cost: even when the model is right, weighting makes its estimates noisier, because a few heavily weighted positives dominate the fit [@king2001logistic].
+
+Real data is rarely this tidy. When the model's form is wrong, as it nearly always is a little, weights also change which mistakes it works hardest to avoid, and with that its ranking. That can help or hurt, which is why the weight is a hyperparameter to tune, not a fixed recipe. @sec-metrics-imbalance-practical shows both cases.
+
+#### Weights in other libraries
+
+- **Gradient-boosted trees.** XGBoost's `scale_pos_weight` multiplies the weight of the positive class (default 1), and its documentation suggests the number of negatives divided by the number of positives as a starting value. LightGBM has the same `scale_pos_weight`, plus `is_unbalance=True`, which sets the weight from the class counts for you. `is_unbalance` exists only in LightGBM, and the two can't be used together. Both libraries warn that rebalanced training gives poor probability estimates. XGBoost's tuning guide says that if you need calibrated probabilities, you shouldn't rebalance at all. Instead, set `max_delta_step` to a small number such as 1. That caps how large each leaf's output can be, which helps training converge when positives are very rare. scikit-learn's `HistGradientBoostingClassifier` takes `class_weight` like other scikit-learn models.
+- **Neural networks.** PyTorch's `nn.CrossEntropyLoss(weight=...)` takes one weight per class, and `nn.BCEWithLogitsLoss(pos_weight=...)` multiplies the loss of the positive examples in a binary problem. Weighted cross-entropy is the standard first step for an imbalanced image or text classifier.
+- **Focal loss.** Instead of a fixed weight per class, the focal loss down-weights each example by how easy it already is [@lin2017focal]:
+
+$$
+\text{FL} = -\,\alpha_t\,(1 - p_t)^{\gamma} \log p_t ,
+$$
+
+where $p_t$ is the probability the model gives to the example's true class, and $\alpha_t$ is an optional class weight. With $\gamma = 0$ it's ordinary weighted cross-entropy. With the common $\gamma = 2$, an easy example with $p_t = 0.9$ has its loss cut by a factor of $(1 - 0.9)^2 = 0.01$, while a hard one with $p_t = 0.1$ keeps 81% of it. It was invented for object detection, where a network scores some 100,000 candidate boxes per image and almost all of them are easy background (@sec-cnn). Like class weights, it changes what the predicted probabilities mean: with $\gamma = 2$ it pulls them toward 0.5. For a network that would otherwise be overconfident, that can even improve calibration [@mukhoti2020calibrating], but check on held-out data either way.
+
+### Resampling the data {#sec-metrics-imbalance-resampling}
+
+Instead of weighting the examples, you can change which examples the model sees. Resampling methods come in four families:
+
+- **Undersampling** removes examples of the majority class.
+- **Oversampling** adds examples of the minority class: copies, or synthetic new ones.
+- **Combinations** oversample first, then clean up the region where the classes overlap.
+- **Balanced ensembles** train many models, each on a different balanced sample, and combine them.
+
+The *imbalanced-learn* library implements all of them with a scikit-learn-style interface [@lemaitre2017imbalanced]. We'll describe its classes as of version 0.14. Every sampler has a `fit_resample(X, y)` method that returns the resampled data, and a `sampling_strategy` argument that sets the target class sizes. For the samplers that balance the data, the default is to balance the classes completely.
+
+#### Random undersampling and oversampling
+
+- **Random undersampling** (`RandomUnderSampler`) keeps a random subset of the majority class. It's fast and makes a good baseline, but it throws away data, possibly useful data. Use it when the majority class is so large that training on all of it is slow, and keep enough of it to cover its variety.
+- **Random oversampling** (`RandomOverSampler`) copies minority examples at random. In the loss, that's the same as a class weight, with extra randomness. Flexible models memorize the copies: a deep tree builds a tiny leaf around each repeated point, which is overfitting. Its `shrinkage` option adds a little noise to each copy instead, a smoothed bootstrap.
+
+#### SMOTE
+
+**SMOTE**, the *synthetic minority oversampling technique*, creates new minority points between existing ones [@chawla2002smote]. Pick a minority example $\mathbf{x}_i$ and one of its $k$ nearest minority neighbors, $\mathbf{x}_j$ ($k = 5$ by default). The new point is
+
+$$
+\mathbf{x}_{\text{new}} = \mathbf{x}_i + \lambda\, (\mathbf{x}_j - \mathbf{x}_i), \qquad \lambda \sim \text{Uniform}(0, 1) ,
+$$
+
+a random point on the straight segment between the two. For example, with $\mathbf{x}_i = (1, 2)$, $\mathbf{x}_j = (3, 6)$ and $\lambda = 0.25$, the new point is $(1, 2) + 0.25 \times (2, 4) = (1.5, 3)$, a quarter of the way along. The minority class gets filled in rather than repeated, so a model can't memorize individual points the way it does with copies. But SMOTE ignores the majority class completely. Where the classes overlap, the segments run straight through majority territory, and the new points are minority labels in the wrong place, which is noise. It also interpolates every feature, so it needs numeric features. *SMOTE-NC* handles a mix of numeric and categorical features (each new categorical value is the most common one among the neighbors), and *SMOTEN* handles purely categorical data. In high dimensions, nearest neighbors are less meaningful, and so are the segments between them.
+
+SMOTE fits in a dozen lines of NumPy:
+
+```{python}
+#| label: metrics-imbalance-smote
+def smote(X_min, n_new, k=5, rng=None, start_weights=None):
+    """Return n_new synthetic points made from the minority rows X_min.
+
+    Each new point lies on the segment from a minority point to one
+    of its k nearest minority neighbors. start_weights, if given,
+    sets how often each minority point is used as the start.
+    """
+    rng = rng if rng is not None else np.random.default_rng()
+    k = min(k, len(X_min) - 1)          # can't have more neighbors
+    # Squared distances between all pairs: |a|^2 + |b|^2 - 2 a.b
+    sq = (X_min ** 2).sum(axis=1)
+    d2 = sq[:, None] + sq[None, :] - 2 * X_min @ X_min.T
+    np.fill_diagonal(d2, np.inf)        # a point isn't its own neighbor
+    neighbors = np.argsort(d2, axis=1)[:, :k]    # k nearest, per point
+    start = rng.choice(len(X_min), size=n_new, p=start_weights)
+    # For each start, one of its k neighbors, chosen at random
+    partner = neighbors[start, rng.integers(0, k, size=n_new)]
+    lam = rng.random((n_new, 1))        # how far along each segment
+    return X_min[start] + lam * (X_min[partner] - X_min[start])
+```
+
+The distance matrix has one row and one column per minority example, so this version suits a few thousand of them. A library uses a nearest-neighbor index instead, which scales further. The `start_weights` argument isn't part of plain SMOTE: by default every minority point is equally likely to be a start. We'll use it below to build ADASYN in one line.
+
+#### Resample the training data only
+
+**Every resampling method changes the training data, and nothing else.** Validation and test data must keep the real class balance and contain only real examples, because they're there to tell you how the model will do on real data. Resampling before you split, or before cross-validation, breaks this in two ways at once:
+
+- **Leakage.** SMOTE builds each synthetic point from two real ones. If the synthetic point lands in a validation fold and its parents in the training folds, the model is scored on near-copies of its training data. Random oversampling is worse: exact copies land on both sides.
+- **The wrong prevalence.** A resampled validation fold is balanced, so its precision and F1 describe a world in which half of all transactions are fraud.
+
+Here's how big the error can be. We'll take a dataset with about 6% positives, oversample it with our `smote` function, and estimate a random forest's F1 by 5-fold cross-validation, once with SMOTE applied to the whole dataset first, and once with SMOTE applied inside each training fold. A held-out test set, never resampled, tells us which estimate to believe:
+
+```{python}
+#| label: metrics-imbalance-leak
+from sklearn.datasets import make_classification
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import f1_score
+from sklearn.model_selection import StratifiedKFold, train_test_split
+
+# 3,000 examples, 5% positive (weights=[0.95]); flip_y relabels 2%
+# at random and class_sep=0.8 makes the classes overlap
+X_l, y_l = make_classification(n_samples=3000, n_features=10,
+                               n_informative=4, weights=[0.95],
+                               flip_y=0.02, class_sep=0.8,
+                               random_state=0)
+X_dev, X_hold, y_dev, y_hold = train_test_split(
+    X_l, y_l, test_size=0.3, stratify=y_l, random_state=0)
+
+def oversample(X, y, rng):
+    """Balance the classes by adding SMOTE points to class 1."""
+    n_new = (y == 0).sum() - (y == 1).sum()
+    X_new = smote(X[y == 1], n_new, rng=rng)
+    return np.r_[X, X_new], np.r_[y, np.ones(n_new, int)]
+
+def forest():
+    """A fresh random forest, with the same settings every time."""
+    return RandomForestClassifier(n_estimators=100, random_state=0)
+```
+
+Now the cross-validation loop. The only difference between the two estimates is *when* SMOTE runs: once on the whole dataset before the folds are cut, or on each training part after:
+
+```{python}
+#| label: metrics-imbalance-leak-cv
+def cv_f1(X, y, smote_inside, rng):
+    """Mean F1 over 5 folds; SMOTE each training fold if asked."""
+    scores = []
+    folds = StratifiedKFold(5, shuffle=True, random_state=0)
+    for tr, va in folds.split(X, y):
+        X_fit, y_fit = X[tr], y[tr]
+        if smote_inside:
+            X_fit, y_fit = oversample(X_fit, y_fit, rng)
+        fitted = forest().fit(X_fit, y_fit)
+        scores.append(f1_score(y[va], fitted.predict(X[va])))
+    return np.mean(scores)
+
+rng = np.random.default_rng(0)
+X_all, y_all = oversample(X_dev, y_dev, rng)      # wrong: before CV
+f1_wrong = cv_f1(X_all, y_all, smote_inside=False, rng=rng)
+f1_right = cv_f1(X_dev, y_dev, smote_inside=True, rng=rng)
+final = forest().fit(*oversample(X_dev, y_dev, rng))
+f1_hold = f1_score(y_hold, final.predict(X_hold))
+print(f"CV F1, SMOTE before splitting:  {f1_wrong:.3f}")
+print(f"CV F1, SMOTE inside each fold:  {f1_right:.3f}")
+print(f"F1 on the untouched test set:   {f1_hold:.3f}")
+```
+
+```{python}
+#| include: false
+assert 0.05 < y_l.mean() < 0.07                                            # "about 6% positives"
+assert f1_wrong > 0.9                                         # the leaky estimate looks superb
+assert f1_wrong > f1_right + 0.25                             # and is far too high
+assert abs(f1_hold - f1_right) < 0.2                          # the honest CV estimate is in the right range
+assert f1_hold < f1_wrong - 0.25
+```
+
+The leaky estimate is `{python} num(f1_wrong)`, which would make anyone happy. The correct cross-validation says `{python} num(f1_right)`, and the untouched test set says `{python} num(f1_hold)`. Only the correct estimate is in the same range as the truth.
+
+In practice, put the sampler inside the cross-validation loop, the same way as any other preprocessing step (@sec-model-evaluation). imbalanced-learn's own `Pipeline` (in `imblearn.pipeline`) does this: it applies samplers only when fitting, and skips them when predicting or scoring. So `cross_val_score(Pipeline([("smote", SMOTE()), ("model", model)]), X, y)` resamples each training fold and scores on untouched validation folds. scikit-learn's own `Pipeline` doesn't accept samplers, because they change `y` as well as `X`.
+
+#### Where to create points, and which to remove
+
+Two refinements of SMOTE choose *where* to create points:
+
+- **Borderline-SMOTE** only starts new points from minority examples near the boundary [@han2005borderline]. It looks at each minority example's $m$ nearest neighbors from either class ($m = 10$ in imbalanced-learn). If all of them are majority, the example is treated as noise and skipped. If at least half, but not all, are majority, the example is "in danger" and used. If fewer than half are, it's safe and skipped. The idea is to strengthen the boundary, where mistakes happen. The risk is that boundary examples are often the noisy ones, and new points built from noise are more noise.
+- **ADASYN**, *adaptive synthetic sampling*, starts more new points from minority examples that are harder to learn [@he2008adasyn]. For each minority example it counts the share of majority examples among its $K$ nearest neighbors ($K = 5$ by default), and it creates synthetic points from each example in proportion to that share. In our `smote` function, that's `start_weights` proportional to each point's share of majority neighbors. That pushes the new points toward the boundary and into regions the majority dominates. The flip side: an isolated minority point in the middle of the majority, which is likely an outlier or a mislabeled example, gets the most new points of all.
+
+Cleaning methods go the other way and remove points near the boundary. The best known uses Tomek links. A *Tomek link* is a pair of examples from opposite classes that are each other's nearest neighbor [@tomek1976two]. Such a pair sits right on the border, or one of the two is noise. Removing the majority member of each link, which is what imbalanced-learn's `TomekLinks` does by default, widens the gap between the classes. It removes few examples, so it's a cleaning step, not a way to balance the classes.
+
+@fig-metrics-imbalance-smote shows plain SMOTE and ADASYN on a small two-feature example, along with the Tomek links that a cleaning step would remove.
+
+```{python}
+#| label: fig-metrics-imbalance-smote
+#| echo: false
+#| fig-cap: "Resampling a small two-class problem: 300 majority points and 30 minority points. Left: the original data, with its Tomek links circled (pairs of opposite-class points that are each other's nearest neighbor). Middle: SMOTE adds 120 synthetic points (green crosses) on segments between minority neighbors, some of them in the region where the majority class lives. Right: ADASYN puts its 120 points mostly around the minority points that have many majority neighbors."
+#| fig-alt: "Three scatter plots of the same points: blue circles for the majority class spread around the lower left and red triangles for the minority class around the upper right, overlapping in the middle. Left: a few blue-red pairs along the border are circled. Middle: green crosses lie along straight segments between red triangles. Right: the green crosses are concentrated in the overlap region, near red triangles surrounded by blue circles."
+rng_s = np.random.default_rng(3)
+X_maj = rng_s.standard_normal((300, 2))
+X_min = rng_s.normal(loc=[1.8, 1.6], scale=0.7, size=(30, 2))
+X_toy = np.r_[X_maj, X_min]
+y_toy = np.r_[np.zeros(300, int), np.ones(30, int)]
+
+def nearest(X, k):
+    """Indices of each row's k nearest other rows."""
+    d2 = ((X[:, None, :] - X[None, :, :]) ** 2).sum(-1)
+    np.fill_diagonal(d2, np.inf)
+    return np.argsort(d2, axis=1)[:, :k]
+
+nn1 = nearest(X_toy, 1)[:, 0]
+tomek = [(i, nn1[i]) for i in range(300) if y_toy[nn1[i]] == 1 and nn1[nn1[i]] == i]
+syn_smote = smote(X_min, 120, rng=np.random.default_rng(0))
+nn5 = nearest(X_toy, 5)[300:]                                   # neighbors of the minority points
+hardness = (y_toy[nn5] == 0).mean(axis=1)                       # share of majority neighbors
+syn_adasyn = smote(X_min, 120, rng=np.random.default_rng(0), start_weights=hardness / hardness.sum())
+
+fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.6), sharex=True, sharey=True)
+for ax, (title, syn) in zip(axes, [("original + Tomek links", None), ("SMOTE", syn_smote), ("ADASYN", syn_adasyn)]):
+    ax.scatter(*X_maj.T, s=5, color=COLORS[0], alpha=0.6, lw=0)
+    if syn is not None:
+        ax.scatter(*syn.T, s=9, marker="x", color=COLORS[2], lw=0.8)
+    ax.scatter(*X_min.T, s=14, marker="^", color=COLORS[1])
+    ax.set(title=title, xticks=[], yticks=[], aspect="equal")
+for i, j in tomek:
+    mid = (X_toy[i] + X_toy[j]) / 2
+    half = np.linalg.norm(X_toy[i] - X_toy[j]) / 2 + 0.18
+    axes[0].add_patch(plt.Circle(mid, half, fill=False, color="black", lw=0.8))
+plt.show()
+```
+
+```{python}
+#| include: false
+# SMOTE's points lie on segments between a minority point and one of its 5 nearest minority neighbors
+nn_min = nearest(X_min, 5)
+for pt in syn_smote[:50]:
+    ok = False
+    for i in range(30):
+        for j in nn_min[i]:
+            seg = X_min[j] - X_min[i]
+            lam_ = np.dot(pt - X_min[i], seg) / np.dot(seg, seg)
+            if -1e-9 <= lam_ <= 1 + 1e-9 and np.allclose(X_min[i] + lam_ * seg, pt):
+                ok = True
+    assert ok
+assert len(tomek) >= 2                                                       # some links to circle
+for i, j in tomek:                                                           # mutual nearest neighbors, opposite classes
+    assert nn1[i] == j and nn1[j] == i and y_toy[i] != y_toy[j]
+# The hardness weights vary a lot, so ADASYN's starts differ from SMOTE's
+assert hardness.max() > 0.5 and hardness.min() < 0.3
+d_maj = lambda pts: np.mean(np.min(((pts[:, None, :] - X_maj[None, :, :]) ** 2).sum(-1), axis=1))
+assert d_maj(syn_adasyn) < d_maj(syn_smote)                                 # ADASYN's points sit closer to the majority
+```
+
+::: {.callout-note title="Going deeper: three more undersampling methods" collapse="true"}
+- **Edited nearest neighbors** (`EditedNearestNeighbours`) removes examples that disagree with their neighbors [@wilson1972asymptotic]. In imbalanced-learn, a majority example is removed if any of its 3 nearest neighbors belongs to another class (`kind_sel="all"`, the default), or, with `kind_sel="mode"`, if most of them do.
+- **NearMiss** (`NearMiss`) keeps the majority examples closest to the minority class [@zhang2003knn]. Version 1, the default, keeps the majority examples whose average distance to their 3 nearest minority examples is smallest. Version 2 uses the 3 *farthest* minority examples instead. Version 3 works in two steps: it first keeps, for each minority example, its nearest majority neighbors, and then, among those, keeps the ones whose average distance to their nearest minority examples is largest. It concentrates on the boundary, but it needs many distance computations, it's thrown off by noise and outliers near the boundary, and it discards most of the majority class.
+- **Cluster centroids** (`ClusterCentroids`) runs k-means clustering (@sec-clustering-em) on the majority class, with as many clusters as the number of majority examples you want to keep, and replaces the majority class with the cluster centers. Those centers are new, synthetic points, not real examples (unless you set `voting="hard"`, which keeps the real example nearest to each center), so they can misrepresent how the majority class is spread out.
+:::
+
+#### Combinations and balanced ensembles
+
+- **SMOTE-Tomek and SMOTE-ENN** first oversample with SMOTE, then clean the overlap with Tomek links or edited nearest neighbors [@batista2004study]. In imbalanced-learn's `SMOTETomek`, the cleaning step removes *both* members of each Tomek link, the majority point and the minority point, which is often one of the new synthetic ones. That clears a band along the boundary where SMOTE may have put points in the wrong place. `SMOTEENN` removes examples of either class that disagree with their neighbors.
+- **Balanced ensembles** undersample many times instead of once, so that, with enough members, little data is thrown away overall. *EasyEnsemble* trains several AdaBoost models (boosting and bagging are explained in @sec-ensembles). Each one sees all the minority examples plus a different random sample of the majority, of the same size. Their predictions are then averaged [@liu2009exploratory]. It's an average of several boosted models, not one balanced AdaBoost. A *balanced random forest* draws a balanced sample for every tree: a bootstrap sample of the minority class plus a sample of the majority class of the same size [@chen2004using]. *RUSBoost* undersamples at random inside every round of boosting [@seiffert2010rusboost]. In imbalanced-learn these are `EasyEnsembleClassifier`, `BalancedRandomForestClassifier`, `RUSBoostClassifier` and `BalancedBaggingClassifier`. Each member sees a small, balanced training set. Together they see most of the majority class only if there are many more members than the imbalance ratio $r$: a given majority example is left out of all $M$ members with probability about $(1 - 1/r)^M$. At 2% positives ($r = 49$), EasyEnsemble's default of 10 members never uses $(48/49)^{10} = 81\%$ of the majority examples, so raise `n_estimators`. Like everything else here, balanced ensembles inflate the probabilities of the minority class.
+
+#### Generating new examples with generative models
+
+For images, audio and text, you can also create new minority examples with a generative model. You can train a GAN on the minority class (@sec-gans), or use CTGAN, a GAN designed for tables [@xu2019modeling]. GANs are hard to train on text: text is made of discrete words, and a GAN's training signal can't flow back through the choice of a word. New text examples usually come from paraphrasing instead: translating to another language and back, or asking a large language model. Diffusion models now often generate images too. Before any of this, try ordinary data augmentation for the rare class (flips, crops and color changes for images, @sec-dl-regularization), which is cheap and rarely harmful. And check that synthetic examples help on real validation data: a generator that hasn't learned the rare class well only adds noise.
+
+## Worked example {#sec-metrics-imbalance-example}
+
+Here are three calculations that come up in interviews, done by hand and then checked in code.
+
+**1. A screening test.** A disease affects 1% of the people screened. The test catches 90% of the sick (sensitivity, or recall, 0.90) and clears 95% of the healthy (specificity 0.95). Out of 10,000 people, what fraction of positive tests are real?
+
+Build the confusion matrix first. There are 100 sick people, so the test finds 90 (TP) and misses 10 (FN). There are 9,900 healthy people, so it clears $0.95 \times 9900 = 9405$ (TN) and flags the other 495 (FP). Then:
+
+- precision $= 90/(90 + 495) = 90/585 = 0.154$. Only about 1 positive test in 6.5 is real;
+- accuracy $= (90 + 9405)/10000 = 0.9495$, a little below the 0.99 of calling everyone healthy;
+- $F_1 = 2 \times 90/(180 + 495 + 10) = 0.263$, and balanced accuracy $= (0.90 + 0.95)/2 = 0.925$.
+
+The odds form of @eq-metrics-imbalance-precision-odds gets the precision in one line. The prior odds are $1/99$ and the likelihood ratio is $0.90/0.05 = 18$, so the posterior odds are $18/99 = 0.182$, and $0.182/1.182 = 0.154$. In a clinic where 10% of patients have the disease, the same test gives posterior odds of $18/9 = 2$, a precision of $2/3$.
+
+**2. An AUC with a tie.** Three positives score 0.8, 0.6 and 0.4, and four negatives score 0.7, 0.4, 0.3 and 0.1. There are $3 \times 4 = 12$ pairs. The positive at 0.8 beats all four negatives. The one at 0.6 beats three, all but 0.7. The one at 0.4 loses to 0.7, ties with 0.4 and beats 0.3 and 0.1, which counts as $2.5$. That makes the AUC $(4 + 3 + 2.5)/12 = 9.5/12 = 0.792$.
+
+The rank formula gets the same answer without listing pairs. Rank all seven scores from smallest to largest, giving tied scores the average of their ranks: 0.1 is rank 1, 0.3 is rank 2, the two 0.4s share rank 3.5, then 0.6 is 5, 0.7 is 6 and 0.8 is 7. The positives' ranks add up to $7 + 5 + 3.5 = 15.5$. Subtract the smallest possible sum for three positives, $1 + 2 + 3 = 6$, and you get the Mann–Whitney $U = 9.5$, the number of pairs in the right order. Divide by the 12 pairs: 0.792.
+
+**3. Undoing class weights.** A training set has 50,000 legitimate transactions and 500 frauds. Balanced weights are $50500/(2 \times 500) = 50.5$ for fraud and $50500/(2 \times 50000) = 0.505$ for legitimate, so $r = 100$. A model trained with these weights says 0.8 for some transaction. By @eq-metrics-imbalance-prior-correction, the probability it means is $0.8/(0.8 + 100 \times 0.2) = 0.8/20.8 = 0.038$. And its default threshold of 0.5 acts like a threshold of $1/101 = 0.0099$ on the unweighted model, which is the prevalence, $500/50500$.
+
+```{python}
+#| label: metrics-imbalance-example
+from scipy import stats
+
+# 1. The screening test, for 10,000 people
+sick, healthy = 100, 9900
+tp, fn = 0.90 * sick, 0.10 * sick
+tn, fp = 0.95 * healthy, 0.05 * healthy
+print(f"precision {tp / (tp + fp):.3f}   "
+      f"accuracy {(tp + tn) / 10_000:.3f}   "
+      f"F1 {2 * tp / (2 * tp + fp + fn):.3f}")
+for prevalence in [0.01, 0.10]:
+    odds = prevalence / (1 - prevalence) * (0.90 / 0.05)
+    print(f"prevalence {prevalence:.0%}: "
+          f"precision {odds / (1 + odds):.3f}")
+
+# 2. AUC with a tie: by counting pairs, and by ranks
+pos, neg = np.array([0.8, 0.6, 0.4]), np.array([0.7, 0.4, 0.3, 0.1])
+pairs = sum((p > n) + 0.5 * (p == n) for p in pos for n in neg)
+ranks = stats.rankdata(np.r_[pos, neg])        # ties: average rank
+u = ranks[:3].sum() - 3 * 4 / 2                # minus 1 + 2 + 3
+print(f"AUC by pairs {pairs / 12:.3f}, by ranks {u / 12:.3f}")
+
+# 3. Balanced weights, and undoing them
+n0, n1 = 50_000, 500
+w0, w1 = (n0 + n1) / (2 * n0), (n0 + n1) / (2 * n1)
+r = w1 / w0
+print(f"weights {w0:.3f} and {w1:.1f}; a weighted 0.8 means "
+      f"{0.8 / (0.8 + r * 0.2):.3f}; 0.5 acts like {1 / (1 + r):.4f}")
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose([tp, fn, tn, fp], [90, 10, 9405, 495])
+np.testing.assert_allclose([tp / (tp + fp), (tp + tn) / 10_000, 2 * tp / (2 * tp + fp + fn), (0.9 + 0.95) / 2],
+                           [0.154, 0.950, 0.263, 0.925], atol=5e-4)
+np.testing.assert_allclose([18 / 99, (18 / 99) / (1 + 18 / 99), 18 / 9, 2 / 3], [0.182, 0.154, 2, 0.667], atol=5e-4)
+np.testing.assert_allclose(585 / 90, 6.5)
+assert pairs == 9.5 and np.isclose(u, 9.5) and np.isclose(9.5 / 12, 0.792, atol=5e-4)
+assert roc_auc_score(np.r_[1, 1, 1, 0, 0, 0, 0], np.r_[pos, neg]) == 9.5 / 12
+assert ranks.tolist() == [7, 5, 3.5, 6, 3.5, 2, 1]
+np.testing.assert_allclose([w1, w0, r, 0.8 / 20.8, 1 / 101, 500 / 50500], [50.5, 0.505, 100, 0.038, 0.0099, 0.0099], atol=5e-4)
+```
+
+## In code {#sec-metrics-imbalance-code}
+
+### From scratch
+
+These are the functions you might be asked to write in an interview: the confusion counts and the metrics built on them, a ROC curve that handles ties, its area computed two ways, and the average precision.
+
+```{python}
+#| label: metrics-imbalance-scratch-metrics
+def confusion_counts(y, y_pred):
+    """TP, FP, FN, TN for 0/1 labels and 0/1 predictions."""
+    y, y_pred = np.asarray(y), np.asarray(y_pred)
+    tp = np.sum((y == 1) & (y_pred == 1))
+    fp = np.sum((y == 0) & (y_pred == 1))
+    fn = np.sum((y == 1) & (y_pred == 0))
+    tn = np.sum((y == 0) & (y_pred == 0))
+    return tp, fp, fn, tn
+
+def summary(tp, fp, fn, tn):
+    """Precision, recall, F1, balanced accuracy and MCC from counts."""
+    precision = tp / (tp + fp) if tp + fp else 0.0   # nothing flagged
+    recall = tp / (tp + fn) if tp + fn else 0.0      # no positives
+    specificity = tn / (tn + fp) if tn + fp else 0.0
+    f1 = 2 * tp / (2 * tp + fp + fn)
+    # MCC's denominator is 0 when a row or column is empty
+    denom = np.sqrt(float(tp + fp) * (tp + fn) * (tn + fp) * (tn + fn))
+    mcc = (tp * tn - fp * fn) / denom if denom else 0.0
+    return dict(precision=precision, recall=recall, f1=f1,
+                balanced_accuracy=(recall + specificity) / 2, mcc=mcc)
+
+# Model B from the start of the chapter
+for name, value in summary(tp=16, fp=24, fn=4, tn=956).items():
+    print(f"{name:18s} {value:.3f}")
+```
+
+For the curves, sort by score and walk down the list. The one subtlety is ties: transactions with the same score must cross the threshold together, so the curve only gets a point after the last of a run of equal scores.
+
+```{python}
+#| label: metrics-imbalance-scratch-curves
+def curve_counts(y, scores):
+    """TP and FP counts at each distinct threshold, from the top."""
+    scores = np.asarray(scores, dtype=float)   # safe to negate
+    order = np.argsort(-scores, kind="stable")     # highest first
+    y_sorted, s_sorted = np.asarray(y)[order], scores[order]
+    # np.diff is nonzero where the next score differs, which marks
+    # the last position of each run of equal scores; add the end
+    changes = np.flatnonzero(np.diff(s_sorted))
+    ends = np.r_[changes, len(s_sorted) - 1]
+    tp = np.cumsum(y_sorted)[ends]          # positives flagged so far
+    fp = ends + 1 - tp                      # negatives flagged so far
+    return tp, fp
+
+def roc_auc_trapezoid(y, scores):
+    """Area under the ROC curve; a tie becomes a diagonal step."""
+    tp, fp = curve_counts(y, scores)
+    tpr, fpr = np.r_[0, tp / tp[-1]], np.r_[0, fp / fp[-1]]
+    return np.sum(np.diff(fpr) * (tpr[1:] + tpr[:-1]) / 2)
+
+def roc_auc_ranks(y, scores):
+    """The share of (positive, negative) pairs ranked the right way."""
+    y = np.asarray(y)
+    ranks = stats.rankdata(scores)          # ties get the average rank
+    n_pos, n_neg = np.sum(y == 1), np.sum(y == 0)
+    u = ranks[y == 1].sum() - n_pos * (n_pos + 1) / 2   # Mann-Whitney U
+    return u / (n_pos * n_neg)
+```
+
+The average precision reuses the same counts. Then we test all three against scikit-learn on scores with many ties:
+
+```{python}
+#| label: metrics-imbalance-scratch-ap
+from sklearn.metrics import average_precision_score
+
+def average_precision(y, scores):
+    """Sum over thresholds of (rise in recall) x (precision)."""
+    tp, fp = curve_counts(y, scores)
+    recall, precision = tp / tp[-1], tp / (tp + fp)
+    return np.sum(np.diff(np.r_[0, recall]) * precision)
+
+# Random labels and rounded scores, so that there are many ties
+rng = np.random.default_rng(0)
+y_r = rng.integers(0, 2, 500)
+s_r = np.round(rng.random(500) + 0.3 * y_r, 1)
+print(f"AUC  trapezoid {roc_auc_trapezoid(y_r, s_r):.4f}  ranks "
+      f"{roc_auc_ranks(y_r, s_r):.4f}  scikit-learn "
+      f"{roc_auc_score(y_r, s_r):.4f}")
+print(f"AP   ours {average_precision(y_r, s_r):.4f}  scikit-learn "
+      f"{average_precision_score(y_r, s_r):.4f}")
+```
+
+```{python}
+#| include: false
+res_b = summary(16, 24, 4, 956)
+np.testing.assert_allclose([res_b["precision"], res_b["recall"], res_b["f1"], res_b["balanced_accuracy"], res_b["mcc"]],
+                           [0.4, 0.8, f1, ba, mcc])
+assert confusion_counts(y_b, p_b) == (16, 24, 4, 956)
+assert summary(*confusion_counts(y_b, np.zeros(1000, int)))["mcc"] == 0.0
+np.testing.assert_allclose([roc_auc_trapezoid(y_r, s_r), roc_auc_ranks(y_r, s_r)], [roc_auc_score(y_r, s_r)] * 2)
+np.testing.assert_allclose(average_precision(y_r, s_r), average_precision_score(y_r, s_r))
+assert len(np.unique(s_r)) < 30                                            # plenty of ties
+for seed in range(20):                                                     # more checks, with and without ties
+    r_ = np.random.default_rng(seed)
+    yy, ss = r_.integers(0, 2, 200), r_.random(200).round(r_.integers(1, 4))
+    np.testing.assert_allclose([roc_auc_trapezoid(yy, ss), roc_auc_ranks(yy, ss)], [roc_auc_score(yy, ss)] * 2)
+    np.testing.assert_allclose(average_precision(yy, ss), average_precision_score(yy, ss))
+np.testing.assert_allclose([roc_auc_trapezoid(toy_fraud, toy_scores), average_precision(toy_fraud, toy_scores)], [5 / 6, ap_toy])
+```
+
+All three agree with scikit-learn, ties included. That's not a coincidence: scikit-learn's `average_precision_score` computes @eq-metrics-imbalance-ap, and its `roc_auc_score` uses the trapezoid rule, which counts a tied pair as half right.
+
+### With scikit-learn
+
+**Reports.** `classification_report` prints per-class precision, recall and F1, with the three averages. Here it is for the three-class matrix of @sec-metrics-imbalance-multiclass:
+
+```{python}
+#| label: metrics-imbalance-report
+from sklearn.metrics import classification_report, confusion_matrix
+
+cm = np.array([[3, 0, 0], [7, 50, 12], [0, 0, 18]])
+# Rebuild one (actual, predicted) pair per example from the counts.
+# cm.ravel() lists the 9 cells row by row; np.repeat makes that
+# many copies of each cell's row label (actual class) ...
+actual = np.repeat(np.repeat([0, 1, 2], 3), cm.ravel())
+# ... and of its column label (predicted class)
+predicted = np.repeat(np.tile([0, 1, 2], 3), cm.ravel())
+print(confusion_matrix(actual, predicted))
+print(classification_report(actual, predicted, digits=3))
+```
+
+The "accuracy" line is the micro average, which for single-label data is the same for precision, recall and F1, so the report prints it once.
+
+**ROC curves on training and test data.** A ROC curve computed on the training data is optimistic, and the gap to the test curve is a quick check for overfitting. This example uses two weak features of the breast cancer data bundled with scikit-learn, so that the curves are far from perfect, and a $k$-nearest-neighbor classifier:
+
+```{python}
+#| label: metrics-imbalance-knn-roc
+from sklearn.datasets import load_breast_cancer
+from sklearn.metrics import auc, roc_curve
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+data = load_breast_cancer()
+# Two weak features: mean smoothness and worst smoothness
+X_bc = data.data[:, [4, 24]]
+y_bc = 1 - data.target                  # 1 = malignant, the positive
+X_bc_tr, X_bc_te, y_bc_tr, y_bc_te = train_test_split(
+    X_bc, y_bc, test_size=0.3, stratify=y_bc, random_state=1)
+
+knn_auc, knn_curves = {}, {}
+for k in [5, 50]:
+    knn = make_pipeline(StandardScaler(), KNeighborsClassifier(k))
+    knn.fit(X_bc_tr, y_bc_tr)
+    for part, X_p, y_p in [("train", X_bc_tr, y_bc_tr),
+                           ("test", X_bc_te, y_bc_te)]:
+        fpr_k, tpr_k, _ = roc_curve(y_p, knn.predict_proba(X_p)[:, 1])
+        knn_curves[k, part] = fpr_k, tpr_k
+        knn_auc[k, part] = auc(fpr_k, tpr_k)   # area by trapezoids
+    print(f"{k:2d} neighbors: train AUC {knn_auc[k, 'train']:.3f}, "
+          f"test AUC {knn_auc[k, 'test']:.3f}")
+```
+
+```{python}
+#| label: fig-metrics-imbalance-knn-roc
+#| echo: false
+#| fig-cap: "ROC curves of two nearest-neighbor classifiers on two features of the breast cancer data. With 5 neighbors (left), the training curve sits far above the test curve: the model is overfitting. With 50 neighbors (right), the gap closes and the test curve rises."
+#| fig-alt: "Two square ROC plots with a dashed diagonal. Left, 5 neighbors: a training curve well above a test curve. Right, 50 neighbors: training and test curves close together, the test curve higher than in the left panel."
+fig, axes = plt.subplots(1, 2, figsize=(6.4, 3.0))
+for ax, k in zip(axes, [5, 50]):
+    for part, color, style in [("train", COLORS[0], "-"), ("test", COLORS[1], "--")]:
+        fpr_k, tpr_k = knn_curves[k, part]
+        # Straight segments: a run of tied scores moves diagonally, as the trapezoid AUC assumes
+        ax.plot(fpr_k, tpr_k, color=color, ls=style, label=f"{part}: AUC {knn_auc[k, part]:.2f}")
+    ax.plot([0, 1], [0, 1], ":", color="grey", lw=1)
+    ax.set(title=f"{k} neighbors", xlabel="false positive rate", ylabel="true positive rate", aspect="equal")
+    ax.legend(frameon=False, fontsize=7, loc="lower right")
+plt.show()
+```
+
+```{python}
+#| include: false
+gap = {k: knn_auc[k, "train"] - knn_auc[k, "test"] for k in (5, 50)}
+assert gap[5] > 0.12 and gap[50] < gap[5] / 2                     # the gap closes with more neighbors
+assert knn_auc[50, "test"] > knn_auc[5, "test"] + 0.03             # and the test AUC improves
+assert 0.5 < knn_auc[5, "test"] < 0.8
+assert list(data.feature_names[[4, 24]]) == ["mean smoothness", "worst smoothness"]
+```
+
+With 5 neighbors, the training AUC is `{python} num(knn_auc[5, "train"], 2)` and the test AUC only `{python} num(knn_auc[5, "test"], 2)`. (With 5 neighbors the model can only output six probabilities, 0, 0.2, 0.4 and so on up to 1, so its curves have few corners.) That gap is overfitting: the model has too much variance. The fix is a *simpler* model, not a more complex one, and for nearest neighbors that means more neighbors. With 50, the gap shrinks to `{python} num(gap[50], 2)` and the test AUC rises to `{python} num(knn_auc[50, "test"], 2)`. More data or better features would help too (@sec-generalization). One caution: a nearest-neighbor model's training score is extra optimistic, because every training example is its own nearest neighbor.
+
+**Tuning the threshold.** `TunedThresholdClassifierCV` takes a model and a score, and picks the threshold by cross-validation on the training data. Here the score is minus the money lost, so it finds the cost-optimal threshold of @sec-metrics-imbalance-choosing without assuming the probabilities are calibrated. `FixedThresholdClassifier` sets a threshold you've already chosen, here $t^*$ from @eq-metrics-imbalance-cost-threshold:
+
+```{python}
+#| label: metrics-imbalance-tuned
+from sklearn.metrics import make_scorer
+from sklearn.model_selection import (FixedThresholdClassifier,
+                                     TunedThresholdClassifierCV)
+
+C_FP, C_FN = 20, 400         # dollars per false alarm, per missed fraud
+
+def minus_cost(y, y_pred):
+    """Minus the dollars lost to mistakes, so that higher is better."""
+    false_alarms = np.sum((y == 0) & (y_pred == 1))
+    misses = np.sum((y == 1) & (y_pred == 0))
+    return -(C_FP * false_alarms + C_FN * misses)
+
+tuned = TunedThresholdClassifierCV(
+    LogisticRegression(max_iter=1000), scoring=make_scorer(minus_cost),
+    cv=5, random_state=0).fit(X_tr, y_tr)
+fixed = FixedThresholdClassifier(model, threshold=C_FP / (C_FP + C_FN))
+for name, clf in [("tuned by CV", tuned), ("fixed at t*", fixed),
+                  ("default 0.5", model)]:
+    cost = -minus_cost(y_te, clf.predict(X_te)) / len(y_te) * 1000
+    print(f"{name:12s} dollars lost per 1,000 transactions {cost:,.0f}")
+print(f"threshold chosen by CV: {tuned.best_threshold_:.3f}")
+```
+
+```{python}
+#| include: false
+cost_tuned = -minus_cost(y_te, tuned.predict(X_te)) / len(y_te) * 1000
+cost_fixed = -minus_cost(y_te, fixed.predict(X_te)) / len(y_te) * 1000
+np.testing.assert_allclose(cost_fixed, res_star["cost"], rtol=0.02)        # same as the hand-made threshold
+assert 0.3 * t_star < tuned.best_threshold_ < 3 * t_star
+assert cost_tuned < 1.15 * cost_fixed and cost_tuned < 0.7 * res_05["cost"]
+```
+
+Both land far below the default threshold's cost. Cross-validation picked `{python} num(tuned.best_threshold_)`, close to $t^* = 0.048$. By default it tries 100 thresholds (`thresholds=100`) evenly spaced between the lowest and highest score, and then refits the model on all the training data. When the best threshold is small, as here, few grid points fall near it, so you can pass your own grid instead, such as `thresholds=np.geomspace(0.001, 0.5, 100)`.
+
+**Class weights and focal loss in PyTorch.** For a network, the weights go into the loss. Here are weighted binary cross-entropy and a focal loss, on four examples:
+
+```{python}
+#| label: metrics-imbalance-torch
+import torch
+import torch.nn.functional as F
+
+logits = torch.tensor([3.0, -2.0, 0.5, -4.0])   # model outputs
+labels = torch.tensor([1.0, 0.0, 1.0, 0.0])     # 1 = fraud
+
+# Weighted cross-entropy: each fraud's loss counts 49 times
+bce_w = torch.nn.BCEWithLogitsLoss(pos_weight=torch.tensor(49.0))
+print(f"weighted cross-entropy {bce_w(logits, labels).item():.3f}")
+
+def focal_loss(logits, labels, gamma=2.0):
+    """Mean focal loss: each cross-entropy times (1 - p_t)^gamma."""
+    ce = F.binary_cross_entropy_with_logits(logits, labels,
+                                            reduction="none")
+    p_t = torch.exp(-ce)       # since ce = -log p_t
+    return ((1 - p_t) ** gamma * ce).mean()
+
+ce = F.binary_cross_entropy_with_logits(logits, labels)
+print(f"cross-entropy {ce.item():.3f}, "
+      f"focal loss {focal_loss(logits, labels).item():.3f}")
+```
+
+```{python}
+#| include: false
+sig = torch.sigmoid(logits)
+p_true_class = torch.where(labels == 1, sig, 1 - sig)
+manual_w = torch.where(labels == 1, 49.0, 1.0) * -torch.log(p_true_class)
+np.testing.assert_allclose(bce_w(logits, labels).item(), manual_w.mean().item(), rtol=1e-6)
+np.testing.assert_allclose(focal_loss(logits, labels).item(), ((1 - p_true_class) ** 2 * -torch.log(p_true_class)).mean().item(), rtol=1e-6)
+assert focal_loss(logits, labels).item() < 0.25 * ce.item()            # easy examples barely count
+per_example = (1 - p_true_class) ** 2 * -torch.log(p_true_class)
+assert per_example[2] > 0.9 * per_example.sum()                         # the fraud at logit 0.5 dominates
+np.testing.assert_allclose(torch.sigmoid(torch.tensor(0.5)).item(), 0.62, atol=5e-3)
+np.testing.assert_allclose([(1 - 0.9) ** 2, (1 - 0.1) ** 2], [0.01, 0.81])
+```
+
+The focal loss is much smaller than the cross-entropy, because three of the four examples are already easy for this model, and their losses are scaled down to almost nothing. Only the fraud with logit 0.5 still contributes much: the model gives it a probability of only $\sigma(0.5) = 1/(1 + e^{-0.5}) = 0.62$. The weighted cross-entropy, on the other hand, is large, because each fraud's loss now counts 49 times.
+
+## Practical notes {#sec-metrics-imbalance-practical}
+
+### Does rebalancing help?
+
+We saw that on data from a logistic model, class weights only moved the intercept. On messier data they can change the ranking too. Let's test four strategies (nothing, class weights, SMOTE and random undersampling) with two models on a synthetic problem with 2% positives that a linear model can't fit exactly. For each one, we tune the threshold for the best F1 on validation data, then score on a test set with the real class balance:
+
+```{python}
+#| label: metrics-imbalance-rebalancing
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.metrics import (average_precision_score, brier_score_loss,
+                             f1_score, precision_recall_curve)
+
+# 2% positives; 6 useful features, 4 that are mixes of them, and
+# 10 of pure noise. A linear model can't fit it exactly.
+X_s, y_s = make_classification(n_samples=20_000, n_features=20,
+                               n_informative=6, n_redundant=4,
+                               weights=[0.98], flip_y=0, random_state=0)
+X_s_tr, X_s_te, y_s_tr, y_s_te = train_test_split(
+    X_s, y_s, test_size=0.4, stratify=y_s, random_state=0)
+X_s_fit, X_s_va, y_s_fit, y_s_va = train_test_split(
+    X_s_tr, y_s_tr, test_size=0.33, stratify=y_s_tr, random_state=0)
+
+def rebalance(strategy, X, y, rng):
+    """Training data, and sample weights, for one strategy."""
+    pos, neg = np.flatnonzero(y == 1), np.flatnonzero(y == 0)
+    if strategy == "weights":
+        return X, y, np.where(y == 1, len(neg) / len(pos), 1.0)
+    if strategy == "SMOTE":
+        X_new = smote(X[pos], len(neg) - len(pos), rng=rng)
+        return np.r_[X, X_new], np.r_[y, np.ones(len(X_new), int)], None
+    if strategy == "undersample":
+        keep = np.r_[pos, rng.choice(neg, len(pos), replace=False)]
+        return X[keep], y[keep], None
+    return X, y, None                          # "none": leave it alone
+
+def best_f1_threshold(y, p):
+    """The threshold with the highest F1 on these labels."""
+    prec, rec, thr = precision_recall_curve(y, p)
+    f1s = 2 * prec * rec / np.maximum(prec + rec, 1e-12)
+    # The last (recall 0, precision 1) point has no threshold
+    return thr[np.argmax(f1s[:-1])]
+```
+
+Then we train each model on each version of the training data, and score it on the untouched test set:
+
+```{python}
+#| label: metrics-imbalance-rebalancing-run
+makers = {"logistic": lambda: LogisticRegression(max_iter=2000),
+          "boosting": lambda: HistGradientBoostingClassifier(
+              random_state=0)}
+results, test_probs = {}, {}
+print(f"{'':21s} AUC    AP     F1 at 0.5  F1 tuned  Brier")
+for model_name, make in makers.items():
+    for strategy in ["none", "weights", "SMOTE", "undersample"]:
+        X_f, y_f, w_f = rebalance(strategy, X_s_fit, y_s_fit,
+                                  np.random.default_rng(0))
+        m = make().fit(X_f, y_f, sample_weight=w_f)
+        p_v = m.predict_proba(X_s_va)[:, 1]
+        p_t = m.predict_proba(X_s_te)[:, 1]
+        t = best_f1_threshold(y_s_va, p_v)   # tuned on validation data
+        row = (roc_auc_score(y_s_te, p_t),
+               average_precision_score(y_s_te, p_t),
+               f1_score(y_s_te, p_t >= 0.5), f1_score(y_s_te, p_t >= t),
+               brier_score_loss(y_s_te, p_t))
+        results[model_name, strategy] = row
+        test_probs[model_name, strategy] = p_t     # kept for a check
+        print(f"{model_name:8s} {strategy:12s} {row[0]:.3f}  "
+              f"{row[1]:.3f}  {row[2]:.3f}      {row[3]:.3f}     "
+              f"{row[4]:.4f}")
+```
+
+```{python}
+#| include: false
+R = results
+for mn in ("logistic", "boosting"):
+    best_other = max(R[mn, s][3] for s in ("weights", "SMOTE", "undersample"))
+    assert R[mn, "none"][3] > best_other - 0.03                             # no strategy clearly beats doing nothing
+    assert R[mn, "undersample"][1] < R[mn, "none"][1] - 0.03                 # undersampling costs average precision
+    assert R[mn, "undersample"][3] < R[mn, "none"][3] - 0.03
+for s in ("weights", "SMOTE", "undersample"):
+    assert R["logistic", s][4] > 3 * R["logistic", "none"][4]               # rebalancing wrecks the probabilities
+    assert R["logistic", s][2] < R["logistic", "none"][2]                   # every strategy lowers logistic F1 at 0.5
+    assert R["logistic", s][1] < R["logistic", "none"][1]                   # and costs it average precision
+assert R["boosting", "weights"][2] > R["boosting", "none"][2]               # weights raise boosting's F1 at 0.5
+assert abs(R["boosting", "weights"][1] - R["boosting", "none"][1]) < 0.03   # weights cost boosting almost no AP
+assert R["boosting", "weights"][4] < 1.3 * R["boosting", "none"][4]          # its Brier score barely moves
+hgb_mean_p = test_probs["boosting", "none"].mean()
+assert hgb_mean_p < 0.85 * y_s_te.mean()                                    # overfit boosting: too low on average
+assert 60 < y_s_va.sum() < 100                                              # "only about 80 positives"
+assert R["boosting", "none"][1] > R["logistic", "none"][1] + 0.15           # the stronger model matters more
+lr_auc_change = R["logistic", "weights"][0] - R["logistic", "none"][0]
+lr_ap_loss = R["logistic", "none"][1] - R["logistic", "weights"][1]
+assert abs(lr_auc_change) < 0.02 and lr_ap_loss > 0.1                       # AUC barely moves, AP falls a lot
+lr_ap_drop_under = R["logistic", "none"][1] - R["logistic", "undersample"][1]
+```
+
+Four things stand out on this dataset. The first three match larger studies [@vandengoorbergh2022harm; @elor2022smote].
+
+- **Once the threshold is tuned, rebalancing doesn't beat doing nothing.** For both models, the F1 at a tuned threshold is about as good with the data left alone. At the default threshold of 0.5 the picture is different, and it differs by model: every strategy lowers the logistic regression's F1 at 0.5, while class weights raise the boosted model's. That's a comparison of thresholds, not of strategies. A tuned threshold isn't guaranteed to beat 0.5 on the test set either: it was tuned on a validation set with only `{python} int(y_s_va.sum())` positives, so differences of a point or two are noise.
+- **Rebalancing wrecks the probabilities.** Every strategy multiplies the logistic regression's Brier score several times over, because every one of them inflates the odds of the rare class. The boosted model's Brier score barely moved with class weights. It's the exception because our odds argument assumes a model that predicts the average outcome of many similar training examples, and these boosted trees, run for 100 rounds with no early stopping, fit most of their training examples almost exactly. That overfitting also leaves the unweighted boosted model's own probabilities too low on average (`{python} num(hgb_mean_p)` against a fraud rate of `{python} num(y_s_te.mean())`). Don't rely on either rule: check calibration on held-out data.
+- **Throwing data away hurts.** Keeping only as many negatives as positives costs the boosted model a lot of average precision, and of F1 at a tuned threshold, while class weights, which keep every example, cost it almost nothing. For the logistic regression, every strategy costs average precision.
+- **Weights moved the logistic regression's two ranking scores differently.** Its ROC AUC changed by only `{python} f"{lr_auc_change:+.3f}"`, while its average precision fell by `{python} num(lr_ap_loss)`. This model can't fit the data exactly, so the weights changed which mistakes it works hardest to avoid. It now ranks the top of the list worse, which is the part average precision cares about most, while its ranking as a whole, which is what ROC AUC measures, barely changes. Which number matters is your call, which is the lesson of @sec-metrics-imbalance-pr again.
+
+The better model (gradient boosting) helped far more than any rebalancing did. So the usual advice holds: use a strong model, tune the threshold, and treat class weights as a hyperparameter that has to earn its place on your metric. Weights and resampling help most with weak learners and with models that can't otherwise be pushed toward the rare class. In a large study, balancing helped weaker classifiers but not the strongest boosted models (XGBoost and CatBoost), and tuning the threshold did as well as balancing, with less work [@elor2022smote].
+
+### Which metric, when
+
+- **To choose and tune a model:** a ranking metric that matches the use (average precision when positives are rare and people work through the highest scores first, ROC AUC when the prevalence varies or both classes matter) or, best of all, a proper scoring rule (log loss or Brier score) if you need probabilities.
+- **To choose the threshold:** the cost of the decisions, or a constraint such as a minimum precision or a review budget.
+- **To report to people:** the confusion matrix at the chosen threshold, precision and recall in plain words ("of every 10 alerts, 2 are fraud; we catch 8 frauds in 10"), and the prevalence.
+- **For many classes:** the per-class report, plus macro averages when rare classes matter.
+- **For other problems:** regression is scored with losses such as the mean squared error (@sec-linear-models), and rankings, as in search and recommendations, with metrics such as NDCG that weight the top positions most (@sec-recsys-ranking).
+
+### How sure are you?
+
+Metrics computed on rare positives are noisy, because the noise is set by the number of positives, not by the size of the dataset. Hanley and McNeil worked out the standard error of an AUC [@hanley1982meaning]:
+
+$$
+\operatorname{SE}(\text{AUC}) = \sqrt{\frac{A(1 - A) + (n_+ - 1)(Q_1 - A^2) + (n_- - 1)(Q_2 - A^2)}{n_+\, n_-}} ,
+$$
+
+with $A$ the AUC and $n_+$ and $n_-$ the numbers of positives and negatives. $Q_1$ is the chance that two random positives both score above one random negative, and $Q_2$ the chance that one random positive scores above two random negatives. The usual approximations, $Q_1 = A/(2 - A)$ and $Q_2 = 2A^2/(1 + A)$, assume a particular shape for the score distributions, so treat the result as a rough guide. Precision and recall are proportions, so the Wilson interval from @sec-model-evaluation applies to them, with $n$ the number of flagged examples for precision and the number of positives for recall. For metrics without a formula, such as average precision or F1, bootstrap the test set (@sec-model-evaluation).
+
+One more trap: test sets built from logs often keep all the positives but only a sample of the negatives. ROC AUC is unaffected, but precision, average precision and the Brier score aren't. Give each kept negative a weight equal to one over its sampling rate (`sample_weight` in scikit-learn's metrics), and they come out as they would on the full data.
+
+```{python}
+#| label: metrics-imbalance-uncertainty
+def auc_standard_error(a, n_pos, n_neg):
+    """Standard error of an AUC (Hanley and McNeil, 1982)."""
+    q1, q2 = a / (2 - a), 2 * a**2 / (1 + a)
+    var = (a * (1 - a) + (n_pos - 1) * (q1 - a**2)
+           + (n_neg - 1) * (q2 - a**2)) / (n_pos * n_neg)
+    return np.sqrt(var)
+
+for n_pos in [20, 200]:
+    se = auc_standard_error(0.85, n_pos, 49 * n_pos)
+    print(f"AUC 0.85 from {n_pos:3d} positives: SE {se:.3f}")
+
+# Check by simulation: normal scores whose true AUC is 0.85
+mean_gap = np.sqrt(2) * stats.norm.ppf(0.85)  # gives an AUC of 0.85
+rng = np.random.default_rng(0)
+y_sim = np.r_[np.ones(20), np.zeros(980)]
+sims = [roc_auc_score(y_sim, np.r_[rng.normal(mean_gap, 1, 20),
+                                   rng.normal(0, 1, 980)])
+        for _ in range(1000)]
+print(f"simulated SE with 20 positives: {np.std(sims):.3f}")
+
+# Bootstrap: resample the test transactions with replacement
+rng = np.random.default_rng(0)
+aps = []
+for _ in range(1000):
+    idx = rng.integers(0, len(y_te), len(y_te))
+    aps.append(average_precision_score(y_te[idx], p_te[idx]))
+low, high = np.percentile(aps, [2.5, 97.5])
+print(f"average precision {average_precision_score(y_te, p_te):.3f}, "
+      f"95% interval {low:.3f} to {high:.3f}")
+```
+
+```{python}
+#| include: false
+se20, se200 = auc_standard_error(0.85, 20, 980), auc_standard_error(0.85, 200, 9800)
+np.testing.assert_allclose([se20, se200], [0.054, 0.017], atol=1e-3)
+assert se20 / se200 > 3                                                 # ten times the positives, about a third of the SE
+# The formula against simulation: normal scores with AUC 0.85, 20 positives and 980 negatives
+sim = sims                                                               # the simulation in the listing
+assert 0.7 * se20 < np.std(sim) < se20 and abs(np.mean(sim) - 0.85) < 0.01   # rough guide, on the safe side here
+sim_sd = np.std(sim)
+assert 0.07 < 1.96 * sim_sd < 1.96 * se20 < 0.11                            # "about 0.08 to 0.1 either side"
+ap_te = average_precision_score(y_te, p_te)
+assert high - low > 0.05 and low < ap_te < high
+```
+
+With 20 positives, the formula gives an AUC of 0.85 a standard error of about 0.05. The simulation, with normally distributed scores, gives `{python} num(sim_sd, 3)`, so the formula is on the cautious side here, but either way a 95% interval stretches about 0.08 to 0.1 on each side of 0.85. Ten times as many positives cut the error to about a third. Our fraud model's average precision of `{python} num(ap_te)` comes from `{python} int(y_te.sum())` test frauds, and its 95% interval runs from `{python} num(low)` to `{python} num(high)`. Keep such intervals in mind before you declare one model better than another. To compare two models on the same test set, remember that their scores are correlated, because they're scored on the same examples. Bootstrap the *difference*, scoring both models on each resample, or use DeLong's test, which compares two ROC curves' areas directly [@delong1988comparing]; @sec-model-evaluation covers comparing models in general.
+
+### In production
+
+- **The prevalence will change.** Fraud rates move with seasons and with attackers. If only the rate changes, and fraud and legitimate transactions each still look the way they did (statisticians call this *label shift*), the true and false positive rates stay put while precision and calibration move. If the rate in production differs from your test set's, multiply the odds by the ratio of the new prior odds to the old, the same kind of correction as for weights [@saerens2002adjusting]. From 2% to 0.5%, that ratio is $(0.005/0.995)/(0.02/0.98) = 0.25$, so a predicted 0.20 (odds 0.25) becomes odds of 0.0625, a probability of 0.059. Then recalibrate once labels arrive. When attackers change what fraud looks like, the features within each class change too, and no prevalence correction helps: you need fresh labels to recalibrate or retrain.
+- **Labels arrive late, or not at all.** A disputed charge can take weeks to be confirmed as fraud, so recent precision and recall are always estimates. Worse, the transactions you block never show whether they were fraud, and the ones you let through are only labeled if a customer complains. Training only on what your own model let through creates a feedback loop. A common remedy is to let a small random sample of flagged transactions through, or to review a random sample of the ones you didn't flag, so that some labels come from outside the model's choices. Monitor what you can see at once, such as the share of transactions flagged and the average predicted probability, and alert when they drift (@sec-monitoring-mlops).
+- **The threshold is a product decision.** It trades the fraud team's workload against losses, so set it with the people who pay for both kinds of mistake, and revisit it when costs or capacity change.
+- **Offline metrics are a proxy.** An improvement in average precision is a reason to run an online test, not a guarantee of fewer losses (@sec-ab-testing).
+
+## How it compares {#sec-metrics-imbalance-compare}
+
+How the main metrics differ:
+
+| Metric | Measures | Needs a threshold | Uses true negatives | Depends on prevalence | Good for |
+|------------|----------------|-----------|-----------|-----------|----------------|
+| accuracy | share of right decisions | yes | yes | yes | balanced classes with equal costs |
+| precision | share of alarms that are real | yes | no | yes | when false alarms are costly |
+| recall | share of positives caught | yes | no | no | when misses are costly |
+| F1 / F-beta | balance of precision and recall | yes | no | yes | rare positives, no costs known |
+| balanced accuracy | average recall over classes | yes | yes | no | both classes matter equally |
+| MCC | correlation of predictions and labels | yes | yes | yes | one robust summary |
+| ROC AUC | ranking of positives over negatives | no | yes | no | comparing rankings across populations |
+| average precision | precision over the ranking | no | no | yes | rare positives, highest scores reviewed first |
+| log loss, Brier score | quality of the probabilities | no | yes | yes | when the probabilities are used |
+
+And how the remedies for imbalance differ:
+
+| Remedy | What it changes | Effect on probabilities | Main risk | When to try it |
+|----------|--------------|--------------|----------------|--------------|
+| threshold moving | the decision only | none | needs held-out data to tune | first, always |
+| class weights | the loss | odds up to $r$ times too high | noisier estimates; noisy positives weigh a lot | when the model neglects the rare class |
+| random oversampling | the training data: copies | odds up to $r$ times too high | memorizing copies; slower training | rarely; prefer weights |
+| SMOTE | the training data: synthetic points | odds up to about $r$ times too high | noise where the classes overlap | with weak learners |
+| undersampling | the training data: fewer negatives | odds up to $r$ times too high | losing information | when the data is huge |
+| balanced ensembles | many balanced training sets | too high | several models to train and serve | with trees, when undersampling helps |
+
+## Interview questions {#sec-metrics-imbalance-questions}
+
+::: {.callout-tip title="Q1 (easy). Your fraud model is 99% accurate. Is it any good?" collapse="true"}
+**Answer.** I can't tell from accuracy alone. If 1% of transactions are fraud, a model that never flags anything is also 99% accurate. First I'd compare it with the majority-class baseline. Then I'd look at the confusion matrix at the threshold we'd actually use: how many frauds it catches (recall) and how many of its alerts are real (precision). And I'd look at a threshold-free ranking metric, such as the average precision, next to the fraud rate.
+
+**Likely follow-up.** *What would you report instead?* Precision and recall at the operating threshold, in plain words, the average precision with the prevalence next to it, and ideally the expected cost of the decisions, since that's what the business pays.
+:::
+
+::: {.callout-tip title="Q2 (easy). Define precision and recall. When would you favor each?" collapse="true"}
+**Answer.** Both have the true positives on top. Precision divides them by everything the model flagged: of my alarms, how many were real? Recall divides them by all the actual positives: of the real cases, how many did I catch? You favor precision when false alarms are expensive, as in a spam filter, where hiding a real email is worse than letting spam through. You favor recall when misses are expensive, as in cancer screening. Moving the threshold trades one for the other.
+
+**Likely follow-up.** *Why is F1 a harmonic mean and not an average?* The harmonic mean is pulled toward the smaller number, so a model can't score well by maxing out one side. Flagging everything gives a recall of 1 and, at 2% prevalence, a precision of 0.02. Their average is 0.51, but their F1 is 0.04.
+:::
+
+::: {.callout-tip title="Q3 (easy). What does a ROC AUC of 0.8 mean?" collapse="true"}
+**Answer.** If you pick a random positive and a random negative, the model scores the positive higher 80% of the time. It's a property of the ranking, so it doesn't depend on any threshold. A coin flip gives 0.5 and a perfect ranking gives 1. It also doesn't depend on the class balance, because each axis of the ROC curve is computed within one class. And it says nothing about calibration: any transformation that keeps the order of the scores keeps the AUC.
+
+**Likely follow-up.** *What if it's 0.3?* Then the ranking is mostly backwards, and flipping the scores would give 0.7. But first I'd look for a bug, such as labels coded the wrong way round, or the probability of the wrong class being passed in.
+:::
+
+::: {.callout-tip title="Q4 (easy). Explain micro, macro and weighted averaging. What's micro F1 for a single-label multi-class problem?" collapse="true"}
+**Answer.** Macro averaging computes the metric for each class and takes the plain mean, so every class counts equally. Micro averaging pools the true positives, false positives and false negatives of all classes and computes the metric once, so every example counts equally. Weighted averaging takes the per-class metrics and weights them by class size. For single-label problems, micro precision, micro recall and micro F1 all equal the accuracy, because each wrong prediction is one false positive for the predicted class and one false negative for the true class. When small classes matter, look at the macro average and the per-class report.
+
+**Likely follow-up.** *Micro F1 is 0.92 and macro F1 is 0.55. What's going on?* The big classes are doing well and some small classes badly. Macro F1 exposes them because it gives every class the same weight. I'd print the per-class report to find them.
+:::
+
+::: {.callout-tip title="Q5 (medium). One transaction in 1,000 is fraud. Would you evaluate with ROC AUC or with a precision–recall curve?" collapse="true"}
+**Answer.** Mostly with the precision–recall curve and average precision, because the team will act on the top of the ranking, and precision is what they'll experience. ROC AUC doesn't depend on the class balance, which here means it hides the false alarms. A false positive rate of 1% sounds tiny, but with 999 legitimate transactions per fraud it's about 10 false alarms for every fraud, and the ROC curve never compares those two numbers. I'd still report ROC AUC when comparing across populations with different fraud rates, and I'd always report the prevalence next to the average precision.
+
+**Likely follow-up.** *Can the two metrics disagree about which model is better?* Only when the curves cross. A curve that's above another everywhere in ROC space is above it in PR space too. When they cross, average precision favors the model that's better at the top of the ranking. One pair in the wrong order near the top costs a lot of average precision, while the same mistake near the bottom costs little. ROC AUC charges the same for a pair in the wrong order wherever it is.
+:::
+
+::: {.callout-tip title="Q6 (medium). How do you choose the decision threshold?" collapse="true"}
+**Answer.** Not by defaulting to 0.5. If I know the costs and the probabilities are calibrated, the cost-optimal rule is to flag when $p > C_{FP}/(C_{FP} + C_{FN})$. With \$20 per false alarm and \$400 per missed fraud, that's about 0.05. If there's a constraint, such as "at least half of our alerts must be real" or a review capacity of 200 cases a day, I read the threshold off the precision–recall curve on validation data. Without either, I'd maximize F1 or Youden's J. Either way it's a hyperparameter, so I'd choose it on validation data or by cross-validation, for example with scikit-learn's `TunedThresholdClassifierCV`.
+
+**Likely follow-up.** *What if the probabilities aren't calibrated?* Then the formula points at the wrong place. Either calibrate first, or skip the formula and choose the threshold that minimizes the cost directly on validation data.
+:::
+
+::: {.callout-tip title="Q7 (medium). How would you handle a dataset where 0.5% of the examples are positive?" collapse="true"}
+**Answer.** First I'd make sure the evaluation is right: stratified splits, average precision or cost instead of accuracy, and a per-class report. Then I'd train a strong model on the data as it is, check its calibration and pick the threshold from costs on validation data. That's often enough. If the model still neglects the positives, I'd add class weights and tune the weight like any hyperparameter. I'd try resampling only after that, and only on the training folds. The biggest gains usually come from more positive examples or better features, and if there are almost no labeled positives at all, I'd treat it as anomaly detection.
+
+**Likely follow-up.** *When would you undersample?* When the majority class is so big that training on all of it is slow, which is common with clicks or logs. Then I'd keep, say, one negative in ten. That makes the predicted odds ten times too high, so I'd divide them by 10 afterwards, or give each kept negative a weight of 10 during training.
+:::
+
+::: {.callout-tip title="Q8 (medium). Explain SMOTE. When can it hurt?" collapse="true"}
+**Answer.** SMOTE makes synthetic minority examples. It picks a minority example and one of its $k$ nearest minority neighbors, five by default, and creates a new point at a random spot on the segment between them. That fills in the minority region instead of copying points, so models can't memorize individual examples. It hurts when the classes overlap, because the segments cross majority territory and the new points are mislabeled noise. It needs numeric features, or a variant such as SMOTE-NC. Nearest neighbors mean little in high dimensions. And like any rebalancing, it inflates the predicted probabilities. Strong models with a tuned threshold often gain nothing from it.
+
+**Likely follow-up.** *How do Borderline-SMOTE and ADASYN differ?* Borderline-SMOTE only starts new points from minority examples near the boundary, the ones where at least half of the neighbors are majority. If all of them are majority, the point is treated as noise and skipped. ADASYN starts new points from every minority example, but more from those with more majority neighbors, in proportion to that share. That also means it amplifies outliers.
+:::
+
+::: {.callout-tip title="Q9 (medium). You applied SMOTE, ran 5-fold cross-validation and got an F1 of 0.97. In production it's 0.45. What happened?" collapse="true"}
+**Answer.** Almost certainly SMOTE was applied before the split. Then the validation folds contain synthetic points built from training examples, so the model is scored on near-copies of what it trained on. And the validation folds are balanced, half positive, so precision and F1 describe a world that doesn't exist. The fix is to resample only the training part of each fold, for example with imbalanced-learn's `Pipeline`, which applies samplers only during fitting, and to score on folds with the real class balance.
+
+**Likely follow-up.** *Is stratified cross-validation a form of resampling?* No. Stratification only makes each fold keep the original class proportions. It doesn't add or remove examples, so it's always safe, and it's a good idea with rare classes.
+:::
+
+::: {.callout-tip title="Q10 (medium). What is calibration? How do you check it and fix it?" collapse="true"}
+**Answer.** A model is calibrated if, among the examples it gives a probability of 0.3, about 30% are positive. I'd check it with a reliability diagram on held-out data: bin the predictions, and plot each bin's average prediction against its fraction of positives. For one number, I'd use the Brier score or the log loss, which reward calibration and good ranking together. To fix it, I'd fit a calibration map on held-out data. With little data, I'd use Platt scaling, a sigmoid with two parameters. With more, isotonic regression. For a neural network, temperature scaling. In scikit-learn that's `CalibratedClassifierCV`, and for a model that's already trained, `FrozenEstimator` plus a separate calibration set.
+
+**Likely follow-up.** *Does calibration change the AUC?* Platt scaling and temperature scaling keep the order of the scores, so the AUC doesn't change. Isotonic regression can merge nearby scores into ties, which can move it slightly. Calibration fixes the probabilities. It can't fix the ranking.
+:::
+
+::: {.callout-tip title="Q11 (hard). You trained with class_weight=\"balanced\" and the predicted probabilities are far too high. Why, and how do you fix them?" collapse="true"}
+**Answer.** Weighting each positive by $r$ relative to a negative makes the loss behave as if positives were $r$ times as common. So a model that minimizes that loss learns odds that are $r$ times the true odds. With balanced weights, $r$ is the ratio of the class sizes, 49 at 2% positives, so every probability comes out too high. If the model is well specified and not overfit, dividing the odds by $r$ undoes it: $p = p_w/(p_w + r(1 - p_w))$. A flexible model, or one that's wrong about the shape of the data, ends up somewhere between 1 and $r$ times too confident in the rare class, so the safer fix is to recalibrate on held-out data with the real class balance. Or drop the weights altogether and move the threshold to $1/(1 + r)$, which makes about the same decisions.
+
+**Likely follow-up.** *The fraud rate was 2% in training but is 0.5% in production. What do you do?* The same kind of correction: multiply the odds by the ratio of the new prior odds to the old, here about 0.25. The true and false positive rates don't change, but precision falls, so I'd also revisit the threshold, and recalibrate once production labels come in.
+
+**Red flag.** Saying the probabilities are fine because the AUC didn't change.
+:::
+
+::: {.callout-tip title="Q12 (hard). Two models have the same ROC AUC of 0.90. Can one still be much better for your product?" collapse="true"}
+**Answer.** Yes. The AUC averages over every threshold, and two ROC curves with the same area can cross. One model can be much better at low false positive rates, at the top of the ranking, and the other better further down. If we only review the top 1% of cases, only the low-false-positive part matters, so I'd compare the models there. The simplest comparison is the cost, or the precision, at the threshold we'd actually use. A partial AUC or the average precision also focuses on that region. The models can also differ in calibration, which the AUC doesn't see at all. If we use the probabilities, the one with the better log loss or Brier score is better.
+
+**Likely follow-up.** *Is there a quick rule for the F1-maximizing threshold?* If the probabilities are calibrated, the best threshold is half the best achievable F1. A model whose best F1 is 0.6 should flag everything above 0.3.
+:::
+
+## Common mistakes {#sec-metrics-imbalance-mistakes}
+
+I made each of these mistakes in my own notes while preparing for interviews. They're common, so here they are in one place, each with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: calling the average per-class accuracy \"balanced accuracy\""}
+It's tempting because it averages a score over the classes, and some libraries describe it as balanced. But the average of the one-vs-rest accuracies is a rescaled accuracy, $1 - \frac{2}{K}(1 - \text{accuracy})$, so it ignores small classes as much as accuracy does. Balanced accuracy is the average *recall* over the classes. Macro-averaged precision is a third, different number (@sec-metrics-imbalance-multiclass).
+:::
+
+::: {.callout-warning title="Mistake: dividing the true or false positive rate by a predicted total"}
+The words "total positives" invite it, because the predicted positives are also a total. But the true positive rate divides by the actual positives, $TP + FN$, and the false positive rate by the actual negatives, $FP + TN$. Dividing by $TP + FP$ gives precision instead (@sec-metrics-imbalance-rates).
+:::
+
+::: {.callout-warning title="Mistake: trusting ROC AUC on rare positives because it isn't affected by imbalance"}
+It's true that the ROC curve doesn't move when the class balance changes, and that sounds like a strength. But it's also why the curve can look excellent while most alerts are false: a small false positive rate times a huge negative class is a lot of false alarms. Look at precision and the PR curve when people will review the highest-scoring cases (@sec-metrics-imbalance-pr).
+:::
+
+::: {.callout-warning title="Mistake: thinking macro averaging favors the frequent classes"}
+The phrase "weights all classes equally" can be misread as "weights them by their examples". Macro averaging gives every class the same weight, so a class of 3 examples counts as much as one of 69. It's the micro and weighted averages that the big classes dominate, which is why they can hide a failing small class (@sec-metrics-imbalance-multiclass).
+:::
+
+::: {.callout-warning title="Mistake: fixing a train–test gap with a more complex model"}
+A big gap between training and test scores feels like the model "isn't good enough". But a gap means high variance: the model fits its training data too closely. The fix is a simpler or more regularized model (for nearest neighbors, more neighbors), more data or better features, not more capacity (@sec-metrics-imbalance-code).
+:::
+
+::: {.callout-warning title="Mistake: resampling before splitting the data"}
+It's tempting to balance the dataset once, at the start. But then synthetic or copied points from the training data land in the validation and test sets, and those sets no longer have the real class balance. Scores come out far too high. Resample the training data only, inside each fold (@sec-metrics-imbalance-resampling).
+:::
+
+::: {.callout-warning title="Mistake: using the probabilities of a rebalanced model as they are"}
+Class weights, oversampling and undersampling make the rare class look $r$ times more common, so the model's odds come out too high, by up to a factor of $r$. If you use the probabilities, for a cost threshold or an expected value, recalibrate on data with the real class balance, or divide the odds by $r$ if the model is well specified (@sec-metrics-imbalance-weights).
+:::
+
+::: {.callout-warning title="Mistake: thinking SMOTE-Tomek removes only synthetic points"}
+SMOTE-Tomek is often described as "SMOTE, then clean up", which suggests removing bad synthetic points. A Tomek link is a pair of opposite-class points that are each other's nearest neighbors, and in SMOTE-Tomek both members of each link are removed, the majority point and the minority point alike, to clear the overlap zone (@sec-metrics-imbalance-resampling).
+:::
+
+## Cheat sheet {#sec-metrics-imbalance-cheatsheet}
+
+| Concept | Formula or fact |
+|-----------------|---------------------------------------------|
+| Precision, recall | $TP/(TP + FP)$ (a column); $TP/(TP + FN)$ (a row) |
+| Specificity, FPR | $TN/(TN + FP)$; $FP/(FP + TN) = 1 - \text{specificity}$ |
+| Precision and prevalence | posterior odds $=$ prior odds $\times$ TPR/FPR |
+| F1, F-beta | $2PR/(P + R) = 2TP/(2TP + FP + FN)$; $F_\beta$ weights recall $\beta$ times as much |
+| Balanced accuracy | average recall over classes; 0.5 (or $1/K$) is chance |
+| MCC | $TP \cdot TN - FP \cdot FN$ over the square root of the product of the four row and column totals; from $-1$ to $1$ |
+| Averaging | macro: classes equal; micro: examples equal (= accuracy, single-label); weighted: by class size |
+| ROC AUC | P(random positive scores above random negative); 0.5 random; ignores prevalence |
+| Average precision | $\sum_j (R_j - R_{j-1}) P_j$; random baseline = prevalence |
+| Cost threshold | flag when $p > C_{FP}/(C_{FP} + C_{FN})$, for calibrated $p$ |
+| Brier score | mean of $(\hat{p} - y)^2$; baseline $\pi(1 - \pi)$ |
+| Balanced class weights | $w_k = n/(K n_k)$; odds up to $r$ times too high; for a well-specified model, $p = p_w/(p_w + r(1 - p_w))$ |
+| SMOTE | $\mathbf{x}_i + \lambda(\mathbf{x}_j - \mathbf{x}_i)$, $\mathbf{x}_j$ among the $k = 5$ nearest minority neighbors |
+| Five things to remember | accuracy hides rare classes; choose the threshold from costs; PR curves when rare positives are reviewed from the top; rebalancing distorts probabilities; resample training folds only |
+
+## Further reading {#sec-metrics-imbalance-reading}
+
+- @murphy2022pml1, Section 5.1, treats classification decisions, ROC and precision–recall curves and the scoring of probabilistic predictions as parts of decision theory.
+- @fawcett2006introduction is a clear, practical introduction to ROC analysis, and @hanley1982meaning explain what the AUC means as a ranking, and how uncertain it is.
+- @davis2006relationship work out how ROC and PR curves relate, and why PR curves can't be interpolated with straight lines. @saito2015precision make the case for PR curves on imbalanced data, and @mcdermott2024closer argue that the right choice depends on the use, not on the imbalance.
+- @niculescu2005predicting compare the calibration of ten kinds of models before and after Platt scaling and isotonic regression, and @guo2017calibration do the same for modern neural networks.
+- @elkan2001foundations is the classic short paper on cost-sensitive decisions and on what rebalancing does. @vandengoorbergh2022harm and @elor2022smote test whether rebalancing helps in practice.
+- @he2009learning survey learning from imbalanced data, and the imbalanced-learn documentation [@lemaitre2017imbalanced] describes every resampling method in this chapter.
+- Sebastian Raschka's lecture notes [@raschka-stat451-2020], lecture 12, cover balanced accuracy, ROC curves and multi-class averaging. His slides call the average per-class accuracy "balanced accuracy", so keep @sec-metrics-imbalance-multiclass in mind when you read them.

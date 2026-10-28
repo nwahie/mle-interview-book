@@ -155,3 +155,11 @@ Waunakee('s)?
 mlxtend
 polars
 dtypes?
+[Uu]ndersampl(e|ed|es|ing)
+[Oo]versampl(e|ed|es|ing)
+Tomek
+RUSBoost
+Youden('s)?
+Hanley
+[Mm]iscalibrat(ed|ion)
+Rijsbergen('s)?
