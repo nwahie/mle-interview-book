@@ -350,12 +350,22 @@ axes[0].set_ylabel("test accuracy")
 plt.show()
 ```
 
+```{python}
+#| include: false
+# The numbers below are printed from the run itself. Nearest neighbors on iris
+# meets exact distance ties, and rounding breaks them differently on different
+# machines, so a hard-coded score can drift by a flower or two.
+r50, r90 = repeated[0.5], repeated[0.1]
+pct = lambda v: f"{100 * v:.1f}%".replace("100.0%", "100%")   # 0.96 -> "96.0%"
+pts = lambda v: f"{100 * v:.1f}"                              # 0.022 -> "2.2"
+```
+
 Compare the two panels:
 
-- With a **50/50 split**, 75 test flowers, the 50 scores average 96.0%, with a standard deviation of 2.2 points. Most sit between 93% and 99%, with a few low ones down to 85.3%.
-- With a **90/10 split**, 15 test flowers, the standard deviation more than doubles, to 4.9 points, and the scores swing from 80.0% to 100%. With only 15 flowers, accuracy moves in steps of 6.7 points, so each mistake is a big jump.
+- With a **50/50 split**, 75 test flowers, the 50 scores average `{python} pct(r50.mean())`, with a standard deviation of `{python} pts(r50.std(ddof=1))` points. Most sit between 93% and 99%, with a few low ones down to `{python} pct(r50.min())`.
+- With a **90/10 split**, 15 test flowers, the standard deviation more than doubles, to `{python} pts(r90.std(ddof=1))` points, and the scores swing from `{python} pct(r90.min())` to `{python} pct(r90.max())`. With only 15 flowers, accuracy moves in steps of 6.7 points, so each mistake is a big jump.
 
-The average barely moves: 96.1% for the 90/10 splits, the same as 96.0% within the noise. But any *single* 90/10 split could have told you anything from 80% to 100%. What varies from split to split is the *estimate*: each split trains a slightly different model and scores it on a different sample of flowers. With only 15 flowers in each test set, most of the spread comes from the test set, a tiny and noisy sample of the population.
+The average barely moves: `{python} pct(r90.mean())` for the 90/10 splits, the same as `{python} pct(r50.mean())` within the noise. But any *single* 90/10 split could have told you anything from 80% to 100%. What varies from split to split is the *estimate*: each split trains a slightly different model and scores it on a different sample of flowers. With only 15 flowers in each test set, most of the spread comes from the test set, a tiny and noisy sample of the population.
 
 So the average of many repetitions is a steadier estimate than any one split, and the spread tells you how far to trust a single split. Two cautions, though:
 
@@ -366,10 +376,10 @@ Each repetition samples *without* replacement: every flower lands in exactly one
 
 ```{python}
 #| include: false
-r50, r90 = repeated[0.5], repeated[0.1]
-np.testing.assert_allclose([r50.min(), r50.max(), r50.mean()], [0.853, 0.987, 0.960], atol=5e-4)
-np.testing.assert_allclose([r90.min(), r90.max(), r90.mean()], [0.800, 1.000, 0.961], atol=5e-4)
-np.testing.assert_allclose([r50.std(ddof=1), r90.std(ddof=1)], [0.022, 0.049], atol=5e-4)
+# The claims in the text, checked loosely enough to hold on any machine.
+assert r90.std(ddof=1) > 2 * r50.std(ddof=1)                        # "more than doubles"
+assert abs(r90.mean() - r50.mean()) < 0.01                          # "the average barely moves"
+assert r90.max() == 1.0 and np.allclose(r90 * 15, np.round(r90 * 15))   # 100% occurs; steps of 1/15
 assert np.mean((r50 >= 0.93) & (r50 <= 0.99)) > 0.9 and np.sum(r50 < 0.93) <= 3   # "most ... a few low ones"
 ```
 

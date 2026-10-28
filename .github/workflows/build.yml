@@ -28,7 +28,19 @@ jobs:
           version: 1.10.19
           tinytex: true
 
-      # Every code cell runs here (_freeze/ is not committed), so broken code fails the build.
+      # Run each page with code on its own first, so one failing chapter doesn't hide the others.
+      # Quarto freezes the results (_freeze/ is not committed), so the full render reuses them.
+      - name: Run each chapter's code
+        run: |
+          failed=""
+          for f in $(grep -l '```{python}' index.qmd front/*.qmd chapters/*.qmd appendices/*.qmd); do
+            if ! quarto render "$f" --to html > /tmp/render.log 2>&1; then
+              failed="$failed $f"
+              echo "::group::$f failed"; grep -E -A40 "An error occurred" /tmp/render.log | head -80; echo "::endgroup::"
+            fi
+          done
+          if [ -n "$failed" ]; then echo "::error::Code failed in:$failed"; exit 1; fi
+
       - name: Render HTML, PDF and EPUB
         run: quarto render
 
