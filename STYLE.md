@@ -38,6 +38,7 @@ Write the way a good senior colleague explains something at a whiteboard: patien
 - Follow `appendices/notation.qmd`: $n$ examples, $d$ features, bold vectors and matrices ($\mathbf{x}$, $\mathbf{X}$, $\boldsymbol{\theta}$), and $\mathcal{N}(\mu, \sigma^2)$ with the variance as the second parameter.
 - Say what a formula means in words before showing it, and define every symbol right after it.
 - Label any equation you refer back to: `$$ … $$ {#eq-<chapter-id>-<name>}`, referenced as `@eq-…`.
+- Don't size a slash (`\big/`, `\Big/`): in the EPUB's MathML it becomes an identifier with size attributes, which epubcheck rejects. Use a plain `/` or `\frac`.
 
 ## Callouts
 
