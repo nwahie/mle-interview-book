@@ -23,7 +23,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 14 | Decision trees (`decision-trees`) | 10 | 8 | Claude | 2026-10-26 | **pilot**: rewritten in the new voice with commented code; verified, test-read and technically reviewed; awaiting your review |
 | 15 | Ensembles: bagging, random forests, boosting & stacking (`ensembles`) | 16 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 66 printed pages; 2 open questions in review.md |
 | 16 | Clustering & mixture models: k-means, GMMs & EM (`clustering-em`) | 14 | 8 | Claude | 2026-10-28 | drafted, verified, test-read and technically reviewed; 62 printed pages; 5 open questions in review.md; awaiting your review |
-| 17 | Dimensionality reduction: PCA, SVD & factor analysis (`dim-reduction`) | 14 | 0 |  | 2026-10-24 |  |
+| 17 | Dimensionality reduction: PCA, SVD & factor analysis (`dim-reduction`) | 14 | 8 | Claude | 2026-10-28 | drafted, verified, test-read and technically reviewed; awaiting your review; 67 printed pages; open questions in review.md |
 | 18 | Neural network fundamentals: MLPs, activations & backpropagation (`nn-fundamentals`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
 | 19 | Optimizing deep networks: SGD, momentum, RMSProp, Adam & LR schedules (`dl-optimization`) | 8 | 0 |  | 2026-10-24 |  |
 | 20 | Regularizing deep networks: augmentation, early stopping, weight decay & dropout (`dl-regularization`) | 10 | 0 |  | 2026-10-24 |  |
