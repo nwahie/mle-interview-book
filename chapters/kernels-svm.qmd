@@ -1,11 +1,2085 @@
 # Kernel methods & SVMs {#sec-kernels-svm}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** feature maps, kernel trick, valid kernels, RBF.
+```{python}
+#| include: false
+import numpy as np
+import matplotlib.pyplot as plt
+from fractions import Fraction
+from math import comb
+from matplotlib.colors import ListedColormap
 
-**Source notes:** c095–c103 (classical notebook).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377"]   # Paul Tol "bright"
+LIGHT2 = ListedColormap(["#C6D7EB", "#F8D0D6"])                                 # matching region shades
 
-**Not in the notes, to add:** SVM margin, hinge loss, dual (absent from notes).
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+def street(ax, model, g1, g2, shade=True):
+    """Draw a classifier's boundary f = 0 and the street's edges f = -1 and f = +1."""
+    F = model.decision_function(np.c_[g1.ravel(), g2.ravel()]).reshape(g1.shape)
+    if shade:
+        ax.contourf(g1, g2, F, levels=[-1, 1], colors=["0.92"])
+    ax.contour(g1, g2, F, levels=[-1, 0, 1], colors=["0.4", "black", "0.4"],
+               linestyles=["--", "-", "--"], linewidths=[0.8, 1.2, 0.8])
+    return F
+
+
+# Running example 1 (feature maps and the kernel trick): 20 points that rise, level off,
+# dip and rise again, like the sketch in the notes.
+rng0 = np.random.default_rng(0)
+X1D = np.linspace(-2.0, 2.3, 20)
+Y1D = X1D ** 3 - 3 * X1D + rng0.normal(0, 0.5, 20)
+
+# Running example 2 (the SVM we solve by hand): six points, three in each class.
+X6 = np.array([[0, 0], [1, 0], [0, 1], [2, 2], [3, 2], [2, 3]], dtype=float)
+Y6 = np.array([-1, -1, -1, 1, 1, 1], dtype=float)
+```
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** a support vector machine packs three classic ideas into one model: the widest-margin rule for choosing a classifier, a convex training problem with a dual, and the kernel trick. A few questions about it show quickly whether you can turn a geometric idea into an optimization problem, work with Lagrange multipliers, and explain how a linear method draws curved boundaries.\
+**You should be able to:** explain how a feature map makes a linear model nonlinear, and why the kernel trick never computes it; prove that a function is a valid kernel, or show that it isn't; derive the maximum-margin problem from the distance to a hyperplane; write an SVM as hinge loss plus an L2 penalty and compare it with logistic regression; derive the dual, read the support vectors off the KKT conditions, and kernelize it; tune $C$ and $\gamma$, and say when a kernel SVM won't scale.\
+**Prerequisites:** linear and logistic regression (@sec-linear-models), regularization (@sec-generalization) and feature scaling (@sec-features). Lagrange multipliers (@sec-estimation-optim) help with the dual.\
+**How often it comes up:** in many ML breadth rounds, and often in research-leaning interviews · **Reading time:** about 120 minutes
 :::
+
+## The 60-second answer {#sec-kernels-svm-short}
+
+A support vector machine (SVM) is a linear classifier with a particular rule for choosing its line. When many lines separate the two classes, it picks the one with the widest *margin*: the biggest gap between the line and the closest training points on either side. Those closest points are the *support vectors*, and they alone decide where the line goes. Move any other training point a little, or delete it, and the line stays where it is.
+
+Real data are rarely that tidy, so the *soft-margin* SVM lets some points sit inside the gap, or even on the wrong side, at a price. The price is the *hinge loss*, and a hyperparameter $C$ sets how much each violation costs. Written this way, an SVM is hinge-loss minimization with an L2 penalty on the weights, a close cousin of regularized logistic regression. A large $C$ fits the training data tightly, and a small $C$ prefers a wide, forgiving margin.
+
+The *kernel trick* makes it nonlinear. Map each input to a richer set of features, say every product of two features, and a straight line in the new space is a curve in the old one. Computing all those features would be expensive. But an SVM's training problem and its predictions use the data only through dot products between examples, and a *kernel* function computes such a dot product directly from the original inputs. The popular RBF kernel corresponds to infinitely many features, yet it costs one distance per pair of points. The catch is the "per pair": training time grows between quadratically and cubically with the number of examples, so kernel SVMs suit small and medium datasets, and for millions of rows you'd use a linear SVM or an approximate kernel instead.
+
+## Intuition {#sec-kernels-svm-intuition}
+
+Here's a puzzle. Twelve points lie on a line. The blue ones sit near zero, between $-1$ and $1$, and the red ones lie farther out, on both sides. Can a linear classifier separate them?
+
+In one dimension, a linear classifier is a threshold: everything above some value gets one label, and everything below gets the other. No threshold works here, because the red points are on both sides of the blue ones. That's the left panel of @fig-kernels-svm-lift.
+
+```{python}
+#| label: fig-kernels-svm-lift
+#| echo: false
+#| fig-cap: 'A feature map can make a problem linear. Left: no single threshold on $x$ separates the two classes. Right: give each point a second coordinate, $x^2$. The points land on a parabola, and the horizontal line $x^2 = 1.5$ separates the classes.'
+#| fig-alt: "Left: twelve points on a horizontal number line from minus 3 to 3; five blue circles between minus 1 and 1, and red triangles on both sides. Right: the same points plotted at height x squared, on a grey parabola; the blue circles are near the bottom, below a dashed horizontal line at height 1.5, and the red triangles are higher up on both arms."
+X_LIFT = np.array([-3.0, -2.4, -1.8, -1.4, -0.9, -0.5, 0.0, 0.4, 0.8, 1.5, 2.0, 2.7])
+Y_LIFT = np.where(np.abs(X_LIFT) < 1, 1, -1)
+fig, (ax_line, ax_lift) = plt.subplots(1, 2, figsize=(7.0, 2.6))
+for label, marker, color, name in [(1, "o", COLORS[0], "class $+1$"), (-1, "^", COLORS[1], "class $-1$")]:
+    pts = X_LIFT[Y_LIFT == label]
+    ax_line.scatter(pts, np.zeros(len(pts)), marker=marker, color=color, s=30, label=name, zorder=3)
+    ax_lift.scatter(pts, pts ** 2, marker=marker, color=color, s=30, zorder=3)
+ax_line.axhline(0, color="grey", lw=0.6)
+ax_line.set(yticks=[], xlabel="$x$", ylim=(-1, 1), title="no threshold on $x$ separates the classes")
+ax_line.spines["left"].set_visible(False)
+ax_line.legend(frameon=False, loc="upper left")
+xx = np.linspace(-3.2, 3.2, 200)
+ax_lift.plot(xx, xx ** 2, color="0.75", lw=0.8)
+ax_lift.axhline(1.5, color="black", ls="--", lw=1)
+ax_lift.text(3.2, 1.8, "$x^2 = 1.5$", ha="right", fontsize=7)
+ax_lift.set(xlabel="$x$", ylabel="$x^2$", title="after the map $x \\mapsto (x, x^2)$, a line does")
+plt.show()
+```
+
+```{python}
+#| include: false
+inner, outer = X_LIFT[Y_LIFT == 1], X_LIFT[Y_LIFT == -1]
+assert (inner ** 2).max() < 1.5 < (outer ** 2).min()                 # the line x^2 = 1.5 separates them
+assert inner.min() > outer[outer < 0].max() and inner.max() < outer[outer > 0].min()   # reds on both sides
+assert np.isclose(np.sqrt(1.5), 1.2247, atol=5e-5)
+```
+
+Now give every point a second coordinate: its square, $x^2$. A point at $x$ becomes the pair $(x, x^2)$, so the points land on a parabola (right panel). The blue points are close to zero, so their squares are small. The red points are far from zero, so their squares are large. A horizontal line, $x^2 = 1.5$, now separates them perfectly. Translated back to the original coordinate, the line says "predict blue when $x^2 < 1.5$", which is the interval $-1.22 < x < 1.22$. A linear classifier in the new coordinates gives a rule with two thresholds in the old one.
+
+That's the first big idea of this chapter: **a linear model on new features is a nonlinear model of the original inputs**. The function that builds the new features, here $x \mapsto (x, x^2)$, is called a *feature map*. The second big idea, the *kernel trick*, makes even enormous feature maps affordable. Many algorithms touch the feature vectors only through dot products, and for the right feature maps, those dot products can be computed without ever building the features.
+
+Here's a second puzzle. The data in @fig-kernels-svm-margin can be separated by a straight line, and the left panel shows three lines that do it. In fact there are infinitely many. Each one classifies every training point correctly, so training accuracy can't choose between them. Which would you pick?
+
+```{python}
+#| label: fig-kernels-svm-margin
+#| echo: false
+#| fig-cap: "Many lines separate these two classes (left), but each of them passes close to some training point. A support vector machine picks the line in the middle of the widest street that fits between the classes (right). The dashed edges of the street touch the nearest points, the support vectors (circled), and only they determine the line."
+#| fig-alt: "Two panels with the same 16 points: red triangles in the lower left and blue circles in the upper right. Left: three different straight lines, solid, dashed and dash-dotted, each passing between the groups but close to at least one point. Right: one solid line between the groups, inside a grey band bounded by two dashed parallel lines; one triangle and one circle touch the band's edges and are circled."
+from sklearn.svm import SVC
+
+NEG16 = np.array([[0.2, 0.6], [0.8, 0.1], [0.5, 1.3], [1.2, 0.8], [-0.2, 0.0], [1.5, -0.1], [0.0, 1.7], [-0.4, 1.0]])
+POS16 = np.array([[2.6, 2.1], [3.1, 1.3], [2.2, 3.0], [3.3, 2.7], [2.3, 2.0], [3.6, 1.9], [2.7, 3.4], [1.9, 2.7]])
+X16, Y16 = np.r_[NEG16, POS16], np.r_[-np.ones(8), np.ones(8)]
+svm16 = SVC(kernel="linear", C=1e6).fit(X16, Y16)        # a huge C: a hard margin
+w16, b16 = svm16.coef_[0], svm16.intercept_[0]
+u16 = w16 / np.linalg.norm(w16)                         # unit normal of the best line
+mid16 = -b16 * u16 / np.linalg.norm(w16)                 # a point on the best line
+
+
+def turned_line(angle_deg, shift):
+    """A line whose normal is the best line's normal turned by angle_deg, moved by shift."""
+    t = np.deg2rad(angle_deg)
+    normal = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]]) @ u16
+    return normal, -normal @ (mid16 + shift * u16)
+
+
+CANDIDATES = [turned_line(0, -0.55), turned_line(25, -0.1), turned_line(-40, 0.0)]
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.1), sharex=True, sharey=True)
+for ax in axes:
+    ax.scatter(*NEG16.T, marker="^", color=COLORS[1], s=20, zorder=3)
+    ax.scatter(*POS16.T, marker="o", color=COLORS[0], s=20, zorder=3)
+    ax.set(xlabel="$x_1$", aspect="equal", xlim=(-1.0, 4.2), ylim=(-0.8, 4.0))
+axes[0].set_ylabel("$x_2$")
+xs = np.linspace(-1.0, 4.2, 50)
+for (normal, c), ls in zip(CANDIDATES, ["-", "--", "-."]):
+    axes[0].plot(xs, -(normal[0] * xs + c) / normal[1], color="0.35", ls=ls, lw=1)
+axes[0].set_title("three lines that separate the training data")
+g1, g2 = np.meshgrid(np.linspace(-1.0, 4.2, 300), np.linspace(-0.8, 4.0, 300))
+street(axes[1], svm16, g1, g2)
+axes[1].scatter(*svm16.support_vectors_.T, s=90, facecolors="none", edgecolors="black", linewidths=1, zorder=4)
+axes[1].set_title("the widest street, and its support vectors")
+plt.show()
+```
+
+```{python}
+#| include: false
+cand_gaps = []
+for normal, c in CANDIDATES:
+    f = X16 @ normal + c                                  # normal has length 1, so f is a signed distance
+    assert np.all(np.sign(f) == Y16)                      # every candidate separates the training data
+    cand_gaps.append(np.min(Y16 * f))
+best_gap16 = 1 / np.linalg.norm(w16)
+assert max(cand_gaps) < 0.5 * best_gap16                  # each passes much closer to some point
+assert np.allclose(Y16 * svm16.decision_function(X16) >= 1 - 1e-3, True)
+assert len(svm16.support_) == 2
+```
+
+Look at how close each line comes to the points. A line that grazes a training point is fragile: a new point from the same cluster could easily land on the wrong side. The right panel shows the line an SVM picks. It runs down the middle of the widest *street* that fits between the classes, and the street's edges (dashed) touch the nearest points. Those points, circled, are the support vectors. They hold the street in place, like tent poles. Move any other point, as long as it doesn't enter the street, and nothing changes. In this example, every line on the left passes less than half as far from its nearest training point as the SVM's line does.
+
+The two ideas fit together neatly. In the second half of the chapter we'll rewrite the SVM's training problem so that it uses the data only through dot products between examples. That's exactly what the kernel trick needs, and it's how an SVM draws curved boundaries. We'll take the kernel half first, because it needs nothing new beyond least squares.
+
+## How it works {#sec-kernels-svm-how}
+
+### Feature maps: linear in the weights, not in the inputs {#sec-kernels-svm-feature-maps}
+
+Let's start with regression. @fig-kernels-svm-cubic shows 20 points that rise, level off, dip and then climb steeply. A straight line misses the shape completely. A cubic curve follows it.
+
+```{python}
+#| label: fig-kernels-svm-cubic
+#| echo: false
+#| fig-cap: "Linear regression on the raw input $x$ fits a straight line (dashed), which misses the shape. Linear regression on the features $(1, x, x^2, x^3)$ fits a cubic (solid), which follows it."
+#| fig-alt: "Scatter of 20 points against x from minus 2 to 2.3. They rise to a peak near x equals minus 1, fall to a trough near x equals 1, then climb steeply. A dashed straight line runs through the middle and misses the shape. A solid cubic curve follows the peak, the trough and the climb."
+PHI1D = np.c_[np.ones(20), X1D, X1D ** 2, X1D ** 3]          # one row of features per point
+THETA_CUBIC = np.linalg.lstsq(PHI1D, Y1D, rcond=None)[0]
+THETA_LINE = np.linalg.lstsq(PHI1D[:, :2], Y1D, rcond=None)[0]
+xg = np.linspace(-2.1, 2.4, 300)
+fig, ax = plt.subplots(figsize=(4.8, 2.8))
+ax.scatter(X1D, Y1D, s=12, color="black", marker="x", zorder=3, label="data")
+ax.plot(xg, THETA_LINE[0] + THETA_LINE[1] * xg, "--", color=COLORS[1], label="straight line: features $(1, x)$")
+ax.plot(xg, np.c_[np.ones_like(xg), xg, xg ** 2, xg ** 3] @ THETA_CUBIC, color=COLORS[0],
+        label="cubic: features $(1, x, x^2, x^3)$")
+ax.set(xlabel="$x$", ylabel="$y$")
+ax.legend(frameon=False, loc="upper left", fontsize=7)
+plt.show()
+```
+
+```{python}
+#| include: false
+rmse = lambda pred: np.sqrt(np.mean((Y1D - pred) ** 2))
+RMSE_LINE, RMSE_CUBIC = rmse(PHI1D[:, :2] @ THETA_LINE), rmse(PHI1D @ THETA_CUBIC)
+assert RMSE_CUBIC < RMSE_LINE / 2.5                                # the cubic fits far better
+cubic_at = lambda t: THETA_CUBIC @ [1, t, t ** 2, t ** 3]
+assert cubic_at(-1) > cubic_at(-2) and cubic_at(-1) > cubic_at(1)    # rise to a peak near -1, then fall
+assert cubic_at(2.3) > cubic_at(1) and cubic_at(2.3) > cubic_at(-1)  # a trough near 1, then the climb
+```
+
+It's tempting to say "linear regression can't fit this; you need a cubic". But a cubic *is* linear regression. Write the model as
+
+$$
+h_{\boldsymbol\theta}(x) = \theta_0 + \theta_1 x + \theta_2 x^2 + \theta_3 x^3 .
+$$
+
+It's a curve in $x$, but look at it from the point of view of the weights. Each weight $\theta_j$ multiplies a fixed number computed from $x$: 1, $x$, $x^2$ or $x^3$. So the model is linear in $\boldsymbol\theta$, and training only ever adjusts $\boldsymbol\theta$. Collect those four numbers into one vector,
+
+$$
+\boldsymbol\phi(x) = \begin{pmatrix} 1 \\ x \\ x^2 \\ x^3 \end{pmatrix} \in \mathbb{R}^4 ,
+$$
+
+and the model is a plain dot product, $h_{\boldsymbol\theta}(x) = \boldsymbol\theta^\top\boldsymbol\phi(x)$. For example, with $\boldsymbol\theta = (0, -3, 0, 1)$ the model is $x^3 - 3x$. At $x = 2$, $\boldsymbol\phi(2) = (1, 2, 4, 8)$ and $h = 0 - 6 + 0 + 8 = 2$.
+
+The function $\boldsymbol\phi$ is the *feature map*, and the numbers it produces are the *features*. To keep the words straight: the *inputs* (or *attributes*) are what you measure, here $x$, and the features are what the model actually sees. With a feature map, the usual machinery from @sec-linear-models carries over unchanged. Replace each training example $(x^{(i)}, y^{(i)})$ by $(\boldsymbol\phi(x^{(i)}), y^{(i)})$, and you have a new dataset with four features per example. Fit it by least squares, written here as half the *sum* of squared residuals:
+
+$$
+J(\boldsymbol\theta) = \frac{1}{2}\sum_{i=1}^{n}\left(y^{(i)} - \boldsymbol\theta^\top\boldsymbol\phi(x^{(i)})\right)^2 .
+$$
+
+(@sec-linear-models used the average instead. The factor $\frac{1}{n}$ only rescales the learning rate, and the sum keeps the next section's formulas tidier.) Gradient descent then updates the weights with the familiar "prediction error times input" rule, where the input is now the feature vector:
+
+$$
+\boldsymbol\theta := \boldsymbol\theta + \eta\sum_{i=1}^{n}\left(y^{(i)} - \boldsymbol\theta^\top\boldsymbol\phi(x^{(i)})\right)\boldsymbol\phi(x^{(i)}) .
+$$ {#eq-kernels-svm-feature-gd}
+
+Here $\eta$ is the learning rate. (The CS229 lecture notes [@ma-ng-cs229-2026] write it $\alpha$, but in this chapter $\alpha$ has another job: the SVM's dual variables.) The curve in @fig-kernels-svm-cubic is the least-squares fit on these four features. Its residuals have a root-mean-square of `{python} f"{RMSE_CUBIC:.2f}"`, against `{python} f"{RMSE_LINE:.2f}"` for the straight line.
+
+#### Several inputs
+
+With two inputs, $\mathbf{x} = (x_1, x_2)$, a quadratic feature map collects every monomial of degree at most 2:
+
+$$
+\boldsymbol\phi(\mathbf{x}) = (1,\ x_1,\ x_2,\ x_1^2,\ x_2^2,\ x_1x_2) \in \mathbb{R}^6 .
+$$
+
+That's six features. It's easy to list five and forget the constant 1, which plays the role of the intercept. A linear model on these six features draws conic-section boundaries in the original plane: circles, ellipses, parabolas and hyperbolas.
+
+In general a feature map turns $d$ inputs into $p$ features, $\boldsymbol\phi: \mathbb{R}^d \to \mathbb{R}^p$, and the weight vector lives in $\mathbb{R}^p$. Here's the problem: $p$ grows fast. Count the features of a cubic map on $d$ inputs, all monomials of degree at most 3. There are two ways to count:
+
+- **Distinct monomials.** $x_1x_2$ and $x_2x_1$ are the same feature. There are $\binom{d+3}{3}$ of them, counting the constant.
+- **Ordered products**, as CS229 counts them. $x_1x_2$ and $x_2x_1$ appear as separate entries, so there are $d$ products of degree 1, $d^2$ of degree 2 and $d^3$ of degree 3: $p = 1 + d + d^2 + d^3$. The duplicates look wasteful, but we'll see in a moment why this version is convenient.
+
+Either way, $p$ grows like $d^3$:
+
+| Inputs $d$ | Distinct monomials, $\binom{d+3}{3}$ | Ordered products, $1 + d + d^2 + d^3$ |
+|---|---|---|
+| 10 | 286 | 1,111 |
+| 100 | 176,851 | 1,010,101 |
+| 1,000 | 167,668,501 | 1,001,001,001 |
+
+```{python}
+#| include: false
+assert [comb(d + 3, 3) for d in (10, 100, 1000)] == [286, 176_851, 167_668_501]
+assert [1 + d + d ** 2 + d ** 3 for d in (10, 100, 1000)] == [1111, 1_010_101, 1_001_001_001]
+assert comb(2 + 2, 2) == 6                                # the quadratic map on two inputs
+assert np.isclose(np.array([0, -3, 0, 1]) @ [1, 2, 4, 8], 2)
+```
+
+Now look at the cost of one gradient step, @eq-kernels-svm-feature-gd. For each of the $n$ examples you compute a $p$-dimensional dot product and add a $p$-dimensional vector, so one step costs $O(np)$. With a thousand inputs, 10,000 examples and the distinct cubic features, that's more than $10^{12}$ operations per step, and the feature matrix alone would need about 13 terabytes. That's the problem the kernel trick solves.
+
+```{python}
+#| include: false
+assert 10_000 * comb(1003, 3) > 1e12
+assert round(10_000 * comb(1003, 3) * 8 / 1e12) == 13          # 8 bytes per float64
+```
+
+### The kernel trick {#sec-kernels-svm-trick}
+
+The trick rests on a simple observation about @eq-kernels-svm-feature-gd. Look at what each step *adds* to $\boldsymbol\theta$: a sum of the training feature vectors $\boldsymbol\phi(\mathbf{x}^{(i)})$, each multiplied by a number, $\eta\,(y^{(i)} - \boldsymbol\theta^\top\boldsymbol\phi(\mathbf{x}^{(i)}))$. The learning rate is a number and the residual is a number, so their product is a number. Start from $\boldsymbol\theta = \mathbf{0}$, keep adding weighted sums of the same $n$ vectors, and $\boldsymbol\theta$ is always some weighted sum of them:
+
+$$
+\boldsymbol\theta = \sum_{i=1}^{n} \beta_i\, \boldsymbol\phi(\mathbf{x}^{(i)}), \qquad \beta_i \in \mathbb{R} .
+$$ {#eq-kernels-svm-span}
+
+So instead of the $p$ numbers in $\boldsymbol\theta$, we can keep track of the $n$ numbers $\beta_1, \dots, \beta_n$, one per training example. When $p$ is much larger than $n$, that's a big saving. (The representation itself holds for any $p$.) We'll write $\beta_i$ with a subscript, like the other per-example numbers in this chapter ($\alpha_i$ and $\xi_i$ later), and keep superscripts for the data, $\mathbf{x}^{(i)}$ and $y^{(i)}$.
+
+::: {.callout-note title="Derivation: why the weights stay a weighted sum of the training features" collapse="true"}
+We prove @eq-kernels-svm-span by induction on the number of gradient steps, starting from $\boldsymbol\theta = \mathbf{0}$.
+
+**Start.** $\boldsymbol\theta^{(0)} = \mathbf{0} = \sum_i 0 \cdot \boldsymbol\phi(\mathbf{x}^{(i)})$, so every $\beta_i = 0$.
+
+**First step.** With $\boldsymbol\theta = \mathbf{0}$, every prediction is 0, so the residuals are the targets themselves:
+
+$$
+\boldsymbol\theta^{(1)} = \mathbf{0} + \eta\sum_i \left(y^{(i)} - 0\right)\boldsymbol\phi(\mathbf{x}^{(i)}) = \sum_i \underbrace{\eta\, y^{(i)}}_{\beta_i}\boldsymbol\phi(\mathbf{x}^{(i)}) .
+$$
+
+**Any later step.** Suppose $\boldsymbol\theta = \sum_i \beta_i\boldsymbol\phi(\mathbf{x}^{(i)})$ before the step. Then
+
+$$
+\boldsymbol\theta + \eta\sum_i \left(y^{(i)} - \boldsymbol\theta^\top\boldsymbol\phi(\mathbf{x}^{(i)})\right)\boldsymbol\phi(\mathbf{x}^{(i)})
+= \sum_i \underbrace{\left(\beta_i + \eta\left(y^{(i)} - \boldsymbol\theta^\top\boldsymbol\phi(\mathbf{x}^{(i)})\right)\right)}_{\text{the new } \beta_i}\boldsymbol\phi(\mathbf{x}^{(i)}) ,
+$$
+
+which has the same form. So the form survives every step.
+
+**Does the start have to be zero?** No. Any start that is itself a weighted sum of the training features works: the induction only needs the starting point to have the right form. The set of all such weighted sums is called the *span* of the training features. A start outside the span isn't fatal either. Each step adds only combinations of the training features, so whatever part of $\boldsymbol\theta^{(0)}$ lies outside the span is never changed. It rides along: it has no effect on the predictions for the training inputs, but it does add to the predictions for new ones. Zero is the simplest choice. With an L2 penalty the conclusion gets stronger still: the *best* $\boldsymbol\theta$ has the form of @eq-kernels-svm-span, whatever algorithm finds it. That's the representer theorem, coming up in @sec-kernels-svm-kernel-svm.
+:::
+
+Now let's update the $\beta_i$ directly. The derivation gives the new $\beta_i$ as $\beta_i + \eta\,(y^{(i)} - \boldsymbol\theta^\top\boldsymbol\phi(\mathbf{x}^{(i)}))$, but that still uses $\boldsymbol\theta$, a $p$-dimensional vector. If we rebuilt $\boldsymbol\theta$ at every step, we'd have saved nothing. So substitute @eq-kernels-svm-span for $\boldsymbol\theta$:
+
+$$
+\boldsymbol\theta^\top\boldsymbol\phi(\mathbf{x}^{(i)}) = \Big(\sum_{j=1}^{n}\beta_j\,\boldsymbol\phi(\mathbf{x}^{(j)})\Big)^{\!\top}\boldsymbol\phi(\mathbf{x}^{(i)}) = \sum_{j=1}^{n}\beta_j\,\big\langle\boldsymbol\phi(\mathbf{x}^{(j)}), \boldsymbol\phi(\mathbf{x}^{(i)})\big\rangle ,
+$$
+
+where $\langle\mathbf{a}, \mathbf{b}\rangle = \mathbf{a}^\top\mathbf{b}$ is the inner product, another name for the dot product. The update becomes
+
+$$
+\beta_i := \beta_i + \eta\Big(y^{(i)} - \sum_{j=1}^{n}\beta_j\,\big\langle\boldsymbol\phi(\mathbf{x}^{(j)}), \boldsymbol\phi(\mathbf{x}^{(i)})\big\rangle\Big), \qquad i = 1, \dots, n .
+$$ {#eq-kernels-svm-beta-update}
+
+$\boldsymbol\theta$ is gone. Every $\beta_i$ is updated at the same time, using the old values of all the $\beta_j$. That's what batch gradient descent does, and updating them one at a time in place would be a different algorithm. But we still have inner products between $p$-dimensional vectors, and computing each one costs $O(p)$. Two things rescue us.
+
+1. **The inner products never change.** They depend only on the training inputs, not on $\boldsymbol\beta$. So compute all $n^2$ of them once, before training, and look them up afterwards.
+2. **For the right feature maps, an inner product is cheap.** We choose $\boldsymbol\phi$ so that $\langle\boldsymbol\phi(\mathbf{x}), \boldsymbol\phi(\mathbf{z})\rangle$ can be computed from $\mathbf{x}$ and $\mathbf{z}$ directly, without building either feature vector.
+
+Point 2 is the heart of the matter, so let's check it on the cubic map with ordered products. Its inner product is a sum over every entry:
+
+$$
+\big\langle\boldsymbol\phi(\mathbf{x}), \boldsymbol\phi(\mathbf{z})\big\rangle = 1 + \sum_{i=1}^{d}x_iz_i + \sum_{i=1}^{d}\sum_{j=1}^{d}(x_ix_j)(z_iz_j) + \sum_{i=1}^{d}\sum_{j=1}^{d}\sum_{k=1}^{d}(x_ix_jx_k)(z_iz_jz_k) .
+$$
+
+Take the double sum. Regroup each term as $(x_iz_i)(x_jz_j)$, and the sum splits into two separate sums:
+
+$$
+\sum_{i=1}^{d}\sum_{j=1}^{d}(x_iz_i)(x_jz_j) = \Big(\sum_{i=1}^{d}x_iz_i\Big)\Big(\sum_{j=1}^{d}x_jz_j\Big) = \left(\mathbf{x}^\top\mathbf{z}\right)^2 .
+$$
+
+The triple sum splits the same way, into $(\mathbf{x}^\top\mathbf{z})^3$. (This is where counting $x_ix_j$ and $x_jx_i$ separately pays off: the full double sum is what factors.) So
+
+$$
+\big\langle\boldsymbol\phi(\mathbf{x}), \boldsymbol\phi(\mathbf{z})\big\rangle = 1 + \mathbf{x}^\top\mathbf{z} + \left(\mathbf{x}^\top\mathbf{z}\right)^2 + \left(\mathbf{x}^\top\mathbf{z}\right)^3 .
+$$
+
+Computing $\mathbf{x}^\top\mathbf{z}$ takes $d$ multiplications. After that, the three powers are arithmetic on a single number. The cost has dropped from $O(d^3)$ to $O(d)$. Try it with $\mathbf{x} = (1, 2)$ and $\mathbf{z} = (3, 1)$. Then $\mathbf{x}^\top\mathbf{z} = 3 + 2 = 5$, and the inner product is $1 + 5 + 25 + 125 = 156$. Building the two 15-entry feature vectors and multiplying them out gives the same 156, with a lot more work.
+
+```{python}
+#| include: false
+def ordered_cubic_map(v):
+    """All ordered products of degree 0 to 3: 1 + d + d^2 + d^3 entries."""
+    deg1 = v
+    deg2 = np.outer(v, v).ravel()
+    deg3 = np.einsum("i,j,k->ijk", v, v, v).ravel()
+    return np.r_[1.0, deg1, deg2, deg3]
+
+x_ex, z_ex = np.array([1.0, 2.0]), np.array([3.0, 1.0])
+assert len(ordered_cubic_map(x_ex)) == 15
+assert np.isclose(ordered_cubic_map(x_ex) @ ordered_cubic_map(z_ex), 156)
+s_ex = x_ex @ z_ex
+assert s_ex == 5 and 1 + s_ex + s_ex ** 2 + s_ex ** 3 == 156
+rng_c = np.random.default_rng(5)
+for _ in range(20):                                          # the identity holds in general
+    a, c = rng_c.normal(size=4), rng_c.normal(size=4)
+    assert np.isclose(ordered_cubic_map(a) @ ordered_cubic_map(c), 1 + a @ c + (a @ c) ** 2 + (a @ c) ** 3)
+```
+
+A function that computes the inner product of two feature vectors straight from the inputs is called a **kernel**:
+
+$$
+K(\mathbf{x}, \mathbf{z}) = \big\langle\boldsymbol\phi(\mathbf{x}), \boldsymbol\phi(\mathbf{z})\big\rangle, \qquad K: \mathbb{R}^d \times \mathbb{R}^d \to \mathbb{R} .
+$$
+
+The cubic map's kernel is $K(\mathbf{x}, \mathbf{z}) = 1 + \mathbf{x}^\top\mathbf{z} + (\mathbf{x}^\top\mathbf{z})^2 + (\mathbf{x}^\top\mathbf{z})^3$. And the table of all $n^2$ inner products from point 1 is the *kernel matrix*, or *Gram matrix*, $\mathbf{K} \in \mathbb{R}^{n \times n}$, with entries
+
+$$
+K_{ij} = K(\mathbf{x}^{(i)}, \mathbf{x}^{(j)}), \qquad i, j = 1, \dots, n .
+$$
+
+(The bold $\mathbf{K}$ is the matrix and the plain $K$ is the function.) With it, the whole algorithm fits in three steps:
+
+1. **Precompute** $\mathbf{K}$: $n^2$ kernel evaluations at $O(d)$ each, so $O(n^2 d)$.
+2. **Initialize** $\boldsymbol\beta = \mathbf{0} \in \mathbb{R}^n$.
+3. **Loop.** In matrix form, @eq-kernels-svm-beta-update is $\boldsymbol\beta := \boldsymbol\beta + \eta\,(\mathbf{y} - \mathbf{K}\boldsymbol\beta)$. One step is a matrix-vector product, $O(n^2)$, and $T$ steps cost $O(n^2 T)$.
+
+Nothing in it depends on $p$. The feature map has disappeared from the computation. We never build a feature vector, and we never store $\boldsymbol\theta$.
+
+**Making predictions.** For a new input $\mathbf{x}$, the prediction is $\boldsymbol\theta^\top\boldsymbol\phi(\mathbf{x})$. Substitute @eq-kernels-svm-span once more:
+
+$$
+h(\mathbf{x}) = \boldsymbol\theta^\top\boldsymbol\phi(\mathbf{x}) = \sum_{i=1}^{n}\beta_i\,\big\langle\boldsymbol\phi(\mathbf{x}^{(i)}), \boldsymbol\phi(\mathbf{x})\big\rangle = \sum_{i=1}^{n}\beta_i\, K(\mathbf{x}^{(i)}, \mathbf{x}) .
+$$ {#eq-kernels-svm-kernel-prediction}
+
+There's a price. To predict, you need the training inputs themselves, every $\mathbf{x}^{(i)}$ whose $\beta_i$ isn't zero, and one kernel evaluation with each. For least squares that's usually all of them, so a prediction costs $O(nd)$. Models built this way are a bit like nearest-neighbor methods: they keep the training data around and compare new inputs with it. SVMs improve on this, because many of their coefficients turn out to be exactly zero, and only the support vectors have to be kept (@sec-kernels-svm-dual).
+
+That's the kernel trick in full. **If an algorithm uses the feature vectors only through inner products, replace every inner product with a kernel evaluation, and you never have to build or store the feature map.** It applies to least squares, as we just saw, and to SVMs, ridge regression, logistic regression, principal component analysis (kernel PCA, in @sec-dim-reduction) and more. In @sec-kernels-svm-code you'll run the three-step algorithm next to plain gradient descent on the explicit features and see the two give the same predictions at every step.
+
+#### Where it converges, and kernel ridge regression
+
+Run the loop to convergence and you get the least-squares fit in feature space. What that looks like depends on how the number of features compares with the number of examples.
+
+- **Fewer features than examples**, as in our cubic example. $\mathbf{K}$ is $20 \times 20$, but its rank is only 4, the number of features, so it can't be inverted. There's a single least-squares fit, and gradient descent finds it, as @sec-kernels-svm-code shows. (The fit, that is: $\boldsymbol\theta = \boldsymbol\Phi^\top\boldsymbol\beta$ and every prediction converge, but $\boldsymbol\beta$ itself keeps drifting in directions that $\mathbf{K}$ maps to zero, which change neither. If your $\boldsymbol\beta$ grows while the predictions stay put, that's why.)
+- **More features than examples**, as with a big polynomial map or the RBF kernel below. Now $\mathbf{K}$ is usually invertible, the loop converges to $\boldsymbol\beta = \mathbf{K}^{-1}\mathbf{y}$, and the model fits every training point exactly. (There are many exact fits, and gradient descent from zero finds the one with the smallest $\lVert\boldsymbol\theta\rVert$, because it only ever adds weighted sums of the training features. That's the implicit regularization of @sec-generalization-implicit.)
+
+An exact fit to noisy data is rarely what you want, so in practice you add an L2 penalty. That gives *kernel ridge regression*:
+
+$$
+\min_{\boldsymbol\theta}\ \sum_{i=1}^{n}\left(y^{(i)} - \boldsymbol\theta^\top\boldsymbol\phi(\mathbf{x}^{(i)})\right)^2 + \lambda\lVert\boldsymbol\theta\rVert_2^2
+\quad\Longrightarrow\quad
+\boldsymbol\beta = \left(\mathbf{K} + \lambda\mathbf{I}\right)^{-1}\mathbf{y} .
+$$ {#eq-kernels-svm-kernel-ridge}
+
+You predict with @eq-kernels-svm-kernel-prediction as before. The derivation is short, if you know ridge regression's closed form (@eq-generalization-ridge).
+
+::: {.callout-note title="Derivation: kernel ridge regression" collapse="true"}
+Stack the feature vectors as the rows of a matrix $\boldsymbol\Phi \in \mathbb{R}^{n \times p}$, so that row $i$ is $\boldsymbol\phi(\mathbf{x}^{(i)})^\top$. Then $\mathbf{K} = \boldsymbol\Phi\boldsymbol\Phi^\top$, because entry $(i, j)$ of that product is the inner product of rows $i$ and $j$. Ridge regression on these features has the closed form
+
+$$
+\boldsymbol\theta = \left(\boldsymbol\Phi^\top\boldsymbol\Phi + \lambda\mathbf{I}_p\right)^{-1}\boldsymbol\Phi^\top\mathbf{y},
+$$
+
+which needs a $p \times p$ inverse. Now a small identity. Multiplying out both sides shows that $(\boldsymbol\Phi^\top\boldsymbol\Phi + \lambda\mathbf{I}_p)\boldsymbol\Phi^\top = \boldsymbol\Phi^\top(\boldsymbol\Phi\boldsymbol\Phi^\top + \lambda\mathbf{I}_n)$: both equal $\boldsymbol\Phi^\top\boldsymbol\Phi\boldsymbol\Phi^\top + \lambda\boldsymbol\Phi^\top$. Multiply on the left by $(\boldsymbol\Phi^\top\boldsymbol\Phi + \lambda\mathbf{I}_p)^{-1}$ and on the right by $(\boldsymbol\Phi\boldsymbol\Phi^\top + \lambda\mathbf{I}_n)^{-1}$, and you get
+
+$$
+\left(\boldsymbol\Phi^\top\boldsymbol\Phi + \lambda\mathbf{I}_p\right)^{-1}\boldsymbol\Phi^\top = \boldsymbol\Phi^\top\left(\boldsymbol\Phi\boldsymbol\Phi^\top + \lambda\mathbf{I}_n\right)^{-1} .
+$$
+
+So $\boldsymbol\theta = \boldsymbol\Phi^\top(\mathbf{K} + \lambda\mathbf{I}_n)^{-1}\mathbf{y}$. Read it as $\boldsymbol\theta = \boldsymbol\Phi^\top\boldsymbol\beta = \sum_i \beta_i\boldsymbol\phi(\mathbf{x}^{(i)})$ with $\boldsymbol\beta = (\mathbf{K} + \lambda\mathbf{I}_n)^{-1}\mathbf{y}$: the weighted-sum form of @eq-kernels-svm-span again, now for the optimum. The $p \times p$ inverse has become an $n \times n$ one, which only needs the kernel matrix. Both inverses exist for any $\lambda > 0$. For any nonzero vector $\mathbf{a}$, $\mathbf{a}^\top(\boldsymbol\Phi\boldsymbol\Phi^\top + \lambda\mathbf{I})\mathbf{a} = \lVert\boldsymbol\Phi^\top\mathbf{a}\rVert^2 + \lambda\lVert\mathbf{a}\rVert^2 > 0$, so the matrix sends no nonzero vector to zero, and the same argument works for $\boldsymbol\Phi^\top\boldsymbol\Phi + \lambda\mathbf{I}$.
+:::
+
+```{python}
+#| include: false
+# Kernel ridge two ways on the cubic example: the p x p primal and the n x n dual agree.
+lam_kr = 0.5
+theta_primal = np.linalg.solve(PHI1D.T @ PHI1D + lam_kr * np.eye(4), PHI1D.T @ Y1D)
+K_cubic = PHI1D @ PHI1D.T
+beta_dual = np.linalg.solve(K_cubic + lam_kr * np.eye(20), Y1D)
+np.testing.assert_allclose(PHI1D.T @ beta_dual, theta_primal, rtol=1e-9, atol=1e-9)
+np.testing.assert_allclose(K_cubic, 1 + np.outer(X1D, X1D) + np.outer(X1D, X1D) ** 2 + np.outer(X1D, X1D) ** 3)
+assert K_cubic.shape == (20, 20) and np.linalg.matrix_rank(K_cubic) == 4         # rank = number of features
+ev_K, ev_P = np.sort(np.linalg.eigvalsh(K_cubic))[-4:], np.sort(np.linalg.eigvalsh(PHI1D.T @ PHI1D))
+np.testing.assert_allclose(ev_K, ev_P, rtol=1e-9)                                  # same nonzero eigenvalues
+```
+
+**What it all costs.** The kernel trick doesn't make everything cheaper. It swaps a dependence on the number of features, $p$, for a dependence on the number of *pairs* of examples, $n^2$:
+
+| | Explicit features | Kernel trick |
+|---|---|---|
+| What you store | $\boldsymbol\theta$: $p$ numbers | $\boldsymbol\beta$: $n$ numbers, plus the training inputs |
+| Setup | build $\boldsymbol\Phi$: $O(np)$ | build $\mathbf{K}$: $O(n^2 d)$ |
+| One gradient step | $O(np)$ | $O(n^2)$ |
+| Closed-form ridge | $O(np^2 + p^3)$ | $O(n^3)$ |
+| Memory | $O(np)$ | $O(n^2)$ |
+| One prediction | $O(p)$, plus building $\boldsymbol\phi(\mathbf{x})$ | $O(nd)$ |
+| Wins when | $p$ is modest | $p$ is huge or infinite, and $n$ is moderate |
+
+You'll sometimes hear that kernel methods are rarely used in practice because they cost $O(n^2)$ where plain linear regression costs $O(n)$. That comparison is fair only when the feature space is small enough to build. When it isn't, the explicit version can't run at all. The honest summary is the last row: kernels win when $p$ is much larger than $n$, and they run out of steam when $n$ reaches the hundreds of thousands, since an $n \times n$ matrix with $n = 10^5$ already takes 80 GB. @sec-kernels-svm-scale shows how practitioners get around that.
+
+```{python}
+#| include: false
+assert (10 ** 5) ** 2 * 8 / 1e9 == 80                       # GB for a float64 Gram matrix with n = 1e5
+```
+
+### Which functions are kernels? {#sec-kernels-svm-valid}
+
+So far we started from a feature map and found its kernel. In practice you usually go the other way: pick a kernel, a function that measures how similar two inputs are, and never write down the feature map at all. In other words: instead of choosing the transformation of $\mathbf{x}$, choose the kernel directly. (The transformation is usually nonlinear, as $x \mapsto (x, x^2)$ was. The model is linear in the features, not in the inputs.) But that raises a question: which functions of two inputs are inner products of *some* feature map?
+
+#### The polynomial kernel
+
+The most common polynomial kernel has a constant $c \geq 0$ and a degree $k$:
+
+$$
+K(\mathbf{x}, \mathbf{z}) = \left(\mathbf{x}^\top\mathbf{z} + c\right)^k .
+$$ {#eq-kernels-svm-poly}
+
+It costs one dot product, one addition and one power. Which features does it compute? Expand the case $k = 2$:
+
+$$
+\left(\mathbf{x}^\top\mathbf{z} + c\right)^2 = \left(\mathbf{x}^\top\mathbf{z}\right)^2 + 2c\,\mathbf{x}^\top\mathbf{z} + c^2
+= \sum_{i=1}^{d}\sum_{j=1}^{d}(x_ix_j)(z_iz_j) + \sum_{i=1}^{d}\left(\sqrt{2c}\,x_i\right)\left(\sqrt{2c}\,z_i\right) + c \cdot c .
+$$
+
+Each term is a product of a number that depends only on $\mathbf{x}$ and the same number computed from $\mathbf{z}$. So the feature map lists all of them:
+
+$$
+\boldsymbol\phi(\mathbf{x}) = \left(x_1x_1,\ x_1x_2,\ \dots,\ x_dx_d,\ \sqrt{2c}\,x_1,\ \dots,\ \sqrt{2c}\,x_d,\ c\right).
+$$
+
+Every product $x_ix_j$ is there, the cross terms as well as the squares, with $d^2 + d + 1$ entries in all. If you merge $x_ix_j$ with $x_jx_i$ into one feature $\sqrt{2}\,x_ix_j$, you get the distinct version with $\binom{d+2}{2}$ entries. For two inputs that's
+
+$$
+\boldsymbol\phi(\mathbf{x}) = \left(x_1^2,\ x_2^2,\ \sqrt{2}\,x_1x_2,\ \sqrt{2c}\,x_1,\ \sqrt{2c}\,x_2,\ c\right).
+$$
+
+It's the same six features as the quadratic map at the start of the chapter, with some weights. Those weights matter. The constant $c$ sets how much the lower-degree terms count against the highest-degree ones. With $c = 0$ you get a *homogeneous* kernel, $(\mathbf{x}^\top\mathbf{z})^k$, which keeps only the monomials of degree exactly $k$. (scikit-learn's `SVC(kernel="poly")` computes $(\gamma\,\mathbf{x}^\top\mathbf{z} + c)^k$ with $c$ set by `coef0`, which defaults to 0, so you get the homogeneous kernel unless you set it.) The weights also show that the cubic kernel we derived, $1 + s + s^2 + s^3$ with $s = \mathbf{x}^\top\mathbf{z}$, is not the polynomial kernel $(s + 1)^3 = 1 + 3s + 3s^2 + s^3$. Both are valid kernels, with the same monomials weighted differently.
+
+Let's check the two-input version on numbers. Take $\mathbf{x} = (1, 2)$, $\mathbf{z} = (3, -1)$ and $c = 1$. The kernel gives $(3 - 2 + 1)^2 = 4$. The feature vectors are $\boldsymbol\phi(\mathbf{x}) = (1, 4, 2\sqrt{2}, \sqrt{2}, 2\sqrt{2}, 1)$ and $\boldsymbol\phi(\mathbf{z}) = (9, 1, -3\sqrt{2}, 3\sqrt{2}, -\sqrt{2}, 1)$, and their dot product is $9 + 4 - 12 + 6 - 4 + 1 = 4$. Same answer.
+
+```{python}
+#| include: false
+def quad_map(v, c):
+    """Distinct-monomial feature map of (x^T z + c)^2 for two inputs."""
+    x1, x2 = v
+    return np.array([x1 ** 2, x2 ** 2, np.sqrt(2) * x1 * x2, np.sqrt(2 * c) * x1, np.sqrt(2 * c) * x2, c])
+
+xq, zq = np.array([1.0, 2.0]), np.array([3.0, -1.0])
+assert np.isclose((xq @ zq + 1) ** 2, 4)
+np.testing.assert_allclose(quad_map(xq, 1), [1, 4, 2 * np.sqrt(2), np.sqrt(2), 2 * np.sqrt(2), 1])
+np.testing.assert_allclose(quad_map(zq, 1), [9, 1, -3 * np.sqrt(2), 3 * np.sqrt(2), -np.sqrt(2), 1])
+assert np.isclose(quad_map(xq, 1) @ quad_map(zq, 1), 4)
+for _ in range(20):
+    a, c = rng_c.normal(size=2), rng_c.normal(size=2)
+    cc = rng_c.uniform(0, 3)
+    assert np.isclose(quad_map(a, cc) @ quad_map(c, cc), (a @ c + cc) ** 2)
+assert comb(2 + 2, 2) == 6 and np.allclose(np.poly1d([1, 1]) ** 3, [1, 3, 3, 1])
+```
+
+#### Valid kernels
+
+We call $K$ a **valid kernel**, or a *Mercer kernel*, if there **exists** a feature map $\boldsymbol\phi$ such that $K(\mathbf{x}, \mathbf{z}) = \boldsymbol\phi(\mathbf{x})^\top\boldsymbol\phi(\mathbf{z})$ for all $\mathbf{x}$ and $\mathbf{z}$. You don't have to know $\boldsymbol\phi$, or be able to write it down. It only has to exist, possibly with infinitely many features. Why care? The algorithms in this chapter assume that $K$ is an inner product. If it isn't, the SVM's training problem can stop being convex, and the solver's answer may mean nothing.
+
+Here's a property every valid kernel must have. Take any $n$ points and build their kernel matrix $\mathbf{K}$. Stack their feature vectors as the rows of $\boldsymbol\Phi$, as in the kernel ridge derivation, and $\mathbf{K} = \boldsymbol\Phi\boldsymbol\Phi^\top$. (Only for the *linear* kernel, $K(\mathbf{x}, \mathbf{z}) = \mathbf{x}^\top\mathbf{z}$, is this the familiar $\mathbf{X}\mathbf{X}^\top$, an $(n \times d)$ matrix times a $(d \times n)$ one.) Two consequences follow.
+
+- **$\mathbf{K}$ is symmetric**, since $\boldsymbol\phi(\mathbf{x})^\top\boldsymbol\phi(\mathbf{z}) = \boldsymbol\phi(\mathbf{z})^\top\boldsymbol\phi(\mathbf{x})$.
+- **$\mathbf{K}$ is positive semidefinite (PSD)**: $\mathbf{a}^\top\mathbf{K}\mathbf{a} \geq 0$ for every vector $\mathbf{a} \in \mathbb{R}^n$. The proof is one line:
+
+$$
+\mathbf{a}^\top\mathbf{K}\mathbf{a} = \sum_{i=1}^{n}\sum_{j=1}^{n}a_ia_j\,\boldsymbol\phi(\mathbf{x}^{(i)})^\top\boldsymbol\phi(\mathbf{x}^{(j)}) = \Big\lVert\sum_{i=1}^{n}a_i\,\boldsymbol\phi(\mathbf{x}^{(i)})\Big\rVert_2^2 \geq 0 .
+$$
+
+  A squared length can't be negative. Equivalently, all the eigenvalues of $\mathbf{K}$ are $\geq 0$.
+
+So a valid kernel gives a symmetric PSD kernel matrix on every set of points. The remarkable fact is that the converse holds too.
+
+::: {.callout-important title="Mercer's theorem (finite-set form)"}
+A function $K: \mathbb{R}^d \times \mathbb{R}^d \to \mathbb{R}$ is a valid kernel **if and only if**, for every finite set of points $\mathbf{x}^{(1)}, \dots, \mathbf{x}^{(n)}$, its kernel matrix is symmetric and positive semidefinite.
+:::
+
+This is the form stated in the CS229 notes [@ma-ng-cs229-2026]. The "only if" half is the one-line proof above. The "if" half is the useful one. To show that a function is a kernel, you never have to find its feature map: it's enough to show that its kernel matrices are always symmetric PSD, or to build the function out of kernels you already trust.
+
+::: {.callout-note title="Going deeper: where the feature map comes from" collapse="true"}
+On a finite set of points, the "if" direction is constructive. Eigendecompose the kernel matrix, $\mathbf{K} = \mathbf{U}\mathbf{M}\mathbf{U}^\top$, where $\mathbf{M}$ is the diagonal matrix of eigenvalues $\mu_1, \dots, \mu_n$. They're all $\geq 0$, because $\mathbf{K}$ is PSD, so their square roots exist. Use row $i$ of $\mathbf{U}\mathbf{M}^{1/2}$ as the feature vector of point $i$. Then the dot product of rows $i$ and $j$ is entry $(i, j)$ of $\mathbf{U}\mathbf{M}^{1/2}\mathbf{M}^{1/2}\mathbf{U}^\top = \mathbf{K}$, which is $K(\mathbf{x}^{(i)}, \mathbf{x}^{(j)})$, as required. A negative eigenvalue would need a negative square, which is why the PSD condition is exactly the right one.
+
+For a whole input space, the construction builds a space of functions in which $K(\mathbf{x}, \cdot)$ plays the role of $\boldsymbol\phi(\mathbf{x})$, the *reproducing kernel Hilbert space* (RKHS) of $K$. This correspondence between PSD kernels and Hilbert spaces is the Moore–Aronszajn theorem [@aronszajn1950theory]. Mercer's original theorem is the continuous version: a continuous symmetric kernel on a closed, bounded domain whose integral operator is positive has an expansion $K(\mathbf{x}, \mathbf{z}) = \sum_k \mu_k e_k(\mathbf{x})e_k(\mathbf{z})$ with $\mu_k \geq 0$, so $\boldsymbol\phi(\mathbf{x}) = (\sqrt{\mu_k}\,e_k(\mathbf{x}))_k$ [@mercer1909functions]. Machine learning uses "Mercer's theorem" loosely for all of this.
+:::
+
+```{python}
+#| include: false
+# The finite-set construction: eigendecompose K and read the features off U Lambda^(1/2).
+pts = rng_c.normal(size=(7, 3))
+K_poly = (pts @ pts.T + 1) ** 3
+lam_e, U_e = np.linalg.eigh(K_poly)
+assert lam_e.min() > -1e-9                                            # PSD, up to rounding
+feats = U_e * np.sqrt(np.clip(lam_e, 0, None))
+np.testing.assert_allclose(feats @ feats.T, K_poly, atol=1e-8)
+```
+
+#### Building new kernels from old ones
+
+The "if" direction gives a toolkit. If $K_1$ and $K_2$ are valid kernels, so are the following:
+
+- **Sums:** $K_1 + K_2$. The kernel matrices add, and the sum of two PSD matrices is PSD. (The feature map stacks the two feature vectors on top of each other.)
+- **Positive multiples:** $aK_1$ for any $a > 0$.
+- **Products:** $K_1K_2$. The feature map holds every product of a feature of $K_1$ with a feature of $K_2$. (In matrix terms, the elementwise product of two PSD matrices is PSD, which is the Schur product theorem.)
+- **Rescaling by a function:** $f(\mathbf{x})K_1(\mathbf{x}, \mathbf{z})f(\mathbf{z})$ for any real function $f$. The feature map is $f(\mathbf{x})\boldsymbol\phi_1(\mathbf{x})$.
+- **Polynomials and exponentials:** any polynomial in $K_1$ with nonnegative coefficients, and $\exp(K_1)$, which is a limit of such polynomials.
+- **A transformed input:** $K_1(\psi(\mathbf{x}), \psi(\mathbf{z}))$ for any function $\psi$.
+
+The polynomial kernel follows at once. $\mathbf{x}^\top\mathbf{z}$ is a kernel (with $\boldsymbol\phi(\mathbf{x}) = \mathbf{x}$), and so is the constant $c \geq 0$ (with the one feature $\sqrt{c}$). Their sum is a kernel, and its $k$-th power is a product of $k$ kernels.
+
+Differences are *not* on the list. $K_1 - K_2$ can fail: take $K_1(\mathbf{x}, \mathbf{z}) = \mathbf{x}^\top\mathbf{z}$ and $K_2 = 2K_1$, and their difference, $-\mathbf{x}^\top\mathbf{z}$, gives $K(\mathbf{x}, \mathbf{x}) = -\lVert\mathbf{x}\rVert^2 < 0$, a feature vector with a negative squared length. The same quick test exposes plenty of plausible-looking similarity functions. The squared distance $\lVert\mathbf{x} - \mathbf{z}\rVert^2$ is zero on the diagonal, so two distinct points have the kernel matrix $\begin{pmatrix} 0 & s \\ s & 0 \end{pmatrix}$, where $s > 0$ is their squared distance. Try the vector $\mathbf{a} = (1, -1)$: $\mathbf{a}^\top\mathbf{K}\mathbf{a} = 0 - s - s + 0 = -2s < 0$. Not PSD, so not a kernel. (In eigenvalue terms, the matrix has eigenvalues $s$ and $-s$.) And the *sigmoid kernel* $\tanh(\gamma\,\mathbf{x}^\top\mathbf{z} + r)$, offered by many libraries for historical reasons, isn't PSD for many settings of $\gamma$ and $r$.
+
+```{python}
+#| include: false
+# Not kernels: the squared distance, a difference of kernels, and the sigmoid kernel with these settings.
+two = np.array([[0.0, 1.0], [2.0, 1.0]])
+D2 = ((two[:, None, :] - two[None, :, :]) ** 2).sum(-1)
+np.testing.assert_allclose(np.linalg.eigvalsh(D2), [-4, 4])
+cloud = rng_c.normal(size=(30, 2))
+assert np.linalg.eigvalsh(-(cloud @ cloud.T)).min() < 0
+assert np.linalg.eigvalsh(np.tanh(1.0 * cloud @ cloud.T + 1.0)).min() < -1e-3
+# Sums and products of kernels stay PSD
+K_a, K_b = cloud @ cloud.T, np.exp(-((cloud[:, None] - cloud[None]) ** 2).sum(-1))
+for M in (K_a + K_b, K_a * K_b, np.exp(K_a / 10)):
+    assert np.linalg.eigvalsh(M).min() > -1e-8 * np.abs(M).max()
+```
+
+### The Gaussian (RBF) kernel {#sec-kernels-svm-rbf}
+
+The most widely used kernel of all is the *Gaussian* kernel, also called the *radial basis function* (RBF) kernel:
+
+$$
+K(\mathbf{x}, \mathbf{z}) = \exp\left(-\frac{\lVert\mathbf{x} - \mathbf{z}\rVert_2^2}{2\sigma^2}\right) = \exp\left(-\gamma\,\lVert\mathbf{x} - \mathbf{z}\rVert_2^2\right), \qquad \gamma = \frac{1}{2\sigma^2} .
+$$ {#eq-kernels-svm-rbf}
+
+In words: square the distance between the two inputs, scale it, and take $e$ to minus that. The result is a similarity score. It's 1 when $\mathbf{x} = \mathbf{z}$, and it falls toward 0 as they move apart. The width $\sigma$ (here a length, not the sigmoid function) sets the distance scale: at a distance of $\sigma$ the kernel is $e^{-1/2} = 0.61$, at $2\sigma$ it's $e^{-2} = 0.14$, and at $3\sigma$ it's $e^{-4.5} = 0.011$. scikit-learn parameterizes it by $\gamma = 1/(2\sigma^2)$ instead, so a *larger* $\gamma$ means a *narrower* kernel. "Radial" means that it depends only on the distance between the points, not on where they are.
+
+```{python}
+#| include: false
+np.testing.assert_allclose([np.exp(-0.5), np.exp(-2), np.exp(-4.5)], [0.61, 0.14, 0.011], atol=5e-3)
+```
+
+Plug the RBF kernel into @eq-kernels-svm-kernel-prediction, and the prediction is a sum of bumps:
+
+$$
+h(\mathbf{x}) = \sum_{i=1}^{n}\beta_i\,\exp\left(-\gamma\,\lVert\mathbf{x} - \mathbf{x}^{(i)}\rVert_2^2\right) .
+$$
+
+Each training point puts a bell-shaped bump on top of itself, scaled by its coefficient $\beta_i$, and the model adds up the bumps. Near a training point, its bump dominates; far from all of them, the prediction fades to zero. So $\gamma$ controls how local the model is, as @fig-kernels-svm-rbf shows. With a small $\gamma$ the bumps are wide and overlap a lot, and the fit is smooth, perhaps too smooth. With a large $\gamma$ the bumps are narrow, every point gets its own spike, and the fit chases the noise. To read the figure, compare the widths with the spacing of the data. The 25 points are about 0.04 apart, and the widths $\sigma = 1/\sqrt{2\gamma}$ of the three kernels are about 1.3, 0.13 and 0.013: wider than all the data, about three spacings, and less than one spacing.
+
+```{python}
+#| label: fig-kernels-svm-rbf
+#| echo: false
+#| fig-cap: 'Left: the RBF kernel as a function of the distance between two points, for three widths. Right: kernel ridge regression with the same three kernels, fit to 25 noisy points from a sine wave. A small $\gamma$ (wide bumps) gives a fit that is too smooth; a large $\gamma$ (narrow bumps) gives one spike per point, and the prediction drops back toward zero between the points.'
+#| fig-alt: "Left: three decaying curves of the kernel value against distance from 0 to 0.6; the gamma 0.3 curve stays near 1, the gamma 30 curve falls to about 0.3 at distance 0.2, and the gamma 3000 curve drops to zero within 0.05. Right: 25 points along one period of a sine wave, with a too-smooth curve for gamma 0.3 that rises only to about 0.7 and misses the sine's peak and trough, a curve that follows the sine for gamma 30, and a jagged curve with a spike at every point for gamma 3000."
+from sklearn.kernel_ridge import KernelRidge
+
+GAMMAS_RBF = [0.3, 30, 3000]
+fig, (ax_k, ax_f) = plt.subplots(1, 2, figsize=(7.0, 2.7))
+r = np.linspace(0, 0.6, 400)
+for g, color, ls in zip(GAMMAS_RBF, COLORS, ["-", "--", "-."]):
+    ax_k.plot(r, np.exp(-g * r ** 2), color=color, ls=ls, label=f"$\\gamma = {g}$")
+ax_k.set(xlabel="distance between the two points", ylabel="$K(\\mathbf{x}, \\mathbf{z})$", title="the RBF kernel")
+ax_k.legend(frameon=False, loc="center right")
+rng_rbf = np.random.default_rng(1)
+X_SINE = (np.arange(25) + rng_rbf.uniform(size=25)) / 25          # one point in each slice of width 1/25
+Y_SINE = np.sin(2 * np.pi * X_SINE) + rng_rbf.normal(0, 0.25, 25)
+grid1 = np.linspace(0, 1, 500)
+RBF_FITS = {}
+for g, color, ls in zip(GAMMAS_RBF, COLORS, ["-", "--", "-."]):
+    RBF_FITS[g] = KernelRidge(alpha=1e-3, kernel="rbf", gamma=g).fit(X_SINE[:, None], Y_SINE)
+    ax_f.plot(grid1, RBF_FITS[g].predict(grid1[:, None]), color=color, ls=ls, lw=1.2, label=f"$\\gamma = {g}$")
+ax_f.scatter(X_SINE, Y_SINE, s=10, color="black", zorder=3)
+ax_f.set(xlabel="$x$", ylabel="$y$", title="kernel ridge regression, three widths", ylim=(-1.8, 1.8))
+ax_f.legend(frameon=False, fontsize=7)
+plt.show()
+```
+
+```{python}
+#| include: false
+# The figure's claims: gamma 0.3 too smooth, gamma 30 follows the sine, gamma 3000 spiky and near zero between points.
+truth = np.sin(2 * np.pi * grid1)
+err = {g: np.sqrt(np.mean((RBF_FITS[g].predict(grid1[:, None]) - truth) ** 2)) for g in GAMMAS_RBF}
+assert err[30] < err[0.3] and err[30] < err[3000]
+train_err = {g: np.mean((RBF_FITS[g].predict(X_SINE[:, None]) - Y_SINE) ** 2) for g in GAMMAS_RBF}
+assert train_err[3000] < train_err[30] < train_err[0.3]
+gap_pt = 0.5 * (X_SINE[np.argmax(np.diff(X_SINE))] + X_SINE[np.argmax(np.diff(X_SINE)) + 1])   # middle of the widest gap
+i_gap = np.argmax(np.diff(X_SINE))
+assert abs(RBF_FITS[3000].predict([[gap_pt]])[0]) < 0.5 * np.abs(Y_SINE[i_gap:i_gap + 2]).max()
+assert abs(np.exp(-30 * 0.2 ** 2) - 0.3) < 0.01 and np.exp(-3000 * 0.05 ** 2) < 1e-3 and np.exp(-0.3 * 0.6 ** 2) > 0.89
+sigmas = 1 / np.sqrt(2 * np.array(GAMMAS_RBF))
+np.testing.assert_allclose(sigmas, [1.3, 0.13, 0.013], rtol=0.01)
+assert abs(np.mean(np.diff(X_SINE)) - 0.04) < 0.003                                  # points about 0.04 apart
+assert sigmas[0] > 1 and 2.5 < sigmas[1] / 0.04 < 3.5 and sigmas[2] < 0.04             # wider than the data, ~3, < 1 spacing
+```
+
+#### An infinite-dimensional feature map
+
+Which feature map does the RBF kernel compute? An infinite-dimensional one. Here's why, in one dimension.
+
+::: {.callout-note title="Derivation: the RBF kernel's feature map"}
+Expand the square in the exponent, $(x - z)^2 = x^2 - 2xz + z^2$, and split the exponential into three factors:
+
+$$
+e^{-\gamma(x - z)^2} = e^{-\gamma x^2}\, e^{-\gamma z^2}\, e^{2\gamma xz} .
+$$
+
+The first factor depends only on $x$ and the second only on $z$. Expand the third with the Taylor series $e^u = \sum_{j=0}^{\infty} u^j/j!$:
+
+$$
+e^{2\gamma xz} = \sum_{j=0}^{\infty}\frac{(2\gamma)^j x^j z^j}{j!} = \sum_{j=0}^{\infty}\left(\sqrt{\frac{(2\gamma)^j}{j!}}\,x^j\right)\left(\sqrt{\frac{(2\gamma)^j}{j!}}\,z^j\right).
+$$
+
+Every term is again "a number from $x$ times the same number from $z$". So the kernel is the inner product of two infinite vectors,
+
+$$
+\boldsymbol\phi(x) = e^{-\gamma x^2}\left(1,\ \sqrt{2\gamma}\,x,\ \sqrt{\frac{(2\gamma)^2}{2!}}\,x^2,\ \sqrt{\frac{(2\gamma)^3}{3!}}\,x^3,\ \dots\right),
+$$
+
+one feature for every power of $x$. With $d$ inputs, the same argument gives a feature for every monomial of every degree. That also proves the RBF kernel is valid, using the toolkit above: $\exp(2\gamma\,\mathbf{x}^\top\mathbf{z})$ is the exponential of a kernel, and multiplying by $f(\mathbf{x}) = e^{-\gamma\lVert\mathbf{x}\rVert^2}$ on both sides keeps it valid.
+:::
+
+```{python}
+#| include: false
+# Truncating the infinite feature map at 40 terms reproduces the kernel.
+from scipy.special import gammaln
+
+def rbf_features_1d(x, gamma, terms=40):
+    """The first `terms` entries of the 1-D RBF feature map."""
+    k = np.arange(terms)
+    log_w = 0.5 * (k * np.log(2 * gamma) - gammaln(k + 1))
+    return np.exp(-gamma * x ** 2) * np.exp(log_w) * x ** k
+
+for xa, za, g in [(0.3, -1.2, 0.5), (1.5, 2.0, 1.0), (-2.0, 0.7, 0.25)]:
+    assert np.isclose(rbf_features_1d(xa, g) @ rbf_features_1d(za, g), np.exp(-g * (xa - za) ** 2), rtol=1e-10)
+```
+
+The feature space is infinite-dimensional, yet each kernel evaluation costs one distance, $O(d)$. No explicit method could even store $\boldsymbol\theta$ here, which makes the RBF kernel the purest example of the kernel trick. It has another striking property. For distinct points, its kernel matrix is *strictly* positive definite, meaning $\mathbf{a}^\top\mathbf{K}\mathbf{a} > 0$ for every nonzero $\mathbf{a}$, so it's always invertible [@scholkopf2002learning]. With no penalty at all, an RBF model can therefore fit *any* labels on *any* set of distinct training points exactly. That's a lot of capacity, and it's why the penalty and the width have to be tuned on validation data (@sec-kernels-svm-tuning).
+
+```{python}
+#| include: false
+pts_pd = rng_c.normal(size=(40, 3))
+K_pd = np.exp(-0.5 * ((pts_pd[:, None] - pts_pd[None]) ** 2).sum(-1))
+assert np.linalg.eigvalsh(K_pd).min() > 1e-8                          # strictly positive definite here
+beta_any = np.linalg.solve(K_pd, rng_c.normal(size=40))                 # any labels can be fit exactly
+assert np.all(np.isfinite(beta_any))
+```
+
+Other kernels come up less often. The *Laplacian* kernel, $\exp(-\gamma\lVert\mathbf{x} - \mathbf{z}\rVert_1)$, gives rougher functions than the RBF kernel. Gaussian processes, a probabilistic cousin of kernel ridge regression, use the same kernels and a family called Matérn. And kernels aren't limited to vectors: there are string kernels that compare documents or protein sequences by their shared substrings, and graph kernels that compare molecules, with no fixed-length feature vector anywhere in sight [@scholkopf2002learning].
+
+### The maximum-margin classifier {#sec-kernels-svm-margin}
+
+This is the second half of the chapter, and a good place to pause if you're reading in two sittings. From here on we build the support vector machine itself, following the CS229 notes [@ma-ng-cs229-2026] and the original papers [@boser1992training; @cortes1995support].
+
+We're back to classification, with one change of convention. The two classes are labeled $y \in \{-1, +1\}$ instead of $\{0, 1\}$. You'll see why in a moment: it makes "on the correct side" a single condition for both classes. The classifier is linear,
+
+$$
+f(\mathbf{x}) = \mathbf{w}^\top\mathbf{x} + b, \qquad \text{prediction} = \operatorname{sign}\left(f(\mathbf{x})\right),
+$$
+
+with weights $\mathbf{w} \in \mathbb{R}^d$ and an intercept $b$, which SVM texts call the *bias*. We write $b$ separately this time, instead of folding it into the weights with a constant feature, because the SVM will treat it differently: it penalizes $\mathbf{w}$ but not $b$. The *decision boundary* is the set of points where $f(\mathbf{x}) = 0$, a line in two dimensions and a flat *hyperplane* in more.
+
+#### How far is a point from the line?
+
+Take a training example $(\mathbf{x}^{(i)}, y^{(i)})$. It's classified correctly when $f(\mathbf{x}^{(i)})$ has the same sign as $y^{(i)}$, that is, when
+
+$$
+m^{(i)} = y^{(i)}f(\mathbf{x}^{(i)}) = y^{(i)}\left(\mathbf{w}^\top\mathbf{x}^{(i)} + b\right) > 0 .
+$$
+
+That's the payoff of the $\pm 1$ labels: one inequality covers both classes. The quantity $m^{(i)}$ is called the *functional margin* of the example. It's positive for a correct prediction and negative for a mistake, and the larger it is, the more confidently correct the prediction. (CS229 writes it $\hat\gamma^{(i)}$. We'll keep $\gamma$ for the RBF kernel, as scikit-learn does.)
+
+But the functional margin has a flaw. Double $\mathbf{w}$ and $b$, and every $f(\mathbf{x})$ doubles, so every functional margin doubles. Yet the boundary, $2\mathbf{w}^\top\mathbf{x} + 2b = 0$, is the same line as before. A number that changes when nothing real changes can't measure how much room the line leaves.
+
+The fix is to measure the actual *distance* from the point to the boundary. Three facts give it.
+
+1. **$\mathbf{w}$ is perpendicular to the boundary.** Take two points $\mathbf{x}_A$ and $\mathbf{x}_B$ on the boundary. Subtracting $\mathbf{w}^\top\mathbf{x}_A + b = 0$ from $\mathbf{w}^\top\mathbf{x}_B + b = 0$ gives $\mathbf{w}^\top(\mathbf{x}_B - \mathbf{x}_A) = 0$. So $\mathbf{w}$ is orthogonal to every direction that runs along the boundary.
+2. **Walk from the point straight to the boundary.** The shortest path is along the unit normal $\mathbf{w}/\lVert\mathbf{w}\rVert$. If the point $\mathbf{x}$ is at a signed distance $r$ from the boundary, its foot on the boundary is $\mathbf{x}_0 = \mathbf{x} - r\,\mathbf{w}/\lVert\mathbf{w}\rVert$.
+3. **The foot is on the boundary**, so $\mathbf{w}^\top\mathbf{x}_0 + b = 0$. Substituting, $\mathbf{w}^\top\mathbf{x} - r\,\mathbf{w}^\top\mathbf{w}/\lVert\mathbf{w}\rVert + b = 0$. Since $\mathbf{w}^\top\mathbf{w} = \lVert\mathbf{w}\rVert^2$, this says $\mathbf{w}^\top\mathbf{x} + b = r\lVert\mathbf{w}\rVert$.
+
+So the signed distance is $r = f(\mathbf{x})/\lVert\mathbf{w}\rVert$, positive on the side that $\mathbf{w}$ points toward. Multiply by the label to make it positive for correct predictions, and you get the **geometric margin**:
+
+$$
+\rho^{(i)} = \frac{y^{(i)}\left(\mathbf{w}^\top\mathbf{x}^{(i)} + b\right)}{\lVert\mathbf{w}\rVert} = \frac{m^{(i)}}{\lVert\mathbf{w}\rVert} .
+$$ {#eq-kernels-svm-distance}
+
+It's the functional margin divided by the length of $\mathbf{w}$, and doubling $\mathbf{w}$ and $b$ now leaves it unchanged. Let's try numbers. Take the line $x_1 + x_2 - 2.5 = 0$, so $\mathbf{w} = (1, 1)$, $b = -2.5$ and $\lVert\mathbf{w}\rVert = \sqrt{2}$. For the point $(2, 2)$ with label $+1$, $f = 2 + 2 - 2.5 = 1.5$, so its geometric margin is $1.5/\sqrt{2} = 1.06$. For $(1, 0)$ with label $-1$, $f = -1.5$, $m = 1.5$, and the distance is again 1.06. We'll meet this line again in the worked example.
+
+The **margin of the classifier** on a training set is the distance of its closest point: $\rho = \min_i \rho^{(i)}$.
+
+#### The widest street
+
+The maximum-margin classifier picks $\mathbf{w}$ and $b$ to make that smallest distance as large as possible:
+
+$$
+\max_{\mathbf{w}, b}\ \min_{i}\ \frac{y^{(i)}\left(\mathbf{w}^\top\mathbf{x}^{(i)} + b\right)}{\lVert\mathbf{w}\rVert} .
+$$
+
+A max of a min is awkward to optimize. But we have a free choice to exploit. Rescaling $\mathbf{w}$ and $b$ together doesn't move the line, so we may as well pick the scale at which the closest point has a functional margin of exactly 1:
+
+$$
+\min_i\ y^{(i)}\left(\mathbf{w}^\top\mathbf{x}^{(i)} + b\right) = 1 .
+$$
+
+At that scale, the margin is $1/\lVert\mathbf{w}\rVert$. Making $1/\lVert\mathbf{w}\rVert$ large is the same as making $\lVert\mathbf{w}\rVert$ small, which is the same as making $\frac{1}{2}\lVert\mathbf{w}\rVert^2$ small. (Squaring removes the square root, so the function is smooth, and the $\frac{1}{2}$ tidies the derivative. Neither changes where the minimum is.) And requiring every functional margin to be at least 1 does the job of "the smallest one equals 1": if they were all larger than 1 at the optimum, we could shrink $\mathbf{w}$ a little and do better. So the problem becomes the **hard-margin SVM**:
+
+$$
+\min_{\mathbf{w}, b}\ \frac{1}{2}\lVert\mathbf{w}\rVert_2^2
+\quad\text{subject to}\quad y^{(i)}\left(\mathbf{w}^\top\mathbf{x}^{(i)} + b\right) \geq 1, \quad i = 1, \dots, n .
+$$ {#eq-kernels-svm-hard}
+
+Here's the picture behind the formula, which you saw in @fig-kernels-svm-margin. The two parallel lines $f(\mathbf{x}) = +1$ and $f(\mathbf{x}) = -1$ are the edges of a *street*. The constraints say that no training point may stand inside it. The decision boundary, $f(\mathbf{x}) = 0$, runs down the middle. Each edge is at distance $1/\lVert\mathbf{w}\rVert$ from the middle, so the street is $2/\lVert\mathbf{w}\rVert$ wide, and minimizing $\lVert\mathbf{w}\rVert$ widens it as far as the data allow. The points that end up on the edges, with $y^{(i)}f(\mathbf{x}^{(i)}) = 1$, are the support vectors.
+
+This is a *quadratic program*: a quadratic objective with linear constraints. It's convex, so it has no local minima to get stuck in, and because the objective is strictly convex in $\mathbf{w}$, the best $\mathbf{w}$ is unique. Off-the-shelf solvers handle it. If the data can't be separated by a line, though, no $\mathbf{w}$ satisfies all the constraints, and the problem has no solution at all. The next section fixes that.
+
+Why should the widest street be the best one? It's robust: every training point can move by up to the margin without changing sides. Learning theory adds that a wide margin keeps a model's capacity small however many features there are, which is what lets SVMs work in huge kernel feature spaces (box below). And it's a choice more than one algorithm makes. On separable data, plain gradient descent on logistic regression's log loss drifts toward nearly the same maximum-margin line as its weights grow (@sec-generalization-implicit) [@soudry2018implicit]. (Exactly the same, if the intercept is treated as one more weight in both.)
+
+::: {.callout-note title="Going deeper: why a wide margin should generalize" collapse="true"}
+Two of the arguments deserve more detail.
+
+- **Robustness.** Every training point is at least $\rho$ from the boundary. So a test point within distance $\rho$ of a training point lands on the same side as that training point. Small measurement errors don't flip predictions.
+- **Capacity.** Vapnik's statistical learning theory bounds the complexity of a family of classifiers by its *VC dimension*, the largest number of points it can label in every possible way. Hyperplanes in $d$ dimensions have VC dimension $d + 1$, which grows with the number of features. But hyperplanes that must keep a margin $\rho$ from data lying in a ball of radius $R$ have VC dimension at most $\min(R^2/\rho^2, d) + 1$, roughly [@vapnik1998statistical; @burges1998tutorial]. A wide margin keeps the capacity small however many features there are, even infinitely many. That's why maximizing the margin in a huge kernel feature space needn't overfit. (Strictly, the theorem covers a simplified "gap-tolerant" classifier rather than the SVM itself, as Burges points out, so it explains the idea rather than proving it.)
+The bounds themselves are loose in practice, so treat them as intuition, not as predictions of test error.
+:::
+
+### The soft margin {#sec-kernels-svm-soft}
+
+Real data overlap. Even when a line can separate them, one mislabeled point can force a street so narrow that it's useless. The soft-margin SVM [@cortes1995support] allows violations, at a price. Each point gets a *slack variable* $\xi_i \geq 0$ that measures how far it's allowed to intrude:
+
+$$
+\min_{\mathbf{w}, b, \boldsymbol\xi}\ \frac{1}{2}\lVert\mathbf{w}\rVert_2^2 + C\sum_{i=1}^{n}\xi_i
+\quad\text{subject to}\quad y^{(i)}\left(\mathbf{w}^\top\mathbf{x}^{(i)} + b\right) \geq 1 - \xi_i, \quad \xi_i \geq 0 .
+$$ {#eq-kernels-svm-soft}
+
+Each constraint now asks for a functional margin of $1 - \xi_i$ instead of 1. The slack tells you where the point ended up:
+
+- $\xi_i = 0$: on or outside the street, on the correct side. No violation.
+- $0 < \xi_i \leq 1$: inside the street, but still on the correct side of the boundary. ($\xi_i = 1$ puts it exactly on the boundary.)
+- $\xi_i > 1$: on the wrong side of the boundary, a training mistake.
+
+Each mistake has $\xi_i > 1$, so $\sum_i \xi_i$ is at least the number of training mistakes: the total slack is an upper bound on the training error count. The objective trades two goals. The first term wants a wide street; the second wants little total slack. The hyperparameter $C > 0$ sets the exchange rate.
+
+- **A large $C$** makes violations expensive. The SVM narrows the street to keep points out of it, and fits the training data closely. As $C \to \infty$ on separable data, you get the hard margin back.
+- **A small $C$** makes violations cheap. The SVM accepts many points inside a wide street in exchange for a small $\lVert\mathbf{w}\rVert$. That's stronger regularization.
+
+So $C$ is an *inverse* regularization strength, like `C` in scikit-learn's `LogisticRegression`. @fig-kernels-svm-soft shows both regimes on overlapping data.
+
+```{python}
+#| label: fig-kernels-svm-soft
+#| echo: false
+#| fig-cap: 'The soft-margin SVM on two overlapping classes, with a small and a large $C$. Circled points lie exactly on an edge of the street; points marked with a square lie inside the street or on the wrong side. Together they are the support vectors. A small $C$ buys a wide street with many violations; a large $C$ narrows the street.'
+#| fig-alt: "Two panels with the same 50 points, red triangles in the lower left and blue circles in the upper right, overlapping in the middle. Each shows a solid boundary line inside a grey band bounded by dashed lines. Left, small C: the band is very wide and covers most of the middle, with many points marked by squares inside it. Right, large C: the band is narrow, with only a few circled and squared points."
+from sklearn.svm import SVC
+
+rng_soft = np.random.default_rng(7)
+X_SOFT = np.r_[rng_soft.normal([0, 0], 0.8, (25, 2)), rng_soft.normal([2.2, 1.6], 0.8, (25, 2))]
+Y_SOFT = np.r_[-np.ones(25), np.ones(25)]
+SOFT_CS = [0.02, 10.0]
+soft_models, soft_stats = {}, {}
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.2), sharex=True, sharey=True)
+g1, g2 = np.meshgrid(np.linspace(-2.2, 4.4, 300), np.linspace(-2.2, 4.0, 300))
+for ax, C in zip(axes, SOFT_CS):
+    model = SVC(kernel="linear", C=C).fit(X_SOFT, Y_SOFT)
+    soft_models[C] = model
+    alpha = np.abs(model.dual_coef_[0])                 # dual_coef_ holds y_i * alpha_i
+    at_bound = alpha > C * (1 - 1e-6)
+    edge, inside = model.support_[~at_bound], model.support_[at_bound]
+    soft_stats[C] = dict(n_sv=len(model.support_), edge=len(edge), inside=len(inside),
+                         width=2 / np.linalg.norm(model.coef_),
+                         wrong=int(np.sum(model.predict(X_SOFT) != Y_SOFT)))
+    street(ax, model, g1, g2)
+    ax.scatter(*X_SOFT[Y_SOFT < 0].T, marker="^", color=COLORS[1], s=16, zorder=3)
+    ax.scatter(*X_SOFT[Y_SOFT > 0].T, marker="o", color=COLORS[0], s=16, zorder=3)
+    ax.scatter(*X_SOFT[edge].T, s=80, facecolors="none", edgecolors="black", lw=1, zorder=4,
+               label="on an edge")
+    ax.scatter(*X_SOFT[inside].T, s=80, marker="s", facecolors="none", edgecolors="0.45", lw=1, zorder=4,
+               label="inside or wrong side")
+    ax.set(title=f"$C = {C:g}$: street width {soft_stats[C]['width']:.1f}", xlabel="$x_1$", aspect="equal")
+axes[0].set_ylabel("$x_2$")
+handles, labels = axes[1].get_legend_handles_labels()
+fig.legend(handles, labels, loc="lower center", ncol=2, frameon=False, fontsize=7, bbox_to_anchor=(0.5, -0.04))
+plt.show()
+```
+
+```{python}
+#| include: false
+small, large = soft_stats[SOFT_CS[0]], soft_stats[SOFT_CS[1]]
+assert small["width"] > 2 * large["width"] and small["n_sv"] > 2 * large["n_sv"]
+assert small["inside"] > small["edge"]                           # mostly violators with a small C
+# Every point marked "inside" really has y f < 1, and every edge point has y f = 1 (to the solver's tolerance)
+for C in SOFT_CS:
+    m_ = soft_models[C]
+    yf = Y_SOFT * m_.decision_function(X_SOFT)
+    a_ = np.abs(m_.dual_coef_[0])
+    assert np.all(yf[m_.support_[a_ < C * (1 - 1e-6)]] > 1 - 1e-2) and np.all(yf[m_.support_[a_ < C * (1 - 1e-6)]] < 1 + 1e-2)
+    assert np.all(yf[m_.support_[a_ >= C * (1 - 1e-6)]] < 1 + 1e-2)
+```
+
+With $C =$ `{python} f"{SOFT_CS[0]:g}"`, the street is `{python} f"{small['width']:.1f}"` units wide and `{python} small['n_sv']` of the 50 points are support vectors, most of them inside the street. With $C =$ `{python} f"{SOFT_CS[1]:g}"`, the street narrows to `{python} f"{large['width']:.1f}"` and only `{python} large['n_sv']` points are support vectors. On the training points, the small-$C$ line misclassifies `{python} small['wrong']` and the large-$C$ line `{python} large['wrong']`, so training errors can't settle which is better. $C$ is a hyperparameter, and you choose it by cross-validation.
+
+### The hinge loss: an SVM is regularized loss minimization {#sec-kernels-svm-hinge}
+
+The slack variables hide a loss function. For a fixed $\mathbf{w}$ and $b$, what's the best $\xi_i$? The constraints require $\xi_i \geq 0$ and $\xi_i \geq 1 - y^{(i)}f(\mathbf{x}^{(i)})$, and the objective wants each $\xi_i$ as small as possible. So the optimizer sets it to the larger of the two lower bounds:
+
+$$
+\xi_i = \max\left(0,\ 1 - y^{(i)}f(\mathbf{x}^{(i)})\right).
+$$
+
+Substitute that into @eq-kernels-svm-soft, and the constraints disappear:
+
+$$
+\min_{\mathbf{w}, b}\ \frac{1}{2}\lVert\mathbf{w}\rVert_2^2 + C\sum_{i=1}^{n}\max\left(0,\ 1 - y^{(i)}\left(\mathbf{w}^\top\mathbf{x}^{(i)} + b\right)\right).
+$$
+
+The function $\ell_{\text{hinge}}(m) = \max(0, 1 - m)$ of the functional margin $m = y f(\mathbf{x})$ is the **hinge loss**, named for its shape: flat at zero, then a straight line, like a door hinge. Points with $m \geq 1$, safely outside the street, cost nothing. Inside the street the cost rises linearly as the point approaches and then crosses the boundary. For example, $m = 2$ costs 0, $m = 1$ costs 0, $m = 0.4$ costs 0.6, and a mistake with $m = -1$ costs 2.
+
+Now divide the objective by $nC$, which doesn't change the minimizer:
+
+$$
+\min_{\mathbf{w}, b}\ \frac{1}{n}\sum_{i=1}^{n}\ell_{\text{hinge}}\left(y^{(i)}f(\mathbf{x}^{(i)})\right) + \frac{\lambda}{2}\lVert\mathbf{w}\rVert_2^2, \qquad \lambda = \frac{1}{nC} .
+$$ {#eq-kernels-svm-hinge-objective}
+
+That's the familiar shape from @sec-generalization-regularization: an average training loss plus an L2 penalty. An SVM is ridge-style regularization applied to the hinge loss. The only twist is the bookkeeping: SVMs put the constant $C$ on the loss instead of $\lambda$ on the penalty, so a *smaller* $C$ means *more* regularization (@sec-generalization-practical has the conventions of each library).
+
+#### Hinge loss versus log loss
+
+It's natural to compare the hinge loss with logistic regression's log loss (@sec-linear-models-logistic). First, put the log loss in the same terms. (Here $\sigma$ is the sigmoid function again, not a kernel width.) Logistic regression gives the positive class the probability $\sigma(f(\mathbf{x}))$. With labels in $\{-1, +1\}$, both cases fit one formula. For $y = +1$, the probability of the label is $\sigma(f(\mathbf{x}))$. For $y = -1$, it's $1 - \sigma(f(\mathbf{x}))$, which equals $\sigma(-f(\mathbf{x}))$ by the symmetry of the sigmoid. Either way, it's $\sigma(y f(\mathbf{x}))$. So the log loss of one example is
+
+$$
+-\log\sigma\left(y f(\mathbf{x})\right) = \log\left(1 + e^{-y f(\mathbf{x})}\right) = \log\left(1 + e^{-m}\right),
+$$
+
+the per-example term of @eq-linear-models-logloss, written for the other labels. @fig-kernels-svm-losses plots both against the margin $m$, next to the 0-1 loss (1 for a mistake, 0 otherwise) and the *squared hinge* $\max(0, 1 - m)^2$. The log loss is drawn in bits ($\log_2$), which makes it pass through 1 at $m = 0$, like the others.
+
+```{python}
+#| label: fig-kernels-svm-losses
+#| echo: false
+#| fig-cap: "Classification losses as functions of the margin $m = y\\,f(\\mathbf{x})$. The hinge loss is exactly zero once a point is beyond the edge of the street ($m \\geq 1$). The log loss (in bits) never reaches zero. Both grow linearly for confident mistakes, and both lie above the 0-1 loss."
+#| fig-alt: "Line plot of loss against margin m from minus 2 to 3. The 0-1 loss is a step from 1 to 0 at m equals 0. The hinge loss is a straight line falling to zero at m equals 1 and flat after. The squared hinge is a parabola reaching zero at m equals 1. The log loss is a smooth curve through 1 at m equals 0 that approaches zero slowly."
+m_grid = np.linspace(-2, 3, 500)
+fig, ax = plt.subplots(figsize=(4.8, 2.8))
+ax.plot(m_grid, (m_grid <= 0).astype(float), color="black", lw=1.2, label="0-1 loss")
+ax.plot(m_grid, np.maximum(0, 1 - m_grid), color=COLORS[0], lw=1.6, label="hinge: $\\max(0, 1 - m)$")
+ax.plot(m_grid, np.maximum(0, 1 - m_grid) ** 2, "--", color=COLORS[2], lw=1.2, label="squared hinge")
+ax.plot(m_grid, np.log2(1 + np.exp(-m_grid)), "-.", color=COLORS[1], lw=1.6, label="log loss: $\\log_2(1 + e^{-m})$")
+ax.axvline(0, color="grey", lw=0.5, ls=":")
+ax.axvline(1, color="grey", lw=0.5, ls=":")
+ax.set(xlabel="margin $m = y\\,f(\\mathbf{x})$", ylabel="loss", ylim=(-0.1, 3.2))
+ax.legend(frameon=False, fontsize=7)
+plt.show()
+```
+
+```{python}
+#| include: false
+hinge = lambda m: np.maximum(0, 1 - m)
+np.testing.assert_allclose(hinge(np.array([2.0, 1.0, 0.4, -1.0])), [0, 0, 0.6, 2])
+log2loss = np.log2(1 + np.exp(-m_grid))
+assert np.isclose(np.log2(1 + np.exp(0.0)), 1.0)
+assert np.all(log2loss >= (m_grid <= 0) - 1e-12) and np.all(hinge(m_grid) >= (m_grid <= 0))   # upper bounds of 0-1
+assert np.all(log2loss > 0)
+from scipy.special import expit
+z_chk = np.linspace(-5, 5, 11)
+np.testing.assert_allclose(-np.log(expit(z_chk)), np.log1p(np.exp(-z_chk)))    # -log sigma(m) = log(1 + e^-m)
+np.testing.assert_allclose(1 - expit(z_chk), expit(-z_chk))
+# Both grow linearly for confident mistakes: slope -1 in nats for the log loss
+assert abs((np.log1p(np.exp(30.0)) - np.log1p(np.exp(29.0))) - 1) < 1e-9
+```
+
+The two losses agree on a lot. Both are convex, so training has no local minima. Both lie above the 0-1 loss (the log loss when measured in bits, as in the figure), so they're *surrogates*: smooth-enough stand-ins for the error rate, which can't be optimized directly. And both grow only linearly for confident mistakes, so one wild outlier pulls much less than it would under squared error. But they differ in three ways that matter.
+
+1. **Sparsity.** The hinge loss is exactly zero for points beyond the street. Those points contribute nothing to the objective or its gradient, and as we'll see, they drop out of the solution entirely. The log loss is never zero, so every point keeps pulling a little, forever.
+2. **Probabilities.** Minimizing log loss estimates $P(y = 1 \mid \mathbf{x})$: it's a proper scoring rule (@sec-metrics-imbalance). Minimizing hinge loss over flexible enough models estimates only the *sign* of $P(y = 1 \mid \mathbf{x}) - \frac{1}{2}$ [@lin2002support]. In words, it learns which side of 50% each point is on, not how far from 50%: the best possible decision, with no information about confidence. That's the deep reason SVMs output distances from the boundary, not probabilities (@sec-kernels-svm-probabilities).
+3. **Smoothness.** The hinge has a kink at $m = 1$, where it has no derivative. Away from the kink, its gradient with respect to $\mathbf{w}$ is $-y\,\mathbf{x}$ when $m < 1$ and $\mathbf{0}$ when $m > 1$. At the kink, any blend of the two is a valid *subgradient*, and code usually takes $\mathbf{0}$ (@sec-kernels-svm-code). The squared hinge, the default in scikit-learn's `LinearSVC`, is smooth, but it punishes violations quadratically, so outliers pull harder.
+
+In accuracy the two usually end up close. Choose logistic regression when you need probabilities, and an SVM when you want a kernel with a sparse solution, or when you want a strong classifier and don't need probabilities.
+
+### The dual problem and support vectors {#sec-kernels-svm-dual}
+
+The hinge-loss view is good for intuition and for linear SVMs. To use kernels, we need a different view of the same problem: its *dual*. Deriving it is one of the classic interview derivations, and it pays off three ways. The data appear only through dot products, which is exactly what the kernel trick needs. The support vectors fall out of the conditions for optimality. And the solution turns out to depend on only a few training points.
+
+#### Lagrange multipliers in three facts
+
+A one-variable example shows the whole toolkit. Minimize $\frac{1}{2}w^2$ subject to $w \geq 1$. Without the constraint the answer would be $w = 0$; with it, the answer is $w = 1$, where the constraint holds with equality, or is *tight*. Lagrange's idea is to fold the constraint into the objective, with a price $\alpha \geq 0$ for violating it:
+
+$$
+\mathcal{L}(w, \alpha) = \tfrac{1}{2}w^2 - \alpha\,(w - 1) .
+$$
+
+For a fixed price, the best $w$ sets the derivative to zero: $w - \alpha = 0$, so $w = \alpha$. Substituting that back leaves a function of the price alone: $\frac{1}{2}\alpha^2 - \alpha(\alpha - 1) = \alpha - \frac{1}{2}\alpha^2$. Maximize it over $\alpha \geq 0$, and you get $\alpha = 1$ and a value of $\frac{1}{2}$. Now look at what came out. The best price gives $w = \alpha = 1$, the right answer, and the value $\frac{1}{2}$ is the objective at the optimum, $\frac{1}{2} \times 1^2$. Change the constraint to $w \geq -1$, which $w = 0$ already satisfies, and the same steps give $\alpha = 0$: a constraint that isn't tight gets a price of zero.
+
+```{python}
+#| include: false
+# The one-variable example: minimize w^2 / 2 subject to w >= 1, or to w >= -1.
+alphas_t = np.linspace(0, 3, 30_001)
+dual_1 = alphas_t - 0.5 * alphas_t ** 2                     # min over w of w^2/2 - alpha (w - 1), at w = alpha
+assert np.isclose(alphas_t[np.argmax(dual_1)], 1.0) and np.isclose(dual_1.max(), 0.5)
+w_t = np.linspace(-3, 3, 60_001)
+assert np.isclose(np.min(0.5 * w_t[w_t >= 1] ** 2), 0.5)    # primal optimum 1/2 at w = 1: strong duality
+dual_2 = -0.5 * alphas_t ** 2 - alphas_t                    # the same for w >= -1
+assert alphas_t[np.argmax(dual_2)] == 0.0 and np.isclose(dual_2.max(), 0.0)
+```
+
+The general version comes in three facts [@boyd2004convex]. Suppose you want to minimize $f(\mathbf{w})$ subject to constraints $g_i(\mathbf{w}) \leq 0$. (In the example, $f = \frac{1}{2}w^2$ and $g = 1 - w$.) Give each constraint a *Lagrange multiplier* $\alpha_i \geq 0$, and form the *Lagrangian*
+
+$$
+\mathcal{L}(\mathbf{w}, \boldsymbol\alpha) = f(\mathbf{w}) + \sum_i \alpha_i\, g_i(\mathbf{w}) .
+$$
+
+1. **The Lagrangian encodes the constraints.** Fix $\mathbf{w}$ and maximize $\mathcal{L}$ over $\boldsymbol\alpha \geq 0$. If every constraint holds, each $g_i \leq 0$, so the best you can do is $\alpha_i g_i = 0$, and the maximum is $f(\mathbf{w})$. If some constraint fails, $g_i > 0$, and sending $\alpha_i$ to infinity makes the maximum infinite. So minimizing $\max_{\boldsymbol\alpha \geq 0}\mathcal{L}$ over $\mathbf{w}$ is the original problem: infeasible points are charged infinity.
+2. **Swapping the order gives the dual.** The *dual problem* is $\max_{\boldsymbol\alpha \geq 0}\min_{\mathbf{w}}\mathcal{L}$. Its value is never above the original problem's (*weak duality*), and for convex problems like ours, with a convex objective and linear constraints that can be satisfied, the two are equal (*strong duality*). In the example, the dual was the maximization of $\alpha - \frac{1}{2}\alpha^2$, and its value matched the original problem's.
+3. **At the solution, the KKT conditions hold.** The Karush–Kuhn–Tucker conditions are: the gradient of $\mathcal{L}$ with respect to $\mathbf{w}$ is zero (*stationarity*); every $g_i \leq 0$ (*primal feasibility*); every $\alpha_i \geq 0$ (*dual feasibility*); and $\alpha_i\, g_i(\mathbf{w}) = 0$ for each $i$ (*complementary slackness*). The last one says that each constraint is either tight, $g_i = 0$, or has a zero multiplier, as in the example.
+
+::: {.callout-note title="Derivation: the dual of the hard-margin SVM"}
+**Write the constraints as $g_i \leq 0$.** The constraint $y^{(i)}(\mathbf{w}^\top\mathbf{x}^{(i)} + b) \geq 1$ becomes $g_i = 1 - y^{(i)}(\mathbf{w}^\top\mathbf{x}^{(i)} + b) \leq 0$. The Lagrangian of @eq-kernels-svm-hard is
+
+$$
+\mathcal{L}(\mathbf{w}, b, \boldsymbol\alpha) = \frac{1}{2}\lVert\mathbf{w}\rVert^2 - \sum_{i=1}^{n}\alpha_i\left[y^{(i)}\left(\mathbf{w}^\top\mathbf{x}^{(i)} + b\right) - 1\right].
+$$
+
+**Step 1: minimize over $\mathbf{w}$ and $b$.** The Lagrangian is a convex quadratic in $\mathbf{w}$, so set its gradient to zero:
+
+$$
+\nabla_{\mathbf{w}}\mathcal{L} = \mathbf{w} - \sum_{i=1}^{n}\alpha_i y^{(i)}\mathbf{x}^{(i)} = \mathbf{0}
+\quad\Longrightarrow\quad
+\mathbf{w} = \sum_{i=1}^{n}\alpha_i y^{(i)}\mathbf{x}^{(i)} .
+$$
+
+The weights are a weighted sum of the training inputs, the same pattern as @eq-kernels-svm-span. Now $b$:
+
+$$
+\frac{\partial\mathcal{L}}{\partial b} = -\sum_{i=1}^{n}\alpha_i y^{(i)} = 0
+\quad\Longrightarrow\quad
+\sum_{i=1}^{n}\alpha_i y^{(i)} = 0 .
+$$
+
+(If that sum weren't zero, $\mathcal{L}$ would be a nonconstant linear function of $b$, and its minimum over $b$ would be $-\infty$. So the dual only considers $\boldsymbol\alpha$ with $\sum_i\alpha_i y^{(i)} = 0$.)
+
+**Step 2: substitute back.** Expand the Lagrangian into four pieces and plug in $\mathbf{w} = \sum_j \alpha_j y^{(j)}\mathbf{x}^{(j)}$:
+
+- $\frac{1}{2}\lVert\mathbf{w}\rVert^2 = \frac{1}{2}\sum_i\sum_j \alpha_i\alpha_j y^{(i)}y^{(j)}\,\mathbf{x}^{(i)\top}\mathbf{x}^{(j)}$. Call the double sum $Q$, so this piece is $\frac{1}{2}Q$.
+- $\sum_i \alpha_i y^{(i)}\,\mathbf{w}^\top\mathbf{x}^{(i)} = \sum_i\sum_j \alpha_i\alpha_j y^{(i)}y^{(j)}\,\mathbf{x}^{(j)\top}\mathbf{x}^{(i)} = Q$, the same double sum.
+- $b\sum_i \alpha_i y^{(i)} = 0$, by step 1.
+- $\sum_i \alpha_i$ stays as it is.
+
+So $\mathcal{L} = \frac{1}{2}Q - Q - 0 + \sum_i\alpha_i = \sum_i\alpha_i - \frac{1}{2}Q$.
+
+**Step 3: the dual problem.** Maximize what's left over the multipliers:
+
+$$
+\max_{\boldsymbol\alpha}\ \sum_{i=1}^{n}\alpha_i - \frac{1}{2}\sum_{i=1}^{n}\sum_{j=1}^{n}\alpha_i\alpha_j\, y^{(i)}y^{(j)}\,\big\langle\mathbf{x}^{(i)}, \mathbf{x}^{(j)}\big\rangle
+\quad\text{subject to}\quad \alpha_i \geq 0, \quad \sum_{i=1}^{n}\alpha_i y^{(i)} = 0 .
+$$ {#eq-kernels-svm-dual}
+
+The double sum is $\mathbf{a}^\top\mathbf{a}$ for the vector $\mathbf{a} = \sum_i \alpha_i y^{(i)}\mathbf{x}^{(i)}$, so it's never negative, and the objective is a concave quadratic in $\boldsymbol\alpha$. Maximizing it is another convex quadratic program, now with $n$ variables instead of $d + 1$.
+:::
+
+Now read the KKT conditions. Complementary slackness says, for every training point,
+
+$$
+\alpha_i\left[y^{(i)}\left(\mathbf{w}^\top\mathbf{x}^{(i)} + b\right) - 1\right] = 0 .
+$$ {#eq-kernels-svm-kkt}
+
+So either $\alpha_i = 0$, or $y^{(i)}f(\mathbf{x}^{(i)}) = 1$ exactly. A point can have a nonzero multiplier only if it sits on an edge of the street. Every other point has $\alpha_i = 0$, and it drops out of $\mathbf{w} = \sum_i \alpha_i y^{(i)}\mathbf{x}^{(i)}$. The points with $\alpha_i > 0$ are the **support vectors**: the solution is built from them alone.
+
+To find $b$, take any support vector $\mathbf{x}^{(s)}$. It satisfies $y^{(s)}(\mathbf{w}^\top\mathbf{x}^{(s)} + b) = 1$. Multiply both sides by $y^{(s)}$, using $(y^{(s)})^2 = 1$, and $b = y^{(s)} - \mathbf{w}^\top\mathbf{x}^{(s)}$. In floating point, solvers average this over all the support vectors.
+
+And predictions need only dot products with the support vectors:
+
+$$
+f(\mathbf{x}) = \mathbf{w}^\top\mathbf{x} + b = \sum_{i \in \text{SV}}\alpha_i y^{(i)}\,\big\langle\mathbf{x}^{(i)}, \mathbf{x}\big\rangle + b .
+$$
+
+The data enter both the dual problem and the prediction only through dot products. That's the opening the kernel trick needs.
+
+#### The soft-margin dual
+
+The soft-margin problem, @eq-kernels-svm-soft, has a dual that differs in only one respect: each multiplier also gets an upper limit,
+
+$$
+0 \leq \alpha_i \leq C .
+$$
+
+Everything else, the objective of @eq-kernels-svm-dual and the constraint $\sum_i\alpha_i y^{(i)} = 0$, stays the same.
+
+::: {.callout-note title="Derivation: where the upper limit comes from" collapse="true"}
+The soft margin has two sets of constraints. The margin constraints $1 - \xi_i - y^{(i)}(\mathbf{w}^\top\mathbf{x}^{(i)} + b) \leq 0$ get multipliers $\alpha_i \geq 0$, and the constraints $-\xi_i \leq 0$ get multipliers $r_i \geq 0$:
+
+$$
+\mathcal{L} = \frac{1}{2}\lVert\mathbf{w}\rVert^2 + C\sum_i\xi_i - \sum_i\alpha_i\left[y^{(i)}\left(\mathbf{w}^\top\mathbf{x}^{(i)} + b\right) - 1 + \xi_i\right] - \sum_i r_i\xi_i .
+$$
+
+The derivatives with respect to $\mathbf{w}$ and $b$ are as before. The new one is
+
+$$
+\frac{\partial\mathcal{L}}{\partial\xi_i} = C - \alpha_i - r_i = 0 \quad\Longrightarrow\quad \alpha_i = C - r_i \leq C,
+$$
+
+since $r_i \geq 0$. Substituting, all the terms in $\xi_i$ add up to $\sum_i (C - \alpha_i - r_i)\,\xi_i = 0$, so they vanish and leave the same dual objective. The only trace of the slacks is $0 \leq \alpha_i \leq C$.
+
+The KKT conditions now sort the points into three kinds. Complementary slackness gives $\alpha_i[y^{(i)}f(\mathbf{x}^{(i)}) - 1 + \xi_i] = 0$ and $r_i\xi_i = 0$, with $r_i = C - \alpha_i$:
+
+- $\alpha_i = 0$: then $r_i = C > 0$, so $\xi_i = 0$, and the point has $y^{(i)}f(\mathbf{x}^{(i)}) \geq 1$.
+- $0 < \alpha_i < C$: then $r_i > 0$, so $\xi_i = 0$ again, and $\alpha_i > 0$ makes the margin constraint tight: $y^{(i)}f(\mathbf{x}^{(i)}) = 1$.
+- $\alpha_i = C$: then $r_i = 0$, $\xi_i$ may be positive, and $y^{(i)}f(\mathbf{x}^{(i)}) = 1 - \xi_i \leq 1$.
+:::
+
+Those three cases are worth knowing by heart, because they say exactly which points matter:
+
+| Multiplier | Where the point is | Support vector? |
+|---|---|---|
+| $\alpha_i = 0$ | on the correct side, on or outside the street: $y^{(i)}f(\mathbf{x}^{(i)}) \geq 1$ | no |
+| $0 < \alpha_i < C$ | exactly on an edge of the street: $y^{(i)}f(\mathbf{x}^{(i)}) = 1$ | yes, a *free* (or *margin*) support vector |
+| $\alpha_i = C$ | inside the street or on the wrong side: $y^{(i)}f(\mathbf{x}^{(i)}) \leq 1$ | yes, a *bounded* support vector |
+
+@fig-kernels-svm-soft marks them: circles for the free support vectors, squares for the bounded ones. To compute $b$, solvers use the free support vectors, the only points known to sit exactly on an edge.
+
+**Why the dual matters.** To sum up:
+
+- **Dot products only.** The training problem and the predictions use the inputs only through $\langle\mathbf{x}^{(i)}, \mathbf{x}^{(j)}\rangle$. Swap in a kernel, and the SVM works in any feature space, even an infinite one (next section).
+- **$n$ variables, not $d$.** The dual has one variable per training example, whatever the dimension. That's what you want when $d$ is huge, and it's essential when $d$ is infinite.
+- **Sparsity.** Only the support vectors have $\alpha_i \neq 0$. The rest of the training data can be thrown away after training.
+- **A built-in error estimate.** Remove a point that isn't a support vector and retrain: its multiplier was zero, so the solution doesn't change, and the point is still classified correctly. So in leave-one-out cross-validation, only support vectors can be misclassified, and the leave-one-out error is at most the fraction of training points that are support vectors. Cortes and Vapnik used this argument to bound the expected test error of the hard-margin SVM by the expected fraction of support vectors [@cortes1995support]. The bound is only informative when the support vectors are few: with 90% of the points as support vectors, it promises nothing.
+
+```{python}
+#| include: false
+# Leave-one-out: dropping a non-support vector changes nothing, so LOO error <= #SV / n.
+m_full = SVC(kernel="linear", C=1.0).fit(X_SOFT, Y_SOFT)
+non_sv = np.setdiff1d(np.arange(50), m_full.support_)
+keep = np.setdiff1d(np.arange(50), non_sv[:1])
+m_drop = SVC(kernel="linear", C=1.0).fit(X_SOFT[keep], Y_SOFT[keep])
+np.testing.assert_allclose(m_drop.coef_, m_full.coef_, atol=1e-3)
+loo_wrong = 0
+for i in range(50):
+    idx = np.r_[0:i, i + 1:50]
+    loo_wrong += SVC(kernel="linear", C=1.0).fit(X_SOFT[idx], Y_SOFT[idx]).predict(X_SOFT[i:i + 1])[0] != Y_SOFT[i]
+assert loo_wrong / 50 <= len(m_full.support_) / 50
+```
+
+### Kernel SVMs {#sec-kernels-svm-kernel-svm}
+
+Now the two halves of the chapter meet. Map every input through a feature map $\boldsymbol\phi$, and run the soft-margin SVM on the features. In the dual, every dot product $\langle\mathbf{x}^{(i)}, \mathbf{x}^{(j)}\rangle$ becomes $\langle\boldsymbol\phi(\mathbf{x}^{(i)}), \boldsymbol\phi(\mathbf{x}^{(j)})\rangle = K(\mathbf{x}^{(i)}, \mathbf{x}^{(j)})$. So the kernel SVM solves
+
+$$
+\max_{\boldsymbol\alpha}\ \sum_{i=1}^{n}\alpha_i - \frac{1}{2}\sum_{i=1}^{n}\sum_{j=1}^{n}\alpha_i\alpha_j\, y^{(i)}y^{(j)}\,K(\mathbf{x}^{(i)}, \mathbf{x}^{(j)})
+\quad\text{subject to}\quad 0 \leq \alpha_i \leq C, \quad \sum_{i=1}^{n}\alpha_i y^{(i)} = 0,
+$$
+
+and predicts with
+
+$$
+f(\mathbf{x}) = \sum_{i \in \text{SV}}\alpha_i y^{(i)}\,K(\mathbf{x}^{(i)}, \mathbf{x}) + b, \qquad b = y^{(s)} - \sum_{i \in \text{SV}}\alpha_i y^{(i)}\,K(\mathbf{x}^{(i)}, \mathbf{x}^{(s)})
+$$ {#eq-kernels-svm-kernel-decision}
+
+for any free support vector $s$. The weights $\mathbf{w}$, which live in the feature space, never appear. The SVM still finds the widest street, but the street is straight in the feature space, so its edges and its middle can be curved in the input space.
+
+```{python}
+#| include: false
+# The opening puzzle: a quadratic-kernel SVM on the twelve points of fig-kernels-svm-lift.
+lift_svm = SVC(kernel="poly", degree=2, gamma=1.0, coef0=1.0, C=1e6).fit(X_LIFT[:, None], Y_LIFT)
+assert lift_svm.score(X_LIFT[:, None], Y_LIFT) == 1.0                 # separates them perfectly
+c_l, xs_l = lift_svm.dual_coef_[0], X_LIFT[lift_svm.support_]
+# f(x) = sum_i c_i (x_i x + 1)^2 + b = A x^2 + B x + C0, a quadratic in x
+A_l, B_l = np.sum(c_l * xs_l ** 2), 2 * np.sum(c_l * xs_l)
+C0_l = np.sum(c_l) + lift_svm.intercept_[0]
+LIFT_ROOTS = np.sort(np.roots([A_l, B_l, C0_l]).real)
+grid_l = np.linspace(-3.2, 3.2, 2001)
+np.testing.assert_allclose(lift_svm.decision_function(grid_l[:, None]), A_l * grid_l ** 2 + B_l * grid_l + C0_l, atol=1e-6)
+assert -1.4 < LIFT_ROOTS[0] < -0.9 and 0.8 < LIFT_ROOTS[1] < 1.5                  # one threshold on each side
+```
+
+Here's the puzzle that opened the chapter, solved this way. Train a kernel SVM with the quadratic kernel $(xz + 1)^2$, whose features include $x^2$, on the twelve points of @fig-kernels-svm-lift. It separates them perfectly, and its boundary, where $f(x) = 0$, is a pair of thresholds, at $x = $ `{python} f"{LIFT_ROOTS[0]:.2f}"` and $x = $ `{python} f"{LIFT_ROOTS[1]:.2f}"`. That's the two-threshold rule we found by drawing a line through the lifted points, now found by an optimizer that never built a single feature.
+
+Here the validity of the kernel matters in a concrete way. The objective is concave only if the matrix with entries $y^{(i)}y^{(j)}K(\mathbf{x}^{(i)}, \mathbf{x}^{(j)})$ is positive semidefinite, which holds exactly when the kernel matrix is. With an invalid kernel, that matrix can have negative eigenvalues, the problem stops being convex, and the solver's answer may mean nothing.
+
+With the RBF kernel, @eq-kernels-svm-kernel-decision is a sum of bumps centered on the support vectors: positive bumps on the positive support vectors and negative bumps on the negative ones, plus a constant. @fig-kernels-svm-grid shows what $\gamma$ and $C$ do to that sum on a dataset no straight line can separate. Along the top row, $\gamma$ grows. A small $\gamma$ gives wide bumps that add up to a nearly straight boundary, which underfits. A large $\gamma$ gives narrow bumps, and the boundary wraps around small groups of points, which overfits. Along the bottom row, $C$ grows. A small $C$ tolerates many points inside the street, so the boundary is smooth and the support vectors are many. A large $C$ fights for every training point, and the street gets narrower.
+
+Two details of the figure are worth a second look. Far from every support vector, all the bumps have died away and $f(\mathbf{x})$ falls back to the constant $b$. That's why a corner of some panels takes a class that no nearby point has. And with only 150 test points, the test accuracy is itself uncertain by a few points, which is how it can even come out above the training accuracy.
+
+```{python}
+#| label: fig-kernels-svm-grid
+#| echo: false
+#| fig-cap: 'RBF-kernel SVMs on 150 noisy "moons" points. Top row: $\gamma$ grows at $C = 1$. Bottom row: $C$ grows at $\gamma = 1$. The solid line is the boundary, the dashed lines are the edges of the street, and circled points are support vectors. Titles give the number of support vectors and the accuracy on the training points and on 150 held-out points.'
+#| fig-alt: "Six panels in two rows, each with blue circles and red triangles in two interleaved crescents. Top row: with gamma 0.1 the boundary is a gentle curve; with gamma 1 it follows the crescents; with gamma 100 it breaks into islands that wrap around small groups of points. Bottom row: with C 0.1 the boundary is smooth and the street is wide, with most points circled; with C 10 it follows the crescents; with C 1000 the street is narrower and fewer points are circled."
+from sklearn.datasets import make_moons
+from sklearn.model_selection import train_test_split
+
+X_MOONS, y_moons = make_moons(n_samples=300, noise=0.3, random_state=0)
+Xm_tr, Xm_te, ym_tr, ym_te = train_test_split(X_MOONS, y_moons, test_size=0.5, random_state=0)
+GRID_SETTINGS = [(0.1, 1.0), (1.0, 1.0), (100.0, 1.0), (1.0, 0.1), (1.0, 10.0), (1.0, 1000.0)]   # (gamma, C)
+grid_scores = {}
+fig, axes = plt.subplots(2, 3, figsize=(7.2, 5.0), sharex=True, sharey=True)
+g1, g2 = np.meshgrid(np.linspace(-2, 3, 300), np.linspace(-1.6, 2.1, 300))
+for ax, (gamma, C) in zip(axes.ravel(), GRID_SETTINGS):
+    model = SVC(kernel="rbf", gamma=gamma, C=C).fit(Xm_tr, ym_tr)
+    F = model.decision_function(np.c_[g1.ravel(), g2.ravel()]).reshape(g1.shape)
+    ax.contourf(g1, g2, F, levels=[-1e9, 0, 1e9], cmap=LIGHT2, alpha=0.8)
+    street(ax, model, g1, g2, shade=False)
+    ax.scatter(*Xm_tr[ym_tr == 0].T, marker="o", s=8, color=COLORS[0])
+    ax.scatter(*Xm_tr[ym_tr == 1].T, marker="^", s=8, color=COLORS[1])
+    ax.scatter(*model.support_vectors_.T, s=30, facecolors="none", edgecolors="black", lw=0.6)
+    tr, te = model.score(Xm_tr, ym_tr), model.score(Xm_te, ym_te)
+    grid_scores[(gamma, C)] = (len(model.support_), tr, te)
+    ax.set_title(f"$\\gamma = {gamma:g}$, $C = {C:g}$\n{len(model.support_)} SVs, "
+                 f"train {tr:.2f}, test {te:.2f}", fontsize=7)
+plt.show()
+```
+
+```{python}
+#| include: false
+sv = {k: v[0] for k, v in grid_scores.items()}
+tr = {k: v[1] for k, v in grid_scores.items()}
+te = {k: v[2] for k, v in grid_scores.items()}
+# Top row: the largest gamma fits the training points best but does worse on new points than gamma = 1.
+assert tr[(100.0, 1.0)] >= tr[(1.0, 1.0)] + 0.02 and te[(100.0, 1.0)] <= te[(1.0, 1.0)] - 0.01
+assert te[(0.1, 1.0)] < te[(1.0, 1.0)] and tr[(0.1, 1.0)] < tr[(1.0, 1.0)]        # the smallest gamma underfits
+# Bottom row: larger C, fewer support vectors
+assert sv[(1.0, 0.1)] > max(sv[(1.0, 10.0)], sv[(1.0, 1000.0)])      # a small C: many support vectors
+assert sv[(1.0, 0.1)] > 75                                            # "most points circled" (of 150)
+```
+
+**The cost of a prediction.** @eq-kernels-svm-kernel-decision needs one kernel evaluation per support vector, so a prediction costs $O(n_{\text{SV}}\, d)$, where $n_{\text{SV}}$ is the number of support vectors. That's cheaper than kernel ridge regression, which keeps every training point. But on noisy data, the support vectors are a sizable fraction of the training set, and that fraction doesn't shrink to zero as the data grow. It stays above the *Bayes error rate*, the error rate of the best possible classifier, so when the classes overlap, the number of support vectors grows in proportion to $n$ [@steinwart2003sparseness]. A kernel SVM trained on a million noisy examples can have hundreds of thousands of support vectors, and each prediction would visit all of them.
+
+::: {.callout-note title="Going deeper: the representer theorem, and the RKHS view" collapse="true"}
+The kernel SVM also has a primal view. Its decision function, @eq-kernels-svm-kernel-decision, has the form $f(\mathbf{x}) = \sum_i \beta_i K(\mathbf{x}^{(i)}, \mathbf{x}) + b$ with $\beta_i = \alpha_i y^{(i)}$, and the squared length of the feature-space weight vector $\mathbf{w} = \sum_i \beta_i\boldsymbol\phi(\mathbf{x}^{(i)})$ is $\lVert\mathbf{w}\rVert^2 = \boldsymbol\beta^\top\mathbf{K}\boldsymbol\beta$. So the kernel SVM minimizes
+
+$$
+\frac{1}{n}\sum_{i=1}^{n}\ell_{\text{hinge}}\left(y^{(i)}f(\mathbf{x}^{(i)})\right) + \frac{\lambda}{2}\,\boldsymbol\beta^\top\mathbf{K}\boldsymbol\beta
+$$
+
+over $\boldsymbol\beta$ and $b$. Why should the best $f$ have this form at all, a weighted sum of kernels centered on the training points? Because of the *representer theorem* [@kimeldorf1971some; @scholkopf2001generalized]. Take any loss on the training points and add a penalty that grows with the norm of $f$ in the kernel's reproducing kernel Hilbert space (for a feature map, that's $\lVert\mathbf{w}\rVert$). Then some minimizer is a weighted sum of $K(\mathbf{x}^{(i)}, \cdot)$ over the training points. The reason is the same Pythagoras argument as in @sec-generalization-implicit: any part of $\mathbf{w}$ orthogonal to all the $\boldsymbol\phi(\mathbf{x}^{(i)})$ changes no training prediction but adds to the penalty, so the optimum drops it.
+
+That one theorem explains the whole chapter. The gradient-descent argument of @sec-kernels-svm-trick (@eq-kernels-svm-span), kernel ridge regression, the kernel SVM and kernel logistic regression all have solutions of the same form, and they differ only in the loss and therefore in the coefficients. The SVM's hinge loss is what makes many of its coefficients exactly zero.
+:::
+
+::: {.callout-note title="Going deeper: how SVMs are trained in practice" collapse="true"}
+A general-purpose quadratic-programming solver needs the whole $n \times n$ kernel matrix and around $O(n^3)$ time, which limits it to a few thousand examples. Platt's *sequential minimal optimization* (SMO) avoids both [@platt1998sequential]. It changes only two multipliers at a time, the smallest step that can keep $\sum_i \alpha_i y^{(i)} = 0$, because changing one alone would break that constraint. With only two variables, the best step has a closed form: a one-dimensional quadratic, clipped to the box $[0, C]$. SMO repeatedly picks a pair that violates the KKT conditions badly, updates it, and stops when every point satisfies them to within a tolerance. It needs only the kernel matrix columns of the pairs it touches.
+
+LIBSVM, the library inside scikit-learn's `SVC` and `SVR`, uses an SMO-type method with a smarter rule for choosing the pair, a cache of recently used kernel columns (`cache_size`, 200 MB by default), and *shrinking*, which sets aside points that look settled at a bound [@chang2011libsvm]. Its training time grows between $O(n^2)$ and $O(n^3)$ kernel evaluations, depending on how well the cache works. The solver stops when the KKT conditions hold to within `tol` (0.001 by default), so its $\boldsymbol\alpha$ and $b$ are accurate to about that much, not to the last digit.
+:::
+
+### Support vector regression {#sec-kernels-svm-svr}
+
+The same machinery handles regression. Support vector regression (SVR) fits a function $f(\mathbf{x}) = \mathbf{w}^\top\boldsymbol\phi(\mathbf{x}) + b$ and ignores errors smaller than a tolerance $\varepsilon$ [@drucker1997support; @smola2004tutorial]. Its loss is the *$\varepsilon$-insensitive* loss,
+
+$$
+\ell_\varepsilon\left(y, f(\mathbf{x})\right) = \max\left(0,\ \lvert y - f(\mathbf{x})\rvert - \varepsilon\right).
+$$
+
+Picture a tube of half-width $\varepsilon$ around the fitted curve. Points inside the tube cost nothing. Points outside cost their distance to the tube, linearly, like the hinge. The primal problem has two slack variables per point, one for overshooting the tube and one for undershooting it:
+
+$$
+\min_{\mathbf{w}, b, \boldsymbol\xi, \boldsymbol\xi^*}\ \frac{1}{2}\lVert\mathbf{w}\rVert^2 + C\sum_{i=1}^{n}\left(\xi_i + \xi_i^*\right)
+\quad\text{subject to}\quad
+y^{(i)} - f(\mathbf{x}^{(i)}) \leq \varepsilon + \xi_i, \quad
+f(\mathbf{x}^{(i)}) - y^{(i)} \leq \varepsilon + \xi_i^*, \quad
+\xi_i, \xi_i^* \geq 0 .
+$$ {#eq-kernels-svm-svr}
+
+Its dual has two multipliers per point, $\alpha_i$ for the constraint above the curve and $\alpha_i^*$ for the one below it. The derivation follows the same steps as the soft margin's, and gives
+
+$$
+\max_{\boldsymbol\alpha, \boldsymbol\alpha^*}\ -\frac{1}{2}\sum_{i=1}^{n}\sum_{j=1}^{n}(\alpha_i - \alpha_i^*)(\alpha_j - \alpha_j^*)K(\mathbf{x}^{(i)}, \mathbf{x}^{(j)}) - \varepsilon\sum_{i=1}^{n}(\alpha_i + \alpha_i^*) + \sum_{i=1}^{n}y^{(i)}(\alpha_i - \alpha_i^*),
+$$
+
+subject to $\sum_i(\alpha_i - \alpha_i^*) = 0$ and $0 \leq \alpha_i, \alpha_i^* \leq C$. The prediction is $f(\mathbf{x}) = \sum_i(\alpha_i - \alpha_i^*)K(\mathbf{x}^{(i)}, \mathbf{x}) + b$. A point can't be above the tube and below it at the same time, so at most one of its two multipliers is nonzero. The same complementary-slackness argument as before makes both of them zero for every point strictly inside the tube. So the support vectors are the points on the tube's boundary or outside it, as @fig-kernels-svm-svr shows.
+
+```{python}
+#| label: fig-kernels-svm-svr
+#| echo: false
+#| fig-cap: 'Support vector regression with an RBF kernel on 40 noisy points from a sine wave, with $\varepsilon = 0.25$. Errors inside the grey tube cost nothing. The support vectors (circled) are the points on the edge of the tube or outside it; the others could be deleted without changing the fit.'
+#| fig-alt: "Scatter of 40 points along one period of a sine wave, with a smooth fitted curve inside a grey band of constant width. Most points lie inside the band; a handful on or beyond its edges are circled."
+from sklearn.svm import SVR
+
+rng_svr = np.random.default_rng(2)
+X_SVR = np.sort(rng_svr.uniform(0, 1, 40))
+Y_SVR = np.sin(2 * np.pi * X_SVR) + rng_svr.normal(0, 0.15, 40)
+EPS = 0.25
+svr = SVR(kernel="rbf", C=10, gamma=10, epsilon=EPS).fit(X_SVR[:, None], Y_SVR)
+fg = svr.predict(grid1[:, None])
+fig, ax = plt.subplots(figsize=(4.8, 2.8))
+ax.fill_between(grid1, fg - EPS, fg + EPS, color="0.9", lw=0)
+ax.plot(grid1, fg, color=COLORS[0], lw=1.4, label="SVR fit")
+ax.plot(grid1, fg + EPS, "--", color="0.5", lw=0.7)
+ax.plot(grid1, fg - EPS, "--", color="0.5", lw=0.7)
+ax.scatter(X_SVR, Y_SVR, s=10, color="black", zorder=3)
+ax.scatter(X_SVR[svr.support_], Y_SVR[svr.support_], s=60, facecolors="none", edgecolors=COLORS[1], lw=1,
+           zorder=4, label="support vectors")
+ax.set(xlabel="$x$", ylabel="$y$")
+ax.legend(frameon=False, fontsize=7, loc="upper right")
+plt.show()
+```
+
+```{python}
+#| include: false
+resid = np.abs(Y_SVR - svr.predict(X_SVR[:, None]))
+non_sv_svr = np.setdiff1d(np.arange(40), svr.support_)
+assert np.all(resid[non_sv_svr] <= EPS + 1e-2)                        # non-SVs are inside the tube
+assert np.all(resid[svr.support_] >= EPS - 1e-2)                      # SVs are on its edge or outside
+assert len(svr.support_) < 15
+svr_counts = [len(SVR(kernel="rbf", C=10, gamma=10, epsilon=e).fit(X_SVR[:, None], Y_SVR).support_) for e in (0.05, 0.4)]
+assert svr_counts[0] > 2 * svr_counts[1]                              # a wider tube, fewer support vectors
+assert abs(svr.dual_coef_.sum()) < 1e-8 and np.all(np.abs(svr.dual_coef_) <= 10 + 1e-9)   # sum (a - a*) = 0, |a - a*| <= C
+```
+
+Here `{python} len(svr.support_)` of the 40 points are support vectors. SVR has three hyperparameters: $C$ and the kernel's $\gamma$, as before, and $\varepsilon$, the size of an error you're willing to ignore. A wider tube means fewer support vectors and a smoother, sparser fit. Compared with kernel ridge regression, which uses the same kind of kernel expansion with a squared loss, SVR is sparse, and its linear penalty outside the tube makes it less sensitive to outliers. Kernel ridge regression, for its part, has a closed form and only two hyperparameters.
+
+::: {.callout-note title="Going deeper: nu-SVMs and one-class SVMs" collapse="true"}
+$C$ is hard to interpret, because its useful range depends on the data. The *$\nu$-SVM* replaces it with a parameter $\nu$ between 0 and 1 that has a meaning of its own [@scholkopf2000new]. At the solution, $\nu$ is an upper bound on the fraction of training points that are margin errors (inside the street or on the wrong side) and a lower bound on the fraction that are support vectors, and on large datasets both fractions approach $\nu$. It gives the same family of solutions as the usual SVM, indexed differently. scikit-learn calls it `NuSVC`, and `NuSVR` for regression.
+
+The same idea gives a tool for novelty and anomaly detection, the *one-class SVM* [@scholkopf2001estimating]. With no labels at all, it looks for a function that is positive on most of the training data and negative elsewhere: in feature space, a hyperplane that separates the data from the origin with the widest possible margin. With an RBF kernel, the positive region wraps around the data, and new points outside it are flagged as anomalies. Here $\nu$ sets, roughly, the fraction of training points left outside: with `OneClassSVM(nu=0.05)`, about 5% of the training data end up flagged. Isolation forests are a common alternative on large tabular datasets [@liu2008isolation].
+:::
+
+```{python}
+#| include: false
+# The nu-property: about nu of the training points fall outside a one-class SVM, at least nu are support vectors.
+from sklearn.svm import NuSVC, OneClassSVM
+X_oc = np.random.default_rng(0).normal(size=(500, 2))
+for nu in (0.05, 0.3):
+    oc = OneClassSVM(nu=nu, gamma=0.5).fit(X_oc)
+    assert abs(np.mean(oc.predict(X_oc) == -1) - nu) < 0.02 and len(oc.support_) / 500 >= nu - 0.01
+nus = NuSVC(nu=0.3, kernel="linear").fit(X_SOFT, Y_SOFT)
+assert len(nus.support_) / len(Y_SOFT) >= 0.3 - 1e-9                    # nu is a lower bound on the SV fraction
+```
+
+## Worked example {#sec-kernels-svm-example}
+
+Let's solve a hard-margin SVM by hand, find its support vectors and multipliers, and check strong duality. Then we'll confirm every number in code. The data are six points, three per class, shown in @fig-kernels-svm-worked:
+
+| Point | $\mathbf{x}$ | $y$ |
+|---|---|---|
+| 1 | $(0, 0)$ | $-1$ |
+| 2 | $(1, 0)$ | $-1$ |
+| 3 | $(0, 1)$ | $-1$ |
+| 4 | $(2, 2)$ | $+1$ |
+| 5 | $(3, 2)$ | $+1$ |
+| 6 | $(2, 3)$ | $+1$ |
+
+```{python}
+#| label: fig-kernels-svm-worked
+#| echo: false
+#| fig-cap: "The worked example. The maximum-margin boundary is $x_1 + x_2 = 2.5$ (solid), and the street's edges (dashed) pass through the three support vectors (circled), with multipliers $\\alpha_2 = \\alpha_3 = 2/9$ and $\\alpha_4 = 4/9$. Points 1, 5 and 6 have $\\alpha = 0$."
+#| fig-alt: "Six labeled points on a grid from minus 0.5 to 3.5: red triangles at (0,0), (1,0) and (0,1), blue circles at (2,2), (3,2) and (2,3). A solid diagonal line x1 plus x2 equals 2.5 runs between them, inside a grey band whose dashed edges pass through (1,0), (0,1) and (2,2), which are circled."
+fig, ax = plt.subplots(figsize=(3.4, 3.2))
+xs = np.linspace(-0.6, 3.6, 50)
+ax.fill_between(xs, 1 - xs, 4 - xs, color="0.92", lw=0)
+ax.plot(xs, 2.5 - xs, color="black", lw=1.2)
+ax.plot(xs, 1 - xs, "--", color="0.4", lw=0.8)
+ax.plot(xs, 4 - xs, "--", color="0.4", lw=0.8)
+ax.scatter(*X6[Y6 < 0].T, marker="^", color=COLORS[1], s=30, zorder=3)
+ax.scatter(*X6[Y6 > 0].T, marker="o", color=COLORS[0], s=30, zorder=3)
+ax.scatter(*X6[[1, 2, 3]].T, s=110, facecolors="none", edgecolors="black", lw=1, zorder=4)
+for k, (px, py) in enumerate(X6, start=1):
+    ax.annotate(str(k), (px, py), textcoords="offset points", xytext=(6, -10), fontsize=7)
+ax.set(xlabel="$x_1$", ylabel="$x_2$", aspect="equal", xlim=(-0.6, 3.6), ylim=(-0.6, 3.6))
+plt.show()
+```
+
+**Step 1: the direction.** The two classes come closest between point 4 and the line segment joining points 2 and 3. The whole picture is symmetric about the diagonal $x_1 = x_2$: swapping the two coordinates maps the data onto itself. The best $\mathbf{w}$ is unique, so it must be symmetric too; otherwise its mirror image would be a second, equally good answer. That means $\mathbf{w} = (a, a)$ for some $a > 0$, so the boundary runs perpendicular to the diagonal.
+
+**Step 2: the scale and the intercept.** The street's edges pass through the support vectors, where the functional margin is exactly 1. Assume points 2 and 4 are support vectors (we'll check):
+
+$$
+f(1, 0) = a + b = -1, \qquad f(2, 2) = 4a + b = +1 .
+$$
+
+Subtracting the first equation from the second gives $3a = 2$, so $a = 2/3$, and then $b = -1 - 2/3 = -5/3$. So $\mathbf{w} = (2/3, 2/3)$ and $b = -5/3$. Point 3 gives the same equation as point 2, so it's on the edge too. Multiply $f(\mathbf{x}) = 0$ by $3/2$, and the boundary is $x_1 + x_2 = 2.5$: the line from @sec-kernels-svm-margin.
+
+**Step 3: the margin.** $\lVert\mathbf{w}\rVert = \frac{2}{3}\sqrt{2} = 0.943$, so the margin is $1/\lVert\mathbf{w}\rVert = 3/(2\sqrt{2}) = 1.061$, the distance we computed for points $(2, 2)$ and $(1, 0)$ earlier, and the street is $2.121$ wide.
+
+**Step 4: check the other points.** Each must have a functional margin of at least 1. Point 1: $y f = -(0 - 5/3) = 5/3$. Point 5: $f = \frac{2}{3}(3 + 2) - \frac{5}{3} = \frac{5}{3}$. Point 6: the same, $5/3$. All three are safely outside the street, so the solution is feasible.
+
+**Step 5: the multipliers.** Points 1, 5 and 6 aren't on an edge, so complementary slackness forces $\alpha_1 = \alpha_5 = \alpha_6 = 0$. Stationarity, $\mathbf{w} = \sum_i \alpha_i y^{(i)}\mathbf{x}^{(i)}$, then reads
+
+$$
+\begin{pmatrix} 2/3 \\ 2/3 \end{pmatrix} = \alpha_4\begin{pmatrix} 2 \\ 2 \end{pmatrix} - \alpha_2\begin{pmatrix} 1 \\ 0 \end{pmatrix} - \alpha_3\begin{pmatrix} 0 \\ 1 \end{pmatrix},
+$$
+
+which is two equations, $2\alpha_4 - \alpha_2 = 2/3$ and $2\alpha_4 - \alpha_3 = 2/3$. The balance condition $\sum_i\alpha_i y^{(i)} = 0$ adds a third: $\alpha_4 = \alpha_2 + \alpha_3$. The first two give $\alpha_2 = \alpha_3 = 2\alpha_4 - 2/3$. Substituting into the third, $\alpha_4 = 4\alpha_4 - 4/3$, so $\alpha_4 = 4/9$ and $\alpha_2 = \alpha_3 = 2/9$. All three are positive, as the KKT conditions require. These three points are the support vectors.
+
+**Step 6: strong duality.** The primal objective is $\frac{1}{2}\lVert\mathbf{w}\rVert^2 = \frac{1}{2} \times \frac{8}{9} = \frac{4}{9}$. The dual objective is $\sum_i\alpha_i - \frac{1}{2}\lVert\sum_i\alpha_i y^{(i)}\mathbf{x}^{(i)}\rVert^2 = (\frac{2}{9} + \frac{2}{9} + \frac{4}{9}) - \frac{1}{2} \times \frac{8}{9} = \frac{8}{9} - \frac{4}{9} = \frac{4}{9}$. They're equal, as strong duality promises, which also confirms that this is the optimum.
+
+**Step 7: a prediction from the support vectors alone.** For the new point $\mathbf{x} = (1.5, 1.5)$:
+
+$$
+f(\mathbf{x}) = \tfrac{4}{9}\langle(2, 2), \mathbf{x}\rangle - \tfrac{2}{9}\langle(1, 0), \mathbf{x}\rangle - \tfrac{2}{9}\langle(0, 1), \mathbf{x}\rangle - \tfrac{5}{3}
+= \tfrac{24}{9} - \tfrac{3}{9} - \tfrac{3}{9} - \tfrac{15}{9} = \tfrac{1}{3} .
+$$
+
+It's positive, so the point is predicted $+1$. The direct formula agrees: $\frac{2}{3}(1.5 + 1.5) - \frac{5}{3} = \frac{1}{3}$.
+
+The code checks the hand solution in exact fractions, then solves the same problem with scikit-learn:
+
+```{python}
+#| label: kernels-svm-worked
+from fractions import Fraction as Fr
+import numpy as np
+from sklearn.svm import SVC
+
+X = [(0, 0), (1, 0), (0, 1), (2, 2), (3, 2), (2, 3)]
+y = [-1, -1, -1, 1, 1, 1]
+
+# The hand solution, in exact fractions
+w, b = (Fr(2, 3), Fr(2, 3)), Fr(-5, 3)
+alpha = [0, Fr(2, 9), Fr(2, 9), Fr(4, 9), 0, 0]
+
+def f(x):
+    """The decision function w^T x + b."""
+    return w[0] * x[0] + w[1] * x[1] + b
+
+print("y f(x):", [str(yi * f(xi)) for xi, yi in zip(X, y)])
+# Stationarity: w = sum_i alpha_i y_i x_i, and sum_i alpha_i y_i = 0
+w_back = [sum(a * yi * xi[j] for a, yi, xi in zip(alpha, y, X))
+          for j in range(2)]
+print("sum of alpha y x:", [str(v) for v in w_back],
+      "  sum of alpha y:", sum(a * yi for a, yi in zip(alpha, y)))
+half_w2 = (w[0] ** 2 + w[1] ** 2) / 2
+print("primal:", half_w2, "  dual:", sum(alpha) - half_w2)
+
+# scikit-learn: a huge C makes the margin hard
+svm = SVC(kernel="linear", C=1e6).fit(np.array(X), np.array(y))
+print("sklearn w:", svm.coef_.round(3), "  b:", svm.intercept_.round(3))
+print("support vectors:", svm.support_ + 1,
+      "  alpha_i y_i:", svm.dual_coef_.round(3))
+```
+
+```{python}
+#| include: false
+margins_ex = [yi * f(xi) for xi, yi in zip(X, y)]
+assert margins_ex == [Fr(5, 3), 1, 1, 1, Fr(5, 3), Fr(5, 3)]
+assert w_back == [Fr(2, 3), Fr(2, 3)] and sum(a * yi for a, yi in zip(alpha, y)) == 0
+assert half_w2 == Fr(4, 9) and sum(alpha) - half_w2 == Fr(4, 9)
+assert all(a >= 0 for a in alpha)
+assert all(a * (m - 1) == 0 for a, m in zip(alpha, margins_ex))            # complementary slackness
+assert f((Fr(3, 2), Fr(3, 2))) == Fr(1, 3)
+sv_pred = sum(a * yi * (xi[0] * Fr(3, 2) + xi[1] * Fr(3, 2)) for a, yi, xi in zip(alpha, y, X)) + b
+assert sv_pred == Fr(1, 3)
+assert np.isclose(float(w[0] ** 2 + w[1] ** 2) ** 0.5, 0.943, atol=5e-4)
+assert np.isclose(3 / (2 * np.sqrt(2)), 1.061, atol=5e-4) and np.isclose(3 / np.sqrt(2), 2.121, atol=5e-4)
+assert np.isclose(1.5 / np.sqrt(2), 1.061, atol=5e-4)
+# scikit-learn agrees to its tolerance, with the same support vectors
+np.testing.assert_allclose(svm.coef_[0], [2 / 3, 2 / 3], atol=2e-3)
+np.testing.assert_allclose(svm.intercept_, [-5 / 3], atol=2e-3)
+assert list(svm.support_) == [1, 2, 3]
+np.testing.assert_allclose(svm.dual_coef_[0], [-2 / 9, -2 / 9, 4 / 9], atol=2e-3)
+# Deleting a point that isn't a support vector changes nothing.
+for drop in (0, 4, 5):
+    keep6 = [i for i in range(6) if i != drop]
+    m6 = SVC(kernel="linear", C=1e6).fit(X6[keep6], Y6[keep6])
+    np.testing.assert_allclose(m6.coef_[0], [2 / 3, 2 / 3], atol=2e-3)
+```
+
+scikit-learn's solver stops when the KKT conditions hold to within its tolerance, so its numbers agree with ours to about three decimals rather than exactly. `dual_coef_` holds the products $\alpha_i y^{(i)}$, which is why two of them are negative. Try deleting point 1, 5 or 6 and refitting: the solution doesn't change, because none of them is a support vector.
+
+## In code {#sec-kernels-svm-code}
+
+### The kernel trick, from scratch
+
+This listing runs the three-step algorithm of @sec-kernels-svm-trick on the 20 points of @fig-kernels-svm-cubic, next to ordinary gradient descent on the explicit cubic features. If the kernel trick is right, the two must make identical predictions after every single step, not only at the end:
+
+```{python}
+#| label: kernels-svm-kernel-gd
+import numpy as np
+
+def cubic_features(x):
+    """The cubic feature map (1, x, x^2, x^3), one row per input."""
+    return np.c_[np.ones_like(x), x, x ** 2, x ** 3]
+
+def cubic_kernel(a, b):
+    """Its kernel 1 + s + s^2 + s^3 with s = a b, for 1-D inputs."""
+    s = np.outer(a, b)               # every pairwise product a_i b_j
+    return 1 + s + s ** 2 + s ** 3
+
+x, y = X1D, Y1D                      # the 20 points (defined earlier)
+Phi = cubic_features(x)              # explicit features: 20 x 4
+K = cubic_kernel(x, x)               # Gram matrix: 20 x 20, built once
+eta = 1 / np.linalg.eigvalsh(K).max()    # a step size that is safe
+x_new = np.linspace(-2, 2.3, 7)      # fresh inputs to compare on
+
+theta = np.zeros(4)                  # explicit weights, p = 4
+beta = np.zeros(20)                  # kernel coefficients, n = 20
+worst_gap = 0.0
+for step in range(5000):
+    # Explicit gradient descent: theta += eta Phi^T (y - Phi theta)
+    theta = theta + eta * Phi.T @ (y - Phi @ theta)
+    # The kernel version: every beta_i at once, from the old betas
+    beta = beta + eta * (y - K @ beta)
+    # Same predictions on the fresh inputs?
+    explicit = cubic_features(x_new) @ theta
+    kernel = cubic_kernel(x_new, x) @ beta
+    worst_gap = max(worst_gap, np.abs(explicit - kernel).max())
+
+print(f"largest gap between the two, over all steps: {worst_gap:.1e}")
+print("theta from the kernel run:", (Phi.T @ beta).round(3))
+print("least-squares cubic:      ",
+      np.linalg.lstsq(Phi, y, rcond=None)[0].round(3))
+```
+
+```{python}
+#| include: false
+assert worst_gap < 1e-9                                             # identical up to rounding
+np.testing.assert_allclose(Phi.T @ beta, theta, atol=1e-9)
+np.testing.assert_allclose(theta, np.linalg.lstsq(Phi, y, rcond=None)[0], atol=1e-6)   # converged
+np.testing.assert_allclose(K, Phi @ Phi.T, rtol=1e-12, atol=1e-9)
+```
+
+The largest gap over all 5,000 steps is rounding error, and the kernel run ends at the least-squares cubic. Notice the step size. As in @sec-linear-models-gd, gradient descent is stable only for $\eta < 2/\mu_{\max}$, where $\mu_{\max}$ is the largest eigenvalue of the Hessian, the matrix of second derivatives of the loss, here $\boldsymbol\Phi^\top\boldsymbol\Phi$. That matrix has the same nonzero eigenvalues as $\mathbf{K} = \boldsymbol\Phi\boldsymbol\Phi^\top$, so the safe step can be read off the kernel matrix without building any features. The kernel run never touched a feature vector, and it would run unchanged with the RBF kernel, whose features couldn't be stored at all.
+
+### The SVM dual, from scratch
+
+Next, the soft-margin dual with an RBF kernel, handed to a general-purpose optimizer. SciPy's `minimize` with the SLSQP method accepts box bounds and an equality constraint, which is exactly the shape of the dual. It minimizes, so we give it the negative of the dual objective:
+
+```{python}
+#| label: kernels-svm-dual-scipy
+from scipy.optimize import minimize
+from sklearn.datasets import make_moons
+from sklearn.model_selection import train_test_split
+from sklearn.svm import SVC
+
+def rbf_kernel(A, B, gamma):
+    """RBF kernel matrix between the rows of A and the rows of B."""
+    # Squared distances, from ||a - b||^2 = ||a||^2 + ||b||^2 - 2 a^T b
+    sq = (A ** 2).sum(1)[:, None] + (B ** 2).sum(1) - 2 * A @ B.T
+    return np.exp(-gamma * np.maximum(sq, 0))  # clip rounding below 0
+
+def fit_svm_dual(X, y, C, gamma):
+    """Solve the soft-margin SVM dual; labels are -1 and +1."""
+    n = len(y)
+    K = rbf_kernel(X, X, gamma)
+    Q = np.outer(y, y) * K                     # Q_ij = y_i y_j K_ij
+    res = minimize(lambda a: 0.5 * a @ Q @ a - a.sum(), np.zeros(n),
+                   jac=lambda a: Q @ a - 1, method="SLSQP",
+                   bounds=[(0, C)] * n,        # 0 <= alpha_i <= C
+                   # the balance constraint: sum_i alpha_i y_i = 0
+                   constraints=[{"type": "eq", "fun": lambda a: a @ y,
+                                 "jac": lambda a: y}],
+                   options={"maxiter": 1000, "ftol": 1e-12})
+    alpha = res.x
+    # b from the free support vectors, which sit exactly on an edge
+    free = (alpha > 1e-6 * C) & (alpha < (1 - 1e-6) * C)
+    b = np.mean(y[free] - K[free] @ (alpha * y))
+    return alpha, b
+
+X, y01 = make_moons(n_samples=200, noise=0.25, random_state=1)
+y = 2.0 * y01 - 1                              # labels 0/1 -> -1/+1
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.5,
+                                          random_state=0)
+alpha, b = fit_svm_dual(X_tr, y_tr, C=1.0, gamma=1.0)
+# Predict with the support vectors only
+sv = alpha > 1e-6
+f_ours = rbf_kernel(X_te, X_tr[sv], 1.0) @ (alpha[sv] * y_tr[sv]) + b
+
+ref = SVC(C=1.0, gamma=1.0, tol=1e-6).fit(X_tr, y_tr)
+f_ref = ref.decision_function(X_te)
+print(f"support vectors: ours {sv.sum()}, scikit-learn "
+      f"{len(ref.support_)}")
+print(f"largest difference in f(x) on the test points: "
+      f"{np.abs(f_ours - f_ref).max():.1e}")
+print(f"test accuracy: {np.mean(np.sign(f_ours) == y_te):.3f}")
+```
+
+```{python}
+#| include: false
+assert set(np.flatnonzero(sv)) == set(ref.support_)
+assert np.abs(f_ours - f_ref).max() < 1e-3
+assert np.mean(np.sign(f_ours) == np.sign(f_ref)) == 1.0
+assert np.all(alpha >= -1e-12) and np.all(alpha <= 1 + 1e-12) and abs(alpha @ y_tr) < 1e-8
+```
+
+Our solver finds the same support vectors as scikit-learn, and the two decision functions agree to the solvers' tolerance. A generic optimizer like SLSQP is fine for a few hundred points, but it handles the whole $n \times n$ matrix at every iteration, which is why real libraries use SMO.
+
+### A linear SVM by subgradient descent
+
+For a linear SVM you don't need the dual at all. You can minimize the hinge-loss objective, @eq-kernels-svm-hinge-objective, directly. A subgradient of it is the penalty's gradient $\lambda\mathbf{w}$, minus $\frac{1}{n}\sum y^{(i)}\mathbf{x}^{(i)}$ over the points with $y^{(i)}f(\mathbf{x}^{(i)}) < 1$. Those are the points the hinge still charges; the others contribute nothing. With the step size $1/(\lambda t)$ at step $t$, this is the batch version of the Pegasos algorithm [@shalev2011pegasos]:
+
+```{python}
+#| label: kernels-svm-subgradient
+from sklearn.datasets import make_blobs
+from sklearn.svm import LinearSVC
+
+def hinge_objective(w, X, y, lam):
+    """(lam / 2) ||w||^2 plus the average hinge loss."""
+    return 0.5 * lam * w @ w + np.mean(np.maximum(0, 1 - y * (X @ w)))
+
+def linear_svm(X, y, lam, steps):
+    """Batch subgradient descent on the hinge objective."""
+    w = np.zeros(X.shape[1])
+    for t in range(1, steps + 1):
+        active = y * (X @ w) < 1      # points the hinge still charges
+        grad = lam * w - (y[active, None] * X[active]).sum(0) / len(y)
+        w = w - grad / (lam * t)          # step size 1 / (lam t)
+    return w
+
+X, y01 = make_blobs(n_samples=200, centers=[[0, 0], [2, 2]],
+                    cluster_std=1.0, random_state=0)
+y = 2.0 * y01 - 1
+X1 = np.c_[X, np.ones(len(y))]   # a constant feature plays the bias
+C = 1.0
+lam = 1 / (len(y) * C)           # the same penalty, as a lambda
+
+w_ours = linear_svm(X1, y, lam, steps=3000)
+lsvc = LinearSVC(loss="hinge", C=C, tol=1e-8, max_iter=100_000)
+lsvc.fit(X, y)
+w_ref = np.r_[lsvc.coef_[0], lsvc.intercept_]
+for name, w in [("ours", w_ours), ("LinearSVC", w_ref)]:
+    print(f"{name:9s} w = {w.round(3)}  objective = "
+          f"{hinge_objective(w, X1, y, lam):.5f}")
+```
+
+```{python}
+#| include: false
+obj_ours, obj_ref = hinge_objective(w_ours, X1, y, lam), hinge_objective(w_ref, X1, y, lam)
+assert abs(obj_ours - obj_ref) < 1e-4 * obj_ref                     # the same minimum
+np.testing.assert_allclose(w_ours, w_ref, atol=0.02)
+```
+
+The two reach the same objective to several digits. One detail makes the comparison fair: folding the intercept into $\mathbf{w}$ with a constant feature means it gets penalized too, and that's exactly what `LinearSVC` does (@sec-kernels-svm-linear-svms). The stochastic version, which updates on one random example at a time, is what you'd use for data that doesn't fit in memory; scikit-learn's `SGDClassifier` uses the hinge loss by default.
+
+### With scikit-learn
+
+In practice you'd reach for `SVC` inside a pipeline that standardizes the features, and tune `C` and `gamma` together on a log grid with cross-validation (@sec-model-evaluation-search). Here it is on the breast-cancer data that ship with scikit-learn:
+
+```{python}
+#| label: kernels-svm-sklearn
+from sklearn.datasets import load_breast_cancer
+from sklearn.model_selection import GridSearchCV
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+X, y = load_breast_cancer(return_X_y=True)     # 569 tumors, 30 features
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.3,
+                                          stratify=y, random_state=0)
+
+# Scale inside the pipeline, so each CV fold is scaled on its own
+pipe = make_pipeline(StandardScaler(), SVC(kernel="rbf"))
+grid = {"svc__C": np.logspace(-1, 3, 5),       # 0.1 to 1000
+        "svc__gamma": np.logspace(-4, 0, 5)}   # 0.0001 to 1
+search = GridSearchCV(pipe, grid, cv=5).fit(X_tr, y_tr)
+
+best = search.best_estimator_
+svc = best[-1]                                 # the fitted SVC itself
+print("best settings:", search.best_params_)
+print(f"CV accuracy {search.best_score_:.3f}, "
+      f"test accuracy {best.score(X_te, y_te):.3f}")
+print(f"support vectors: {len(svc.support_)} of {len(y_tr)}")
+
+# decision_function gives f(x), a signed score; predict takes its sign
+scores = best.decision_function(X_te[:4])
+print("f(x):", scores.round(2), " predictions:", best.predict(X_te[:4]))
+```
+
+```{python}
+#| include: false
+assert best.score(X_te, y_te) > 0.93 and search.best_score_ > 0.95
+assert len(svc.support_) < 0.5 * len(y_tr)
+assert np.array_equal(best.predict(X_te[:4]), (scores > 0).astype(int))   # predict = sign of f
+```
+
+Three things are worth noticing. The model kept only `{python} len(svc.support_)` of its `{python} len(y_tr)` training points as support vectors. `decision_function` returns the score $f(\mathbf{x})$, positive for one class and negative for the other, and `predict` reports its sign. And none of these scores is a probability: @sec-kernels-svm-probabilities shows how to get one.
+
+## Practical notes {#sec-kernels-svm-practical}
+
+### Tuning $C$ and $\gamma$ {#sec-kernels-svm-tuning}
+
+An RBF SVM has two hyperparameters that matter, and they interact. @fig-kernels-svm-heatmap shows the cross-validated accuracy on the breast-cancer training data over a wide grid of both.
+
+```{python}
+#| label: fig-kernels-svm-heatmap
+#| echo: false
+#| fig-cap: 'Five-fold cross-validated accuracy of an RBF SVM (with standardized features) on the breast-cancer training data, over a grid of $C$ and $\gamma$. The good settings fill a wedge with a diagonal lower edge: the smaller $\gamma$, the larger the $C$ it needs. With a large $\gamma$, no $C$ helps.'
+#| fig-alt: "Heat map with gamma from 10 to the minus 5 up to 10 on the horizontal axis and C from 10 to the minus 2 up to 10 to the 4 on the vertical axis. Bright cells, accuracy near 0.97, fill a wedge in the upper left whose lower edge runs diagonally from the top left corner toward the bottom middle; the bottom left corner and the whole right side are dark, near 0.63."
+HEAT_CS, HEAT_GAMMAS = np.logspace(-2, 4, 7), np.logspace(-5, 1, 7)
+heat = GridSearchCV(make_pipeline(StandardScaler(), SVC(kernel="rbf")),
+                    {"svc__C": HEAT_CS, "svc__gamma": HEAT_GAMMAS}, cv=5).fit(X_tr, y_tr)
+HEAT = heat.cv_results_["mean_test_score"].reshape(len(HEAT_CS), len(HEAT_GAMMAS))
+fig, ax = plt.subplots(figsize=(4.4, 3.4))
+im = ax.imshow(HEAT, origin="lower", cmap="viridis", vmin=0.6, vmax=1.0)
+ax.set_xticks(range(len(HEAT_GAMMAS)), [f"$10^{{{int(round(np.log10(g)))}}}$" for g in HEAT_GAMMAS])
+ax.set_yticks(range(len(HEAT_CS)), [f"$10^{{{int(round(np.log10(c)))}}}$" for c in HEAT_CS])
+ax.set(xlabel="$\\gamma$", ylabel="$C$")
+for (i, j), v in np.ndenumerate(HEAT):
+    ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=5.5, color="white" if v < 0.85 else "black")
+plt.colorbar(im, ax=ax, label="5-fold CV accuracy")
+plt.show()
+```
+
+```{python}
+#| include: false
+majority = max(np.mean(y_tr), 1 - np.mean(y_tr))
+# Large gamma: about majority-class accuracy whatever C is
+assert np.all(HEAT[:, -1] < majority + 0.02)
+# The diagonal band: the best C for each small gamma grows as gamma shrinks
+best_C_idx = [int(np.argmax(HEAT[:, j])) for j in range(4)]          # gamma = 1e-5 ... 1e-2
+assert best_C_idx[0] >= best_C_idx[2] >= best_C_idx[3] and best_C_idx[0] > best_C_idx[3]
+assert HEAT[0, 0] < 0.7 and HEAT[-1, 0] > 0.95                         # small gamma: fine with a big C, bad with a small one
+assert HEAT.max() > 0.96
+# Along the band, C * gamma is roughly constant: every cell with C * gamma = 0.1 (gamma up to 0.1) is good,
+# and every cell with C * gamma <= 1e-4 is poor (checked on 25 train/test splits: at least 0.935, at most 0.746).
+assert min(HEAT[6 - j, j] for j in range(5)) > 0.92
+assert max(HEAT[i, j] for i in range(7) for j in range(5) if i + j <= 3) < 0.8
+for total in (4, 6):                                       # C * gamma = 1e-3 and 0.1, for gamma up to 1e-2
+    diag_vals = [HEAT[total - j, j] for j in range(4)]
+    assert max(diag_vals) - min(diag_vals) < 0.03          # "the accuracy hardly changes" (at most 0.013 over 25 splits)
+assert np.isclose(np.exp(-60), 8.8e-27, rtol=0.01)
+```
+
+The picture has a clear structure. On the right, with $\gamma \geq 1$, every training point becomes its own narrow bump. (With 30 standardized features, a typical pair of points is at a squared distance of about 60, as the rule of thumb below explains, so $\gamma = 1$ gives kernel values near $e^{-60}$: no two points look alike.) The model memorizes the training folds and does no better than always predicting the majority class (`{python} f"{majority:.2f}"`). On the left, with a small $\gamma$, the kernel is so wide that the model behaves like a linear SVM, whose effective penalty is set by the product $C\gamma$ [@keerthi2003asymptotic]. Too small a product over-regularizes it into predicting the majority class as well, which is the dark lower-left corner. So the good settings fill a wedge with a diagonal lower edge: the smaller $\gamma$, the larger the $C$ it needs, and along each diagonal, where $C\gamma$ is constant, the accuracy hardly changes. That's why you tune the two together, never one at a time, and on a log scale, as @sec-model-evaluation-search recommends for every scale-type hyperparameter.
+
+A few rules of thumb help you set up the search.
+
+- **Start from the defaults.** scikit-learn's `SVC` uses $C = 1$ and `gamma="scale"`, which means $\gamma = 1/(d \cdot \operatorname{Var}(\mathbf{X}))$, where $\operatorname{Var}(\mathbf{X})$ is the variance of all the entries of the training matrix. For standardized features that's $\gamma = 1/d$. Why is that sensible? For two independent random points with standardized features, the expected squared distance is $2d$, since each feature contributes twice its variance. So with $\gamma = 1/d$, a typical pair of points has a kernel value of about $e^{-2} = 0.14$: neither 1 (everything looks alike) nor 0 (nothing does).
+- **Search wide, then refine.** The LIBSVM authors suggest $C = 2^{-5}, 2^{-3}, \dots, 2^{15}$ and $\gamma = 2^{-15}, 2^{-13}, \dots, 2^{3}$ for a first pass, followed by a finer grid around the best cell [@hsu2003practical].
+- **Prefer the simpler model in a tie.** For an RBF SVM, simpler means a smaller $\gamma$ and a smaller $C$. @sec-model-evaluation-one-se applies the one-standard-error rule to exactly this choice.
+- **Watch the number of support vectors.** If nearly every training point is a support vector, the model is either heavily regularized (small $C$) or the classes overlap a lot. If the training accuracy is also near 100%, $\gamma$ is probably too large.
+
+```{python}
+#| include: false
+rng_g = np.random.default_rng(3)
+Z = rng_g.normal(size=(20_000, 2, 30))                       # pairs of standardized points, d = 30
+sqd = ((Z[:, 0] - Z[:, 1]) ** 2).sum(1)
+assert abs(sqd.mean() / 60 - 1) < 0.01                      # E||x - z||^2 = 2d
+assert np.isclose(np.exp(-2), 0.14, atol=5e-3)
+Xs_chk = StandardScaler().fit_transform(X_tr)
+f_scale = SVC(gamma="scale").fit(Xs_chk, y_tr).decision_function(Xs_chk[:20])
+f_fixed = SVC(gamma=1 / 30).fit(Xs_chk, y_tr).decision_function(Xs_chk[:20])
+np.testing.assert_allclose(f_scale, f_fixed, rtol=1e-6, atol=1e-8)                # gamma="scale" is 1 / d after scaling
+assert SVC().coef0 == 0.0 and SVC().degree == 3 and SVC().cache_size == 200 and SVC().tol == 1e-3
+```
+
+### Scale the features {#sec-kernels-svm-scaling}
+
+An SVM measures everything in the units of its features. The RBF kernel adds up squared differences across features, and the linear and polynomial kernels add up products. Either way, a feature measured in thousands drowns out a feature measured in fractions. The margin itself is a distance, so even a linear SVM's answer changes when you rescale a feature. (Trees are the opposite: rescaling a feature leaves a tree unchanged, as @sec-decision-trees-data explains.) The wine data that ship with scikit-learn show how much this matters:
+
+```{python}
+#| label: kernels-svm-scaling
+from sklearn.datasets import load_wine
+from sklearn.model_selection import cross_val_score
+
+X, y = load_wine(return_X_y=True)     # 178 wines, 13 measurements
+sd = X.std(axis=0)
+print(f"standard deviations of the features: {sd.min():.2f} "
+      f"to {sd.max():.0f}")
+for name, model in [("raw features", SVC()),
+                    ("standardized", make_pipeline(StandardScaler(),
+                                                   SVC()))]:
+    acc = cross_val_score(model, X, y, cv=5).mean()
+    print(f"{name:13s} 5-fold CV accuracy {acc:.3f}")
+```
+
+```{python}
+#| include: false
+acc_raw = cross_val_score(SVC(), X, y, cv=5).mean()
+acc_std = cross_val_score(make_pipeline(StandardScaler(), SVC()), X, y, cv=5).mean()
+assert acc_raw < 0.8 and acc_std > 0.95
+assert sd.max() > 100 * sd.min()
+acc_proline = cross_val_score(SVC(), X[:, [12]], y, cv=5).mean()                   # proline alone
+assert abs(acc_raw - acc_proline) < 0.06                                            # "ignores the other twelve"
+```
+
+One feature, the proline content, has a standard deviation of about `{python} f"{sd.max():.0f}"`, while others vary by a fraction of a unit. Without scaling, distances are almost entirely differences in proline, and the SVM ignores the other twelve measurements. Standardizing lifts the accuracy from `{python} f"{acc_raw:.2f}"` to `{python} f"{acc_std:.2f}"`. Fit the scaler inside the pipeline, so that each cross-validation fold is scaled using its own training part only (@sec-model-evaluation-pipelines). For sparse data such as text, scale without centering, which would destroy the sparsity, or normalize each row to unit length, as TF-IDF vectorizers do by default (@sec-features-scaling).
+
+### Multi-class problems and imbalanced classes
+
+The SVM is a two-class method, so libraries build multi-class classifiers out of binary ones. scikit-learn's `SVC` uses *one-vs-one*: it trains one SVM for every pair of classes, 45 of them for 10 classes, and predicts by voting. That sounds expensive, but each SVM trains on only two classes' data, and since training cost grows faster than linearly in $n$, many small problems can be cheaper than a few big ones. `LinearSVC` uses *one-vs-rest*: one classifier per class against all the others. There are also formulations that treat all classes in one optimization problem, such as Crammer and Singer's [@crammer2001algorithmic]. In a large comparison, though, one-vs-one came out as one of the most practical choices [@hsu2002comparison].
+
+For imbalanced classes, `class_weight` multiplies $C$ by a weight for each class, so mistakes on the rare class cost more. `class_weight="balanced"` sets the weights inversely proportional to the class frequencies, as described in @sec-metrics-imbalance-weights.
+
+### Scores, not probabilities {#sec-kernels-svm-probabilities}
+
+An SVM's output, $f(\mathbf{x})$, is a score. Its sign is the prediction, and its size measures how far the point is from the boundary, in units where the street's edges are at $\pm 1$. (Divide by $\lVert\mathbf{w}\rVert$ for the distance itself.) Scores rank examples well, so you can use them directly for ROC curves and other ranking metrics. But they aren't probabilities. They aren't between 0 and 1, and, as we saw with the hinge loss, the training objective doesn't even try to estimate $P(y = 1 \mid \mathbf{x})$.
+
+When you need probabilities, fit a small calibration model to the scores on data the SVM didn't train on. The classic choice is *Platt scaling*, a sigmoid $\sigma(a f(\mathbf{x}) + c)$ with two fitted parameters [@platt1999probabilistic]; @sec-metrics-imbalance-calibration covers it and its alternatives. In scikit-learn 1.9, the old `SVC(probability=True)` switch, which ran Platt scaling with an internal 5-fold cross-validation, is deprecated. The documented replacement is `CalibratedClassifierCV` with `ensemble=False`, which calibrates one SVM trained on all the data using cross-validated scores:
+
+```{python}
+#| label: kernels-svm-calibration
+from sklearn.calibration import CalibratedClassifierCV
+
+X, y = load_breast_cancer(return_X_y=True)
+X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.3,
+                                          stratify=y, random_state=0)
+svm = make_pipeline(StandardScaler(), SVC())
+calibrated = CalibratedClassifierCV(svm, method="sigmoid", cv=5,
+                                    ensemble=False).fit(X_tr, y_tr)
+print("P(benign):", calibrated.predict_proba(X_te[:4])[:, 1].round(3))
+```
+
+```{python}
+#| include: false
+p_cal = calibrated.predict_proba(X_te)[:, 1]
+assert np.all((p_cal >= 0) & (p_cal <= 1))
+from sklearn.metrics import roc_auc_score
+assert roc_auc_score(y_te, p_cal) > 0.95                         # a useful ranking
+assert np.mean((p_cal > 0.5) == calibrated.predict(X_te).astype(bool)) > 0.97
+```
+
+```{python}
+#| include: false
+# probability=True is deprecated (removal planned for 1.11), and ensemble=False keeps one calibrated SVM.
+import warnings
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    SVC(probability=True).fit(X_tr[:60], y_tr[:60])
+assert any(issubclass(c.category, FutureWarning) and "1.11" in str(c.message) for c in caught)
+assert len(calibrated.calibrated_classifiers_) == 1
+# One-vs-one: 45 classifiers for 10 classes; class_weight="balanced" is n / (classes * n_c)
+from sklearn.datasets import load_digits
+from sklearn.utils.class_weight import compute_class_weight
+X_dig, y_dig = load_digits(return_X_y=True)
+assert SVC(decision_function_shape="ovo").fit(X_dig[:500], y_dig[:500]).decision_function(X_dig[:2]).shape == (2, 45)
+np.testing.assert_allclose(compute_class_weight("balanced", classes=np.arange(10), y=y_dig),
+                           len(y_dig) / (10 * np.bincount(y_dig)))
+```
+
+### `SVC`, `LinearSVC` or `SGDClassifier`? {#sec-kernels-svm-linear-svms}
+
+scikit-learn offers three ways to train a linear SVM, and they don't give the same model:
+
+| | `SVC`, linear kernel | `LinearSVC` | `SGDClassifier` |
+|---|---|---|---|
+| Library | LIBSVM, the dual | LIBLINEAR [@fan2008liblinear] | stochastic gradient descent on the primal |
+| Default loss | hinge | squared hinge | hinge |
+| Intercept | not penalized | penalized like a weight (raise `intercept_scaling` to soften this) | not penalized |
+| Multi-class | one-vs-one | one-vs-rest | one-vs-rest |
+| Training cost | at least quadratic in $n$ | about linear in $n$, sparse data welcome | linear per pass; streams with `partial_fit` |
+| Use for | small data, or to compare with kernel SVMs | large or sparse data, text | data too big for memory |
+
+So if you swap `SVC(kernel="linear")` for `LinearSVC` to save time and the coefficients change, nothing is broken: the two minimize different objectives. To make them agree, set `loss="hinge"` for the textbook hinge loss, and raise `intercept_scaling` so that LIBLINEAR's penalty barely touches the intercept; on the blob data of @sec-kernels-svm-code, `intercept_scaling=10` makes the two match to about four decimals. `LinearSVC` can solve either the primal or the dual problem, and the default, `dual="auto"`, picks the primal when there are more examples than features, if the loss allows it. And `SGDClassifier`'s `alpha` is the $\lambda$ of @eq-kernels-svm-hinge-objective, so `alpha` $= 1/(nC)$, with `average=True` to smooth out the noise of the stochastic steps, lands close to an `SVC` with that $C$.
+
+```{python}
+#| include: false
+# The three linear SVMs differ: LinearSVC's defaults give different weights from SVC(kernel="linear").
+Xb, yb = make_blobs(n_samples=200, centers=[[0, 0], [2, 2]], cluster_std=1.0, random_state=0)
+w_svc = SVC(kernel="linear", C=1.0).fit(Xb, yb).coef_[0]
+w_lsvc = LinearSVC(C=1.0).fit(Xb, yb).coef_[0]
+assert np.abs(w_svc - w_lsvc).max() > 0.05
+# With the hinge loss and a lightly penalized intercept, LinearSVC matches SVC; so does averaged SGD with alpha = 1/(nC).
+from sklearn.linear_model import SGDClassifier
+svc_b = SVC(kernel="linear", C=1.0).fit(Xb, yb)
+lsvc_h = LinearSVC(loss="hinge", C=1.0, intercept_scaling=10, tol=1e-8, max_iter=100_000).fit(Xb, yb)
+np.testing.assert_allclose(np.r_[lsvc_h.coef_[0], lsvc_h.intercept_], np.r_[svc_b.coef_[0], svc_b.intercept_], atol=2e-3)
+sgd_h = SGDClassifier(loss="hinge", alpha=1 / len(yb), average=True, max_iter=5000, tol=None, random_state=0).fit(Xb, yb)
+np.testing.assert_allclose(np.r_[sgd_h.coef_[0], sgd_h.intercept_], np.r_[svc_b.coef_[0], svc_b.intercept_], atol=0.03)
+from sklearn.linear_model import SGDClassifier
+assert SGDClassifier().loss == "hinge" and LinearSVC().loss == "squared_hinge"
+assert LinearSVC().intercept_scaling == 1 and SVC().kernel == "rbf" and SVC().C == 1.0
+```
+
+### When the data get big {#sec-kernels-svm-scale}
+
+Kernel SVMs hit a wall as the training set grows. The full kernel matrix has $n^2$ entries, 80 GB at $n = 100{,}000$, so LIBSVM computes kernel columns as it needs them and caches what it can. Training time grows between quadratically and cubically in $n$. And prediction gets slower too, since the number of support vectors grows with $n$. Here's how that plays out on a synthetic problem with 20 features and a curved class boundary, comparing a kernel SVM, a linear SVM, and a linear SVM on approximate kernel features (the Nyström method, explained below):
+
+```{python}
+#| label: kernels-svm-scale
+import time
+from sklearn.datasets import make_classification
+from sklearn.kernel_approximation import Nystroem
+
+def timed(fn):
+    """Run fn() and return its result and the seconds it took."""
+    start = time.perf_counter()
+    out = fn()
+    return out, time.perf_counter() - start
+
+report = {}
+print("  n_train  model      fit (s)  predict (s)  #SV  accuracy")
+for n in [4000, 8000, 16000]:
+    X, y = make_classification(n_samples=n, n_features=20,
+                               n_informative=10, n_redundant=0,
+                               n_clusters_per_class=4, flip_y=0.05,
+                               random_state=0)
+    X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.25,
+                                              random_state=0)
+    models = {
+        "kernel": make_pipeline(StandardScaler(), SVC()),
+        "linear": make_pipeline(StandardScaler(), LinearSVC()),
+        "Nystrom": make_pipeline(StandardScaler(),
+                                 Nystroem(n_components=300,
+                                          random_state=0),
+                                 LinearSVC()),
+    }
+    for name, model in models.items():
+        _, t_fit = timed(lambda: model.fit(X_tr, y_tr))
+        acc, t_pred = timed(lambda: model.score(X_te, y_te))
+        n_sv = len(model[-1].support_) if name == "kernel" else None
+        report[n, name] = dict(fit=t_fit, pred=t_pred, n_sv=n_sv,
+                               acc=acc)
+        print(f"{len(y_tr):9d}  {name:8s} {t_fit:8.2f} {t_pred:11.3f}"
+              f"  {n_sv or '-':>5}  {acc:8.3f}")
+```
+
+```{python}
+#| include: false
+# The claims the text makes (times vary by machine, so only loose ratios are checked).
+small_k, big_k = report[8000, "kernel"], report[16000, "kernel"]
+big_lin, big_nys = report[16000, "linear"], report[16000, "Nystrom"]
+SV_FRAC = big_k["n_sv"] / 12000
+FIT_RATIO = big_k["fit"] / small_k["fit"]
+GAIN_KEPT = (big_nys["acc"] - big_lin["acc"]) / (big_k["acc"] - big_lin["acc"])
+PRED_RATIO = big_k["pred"] / big_nys["pred"]
+assert FIT_RATIO > 2                                              # doubling n more than doubles the time
+assert big_k["n_sv"] > 1.5 * small_k["n_sv"]                      # support vectors grow with n
+assert big_k["acc"] > big_lin["acc"] + 0.05                       # the boundary is curved
+assert GAIN_KEPT > 0.6                                            # Nystrom keeps most of the gain
+assert PRED_RATIO > 10                                            # and predicts far faster
+NYS_RATIO = big_nys["fit"] / report[8000, "Nystrom"]["fit"]
+assert NYS_RATIO < FIT_RATIO                                       # Nystrom's time grows more slowly
+
+
+def rough_time(seconds):
+    """A duration in words, rounded: minutes, hours or days."""
+    if seconds < 90 * 60:
+        return f"about {seconds / 60:.0f} minutes"
+    if seconds < 2 * 86400:
+        return f"about {seconds / 3600:.0f} hours"
+    return f"about {seconds / 86400:.0f} days"
+
+
+# Quadratic growth from the measured time at 12,000 rows: the optimistic end of n^2 to n^3
+t_million = big_k["fit"] * (1e6 / 12_000) ** 2
+t_five_million = big_k["fit"] * (5e6 / 12_000) ** 2
+T_MILLION, T_FIVE_MILLION = rough_time(t_million), rough_time(t_five_million)
+assert t_five_million > t_million > 600                             # sanity: well over minutes
+assert 0.15 < SV_FRAC < 0.6
+```
+
+The exact times depend on the machine, but the pattern doesn't. Doubling the training set from 6,000 to 12,000 examples multiplied the kernel SVM's fit time by `{python} f"{FIT_RATIO:.1f}"`; quadratic growth would multiply it by 4, and cubic growth by 8. Even at the quadratic rate, the optimistic end of that range, a million rows would take `{python} T_MILLION` to train, and five million `{python} T_FIVE_MILLION`. Its support vectors grow along with the data: at the largest size, `{python} f"{100 * SV_FRAC:.0f}"`% of the training points are support vectors, and every one of them takes part in every prediction. The linear SVM is fast, but it can't follow the curved boundary. The Nyström model sits in between. It recovers `{python} f"{100 * GAIN_KEPT:.0f}"`% of the kernel SVM's accuracy gain over the linear one, its training time grows roughly linearly with $n$, and at the largest size it predicts `{python} f"{PRED_RATIO:.0f}"` times faster, because its cost per prediction doesn't depend on $n$. At a few million rows, the exact kernel SVM is no longer an option at all.
+
+You have four ways out.
+
+1. **A linear model on better features.** On sparse, high-dimensional data, such as text, a linear SVM or logistic regression is often as accurate as a kernel method at a tiny fraction of the cost [@joachims1998text; @fan2008liblinear].
+2. **Approximate the kernel with explicit features**, then train a linear model on them. That's linear in $n$ again, and the cost of a prediction no longer depends on $n$.
+    - The *Nyström method* picks a few hundred *landmark* points, often a random sample of the training data, and represents each input by its kernel values against them. After a fixed linear correction, the dot products of these features approximate the kernel [@williams2001using]. scikit-learn's `Nystroem` does this.
+    - *Random Fourier features* map each input through $D$ random cosine waves, chosen so that the dot products approximate a shift-invariant kernel such as the RBF [@rahimi2007random]. scikit-learn's `RBFSampler` does this, and the box below shows why it works.
+3. **Subsample.** Train the kernel SVM on a well-chosen subset, if the learning curve says more data wouldn't help much (@sec-generalization-diagnosis).
+4. **Change model families.** For large tabular datasets, gradient-boosted trees are usually the stronger and cheaper choice (@sec-ensembles). For images, text and audio, neural networks win.
+
+::: {.callout-note title="Going deeper: why random Fourier features approximate the RBF kernel" collapse="true"}
+Draw a random direction $\boldsymbol\omega \sim \mathcal{N}(\mathbf{0}, 2\gamma\mathbf{I})$ and a random phase $u$ uniform on $[0, 2\pi]$, and define one feature $z(\mathbf{x}) = \sqrt{2}\cos(\boldsymbol\omega^\top\mathbf{x} + u)$. For two inputs, with $\boldsymbol\delta = \mathbf{x} - \mathbf{x}'$, the product-to-sum identity $2\cos A\cos B = \cos(A - B) + \cos(A + B)$ gives
+
+$$
+z(\mathbf{x})\,z(\mathbf{x}') = \cos\left(\boldsymbol\omega^\top\boldsymbol\delta\right) + \cos\left(\boldsymbol\omega^\top(\mathbf{x} + \mathbf{x}') + 2u\right).
+$$
+
+The second term averages to zero over the random phase. The first term's average over $\boldsymbol\omega$ is a standard Gaussian integral: for $\boldsymbol\omega \sim \mathcal{N}(\mathbf{0}, 2\gamma\mathbf{I})$, $\mathbb{E}[\cos(\boldsymbol\omega^\top\boldsymbol\delta)] = e^{-\frac{1}{2}\boldsymbol\delta^\top(2\gamma\mathbf{I})\boldsymbol\delta} = e^{-\gamma\lVert\boldsymbol\delta\rVert^2}$, which is exactly the RBF kernel. So $\mathbb{E}[z(\mathbf{x})z(\mathbf{x}')] = K(\mathbf{x}, \mathbf{x}')$. Averaging $D$ independent features, $\mathbf{z}(\mathbf{x}) = \sqrt{2/D}\,\big(\cos(\boldsymbol\omega_k^\top\mathbf{x} + u_k)\big)_{k=1}^{D}$, shrinks the error like $1/\sqrt{D}$. The same recipe works for any shift-invariant kernel, with $\boldsymbol\omega$ drawn from the kernel's Fourier transform; that the transform is a probability distribution is Bochner's theorem [@rahimi2007random].
+:::
+
+```{python}
+#| include: false
+# Random Fourier features: dot products approach the RBF kernel as D grows.
+rng_f = np.random.default_rng(0)
+pts_f = rng_f.normal(size=(30, 5))
+g_f = 0.2
+K_true = np.exp(-g_f * ((pts_f[:, None] - pts_f[None]) ** 2).sum(-1))
+errs = []
+for D in (100, 10_000):
+    W_f = rng_f.normal(0, np.sqrt(2 * g_f), size=(5, D))
+    u_f = rng_f.uniform(0, 2 * np.pi, D)
+    Zf = np.sqrt(2 / D) * np.cos(pts_f @ W_f + u_f)
+    errs.append(np.abs(Zf @ Zf.T - K_true).max())
+assert errs[1] < 0.05 and errs[1] < errs[0] / 4
+```
+
+Two reasons are often given for why kernel methods are used less than they used to be. The first, cost, needs the correction this section makes: kernels aren't slow compared with linear regression on the same features (which often can't be built), but their $n^2$ scaling does rule out the largest datasets. The second reason holds up well. A kernel is a fixed choice of similarity, made before training, and applied to all the data. A neural network also computes a feature map, but one with weights of its own, learned from the data. With enough data, learning the features usually wins. With little data, a well-chosen kernel is a strength: there's less to learn, training is a convex problem with one answer, and there are only two or three hyperparameters to tune.
+
+::: {.callout-important title="In production"}
+SVMs are rarely the final model at large tech companies today, but they still earn their keep in three places. Linear SVMs have been among the most accurate text classifiers since the late 1990s, because sparse bag-of-words data with tens of thousands of features suit them well [@joachims1998text], and LIBLINEAR trains them on hundreds of thousands of documents in seconds [@fan2008liblinear]. In domains with few examples and many features, such as gene-expression data with thousands of genes and a few hundred patients, a linear SVM is a strong baseline, and its weights can even drive feature selection [@guyon2002gene]. With that many features the classes are almost always separable, so $C$ still needs tuning. And on small or medium tabular problems, a well-tuned RBF SVM is a strong baseline to put next to gradient boosting. What you deploy has to fit the latency budget: a linear model costs one dot product per prediction, while a kernel SVM costs one kernel evaluation per support vector.
+:::
+
+## How it compares {#sec-kernels-svm-compare}
+
+| | Kernel SVM | Linear SVM | Logistic regression | Gradient-boosted trees | Neural network |
+|---|---|---|---|---|---|
+| Boundary | any shape the kernel allows | a hyperplane | a hyperplane | sums of axis-aligned steps | learned |
+| Loss | hinge, plus L2 | hinge or squared hinge, plus L2 | log loss, usually plus L2 | any differentiable loss | any differentiable loss |
+| Probabilities | no; calibrate | no; calibrate | yes, usually well calibrated | often need calibrating | often overconfident |
+| Training cost | between $n^2$ and $n^3$ | about linear in $n$ | about linear in $n$ | about linear in $n$ per tree, with histograms | large |
+| Prediction cost | $O(n_{\text{SV}}\, d)$ | $O(d)$ | $O(d)$ | grows with the trees | matrix products |
+| Feature scaling | essential | needed | needed with regularization | not needed | needed |
+| Main hyperparameters | $C$, $\gamma$ | $C$ | $C$ (or $\lambda$) | learning rate, depth, rounds | many |
+| Prefer when | small to medium data with a curved boundary | sparse, high-dimensional data such as text | you need probabilities or interpretable weights | tabular data at any scale | images, text, audio, lots of data |
+
+## Interview questions {#sec-kernels-svm-questions}
+
+::: {.callout-tip title="Q1 (easy). What is a support vector machine, and what are its support vectors?" collapse="true"}
+**Answer.** An SVM is a linear classifier that, among all the hyperplanes that separate the classes, picks the one with the largest margin, the distance to the closest training points. Formally it minimizes $\frac{1}{2}\lVert\mathbf{w}\rVert^2$ subject to $y^{(i)}(\mathbf{w}^\top\mathbf{x}^{(i)} + b) \geq 1$, which makes a "street" of width $2/\lVert\mathbf{w}\rVert$ with no training point inside. The support vectors are the training points on the edges of that street, or inside it when the margin is soft. They're the points with nonzero dual multipliers, and the solution $\mathbf{w} = \sum_i \alpha_i y^{(i)}\mathbf{x}^{(i)}$ is built from them alone. Delete any other point, retrain, and the model doesn't change. With a kernel, the same idea gives curved boundaries.
+
+**Likely follow-up.** *What if no hyperplane separates the data?* The hard-margin problem then has no solution. The soft margin adds a slack $\xi_i$ for each point with a cost $C\sum_i\xi_i$, which is the same as minimizing the hinge loss plus an L2 penalty.
+:::
+
+::: {.callout-tip title="Q2 (easy). Explain the kernel trick." collapse="true"}
+**Answer.** Many algorithms, including the SVM's dual, ridge regression and PCA, use the data only through inner products between examples. If you map the inputs to features $\boldsymbol\phi(\mathbf{x})$, you only need $\langle\boldsymbol\phi(\mathbf{x}), \boldsymbol\phi(\mathbf{z})\rangle$, and for many feature maps a kernel function computes that directly from $\mathbf{x}$ and $\mathbf{z}$. For example, $(\mathbf{x}^\top\mathbf{z} + 1)^2$ equals the inner product of all the degree-2 polynomial features (with weights of $\sqrt{2}$ on the cross and linear terms), in $O(d)$ time instead of $O(d^2)$. The RBF kernel corresponds to infinitely many features and still costs one distance. Training then works with the $n \times n$ kernel matrix, and prediction with $\sum_i \alpha_i y^{(i)} K(\mathbf{x}^{(i)}, \mathbf{x}) + b$. The trade-off is that the cost now grows with $n^2$ instead of with the number of features.
+
+**Likely follow-up.** *What makes a function a valid kernel?* By Mercer's theorem, its kernel matrix must be symmetric and positive semidefinite for every finite set of points. In practice you build kernels from known ones with sums, products and positive scaling.
+:::
+
+::: {.callout-tip title="Q3 (easy). What do C and gamma do in an RBF SVM, and how do you tune them?" collapse="true"}
+**Answer.** $C$ is the price of each unit of margin violation. A large $C$ means few violations and a narrow street, which risks overfitting; a small $C$ means a wide street and more regularization, since the equivalent L2 strength is $\lambda = 1/(nC)$. $\gamma$ is the inverse squared width of the kernel. A large $\gamma$ makes each support vector's influence local, so the boundary can wrap around individual points; a small $\gamma$ gives a smooth, nearly linear boundary. They interact: a smaller $\gamma$ usually needs a larger $C$. So I'd tune them together, on a log-scale grid or with random search, with cross-validation inside a pipeline that scales the features, starting around $C = 1$ and $\gamma = 1/(d\operatorname{Var}(\mathbf{X}))$, then refine around the best region.
+
+**Likely follow-up.** *Your RBF SVM gets 100% training accuracy and 70% on validation. What do you change?* Lower $\gamma$ first, and perhaps $C$, and check that the features are scaled. If almost every point is a support vector at the same time, the model is memorizing.
+:::
+
+::: {.callout-tip title="Q4 (easy). Why do you need to scale features before training an SVM?" collapse="true"}
+**Answer.** Because the margin and the common kernels are built from distances and dot products, which add up contributions across features. A feature measured in the thousands dominates one measured in fractions, so the model effectively ignores the small ones. On scikit-learn's wine data, an RBF SVM scores `{python} f"{100 * acc_raw:.0f}"`% in cross-validation with raw features and `{python} f"{100 * acc_std:.0f}"`% after standardizing, because one feature has a standard deviation of over 300. The L2 penalty also treats every weight alike, which only makes sense on comparable scales. I'd standardize inside a pipeline, so the scaler is fit on the training folds only. Trees, by contrast, don't care about scaling.
+
+**Likely follow-up.** *Standardize or min-max scale?* Both are common, and standardizing is the usual default. For sparse data, scale without centering, or normalize each row, as TF-IDF does.
+:::
+
+::: {.callout-tip title="Q5 (medium). Show that maximizing the margin is the same as minimizing half the squared norm of w." collapse="true"}
+**Answer.** The signed distance from $\mathbf{x}$ to the hyperplane $\mathbf{w}^\top\mathbf{x} + b = 0$ is $(\mathbf{w}^\top\mathbf{x} + b)/\lVert\mathbf{w}\rVert$: $\mathbf{w}$ is normal to the hyperplane, and walking from $\mathbf{x}$ along $-\mathbf{w}/\lVert\mathbf{w}\rVert$ by that distance lands on it. Multiplying by $y^{(i)}$ makes it positive for correctly classified points, which gives the geometric margin $y^{(i)}(\mathbf{w}^\top\mathbf{x}^{(i)} + b)/\lVert\mathbf{w}\rVert$. We want to maximize its minimum over the training points. Scaling $\mathbf{w}$ and $b$ together doesn't move the hyperplane, so we can fix the scale by requiring the smallest functional margin, $\min_i y^{(i)}(\mathbf{w}^\top\mathbf{x}^{(i)} + b)$, to be 1. Then the margin is $1/\lVert\mathbf{w}\rVert$, and maximizing it is minimizing $\lVert\mathbf{w}\rVert$, or equivalently the smooth $\frac{1}{2}\lVert\mathbf{w}\rVert^2$, subject to $y^{(i)}(\mathbf{w}^\top\mathbf{x}^{(i)} + b) \geq 1$. That's a convex quadratic program with a unique $\mathbf{w}$.
+
+**Likely follow-up.** *Why not minimize the number of training errors directly?* The 0-1 loss is not convex, minimizing it is NP-hard in general, and on separable data it doesn't choose between the infinitely many separators. The hinge loss is a convex upper bound on it.
+:::
+
+::: {.callout-tip title="Q6 (medium). How does an SVM compare with logistic regression?" collapse="true"}
+**Answer.** Both are linear classifiers trained by minimizing a convex loss plus an L2 penalty; they differ in the loss. The hinge loss is exactly zero for points beyond the margin, so only the points near the boundary, the support vectors, shape the solution, and the dual solution is sparse. The log loss is never zero, so every point has some influence, and in return its minimizer estimates the probability $P(y = 1 \mid \mathbf{x})$, so logistic regression gives usable probabilities while an SVM gives only a score. On separable data, unregularized logistic regression trained by gradient descent has weights that grow without bound, but their direction approaches nearly the maximum-margin separator, so the two methods almost agree there. In accuracy they're usually close. I'd choose logistic regression when I need probabilities or interpretable coefficients, and a kernel SVM for a small-to-medium nonlinear problem, where its sparsity keeps predictions affordable.
+
+**Likely follow-up.** *When do their boundaries differ noticeably?* When there are many points far on the correct side. They still pull on logistic regression's boundary, a little each, while the SVM ignores them completely.
+:::
+
+::: {.callout-tip title="Q7 (medium). How do you get probabilities out of an SVM?" collapse="true"}
+**Answer.** The SVM's output $f(\mathbf{x})$ is a signed score, proportional to the distance from the boundary, and the hinge loss doesn't try to estimate probabilities; it targets only the sign of $P(y = 1 \mid \mathbf{x}) - \frac{1}{2}$. So you calibrate afterwards: fit Platt scaling, a sigmoid $\sigma(a f(\mathbf{x}) + c)$, or isotonic regression, on scores for data the SVM didn't train on. In scikit-learn that's `CalibratedClassifierCV(SVC(), ensemble=False)`; the older `SVC(probability=True)` did the same with an internal 5-fold cross-validation, could disagree with `predict`, and is deprecated as of version 1.9. If you only need a ranking, for ROC AUC or a top-$k$ list, the raw scores are fine.
+
+**Likely follow-up.** *Why can't you calibrate on the training data?* On the training data the scores are optimistic: most points sit at or beyond the margin by construction. A sigmoid fit there would be too steep, and the probabilities overconfident.
+:::
+
+::: {.callout-tip title="Q8 (medium). Which of these are valid kernels: the square of a dot product, a sum or product of kernels, a difference of kernels, the squared distance, and the sigmoid kernel?" collapse="true"}
+**Answer.** A function is a valid kernel when its kernel matrix is symmetric positive semidefinite on every finite set of points, so to prove validity I'd build it from known kernels, and to disprove it I'd find a counterexample. $(\mathbf{x}^\top\mathbf{z})^2$ is valid: it's the product of the linear kernel with itself, with the features $x_ix_j$. Sums and products of valid kernels are valid, because sums of PSD matrices and elementwise products of PSD matrices (the Schur product theorem) are PSD. A difference isn't in general: $\mathbf{x}^\top\mathbf{z} - 2\,\mathbf{x}^\top\mathbf{z}$ gives $K(\mathbf{x}, \mathbf{x}) = -\lVert\mathbf{x}\rVert^2 < 0$. The squared distance fails too: its diagonal is zero, so two distinct points at squared distance $s$ give the matrix with rows $(0, s)$ and $(s, 0)$, and the vector $(1, -1)$ gives $\mathbf{a}^\top\mathbf{K}\mathbf{a} = -2s < 0$. The sigmoid kernel $\tanh(\gamma\,\mathbf{x}^\top\mathbf{z} + r)$ is not PSD for many parameter settings, even though libraries offer it.
+
+**Likely follow-up.** *Why does validity matter to an SVM?* The dual is a concave maximization, a convex problem, only if the kernel matrix is PSD. With an invalid kernel, the solver may not find the optimum, and there may not be a margin to maximize at all.
+:::
+
+::: {.callout-tip title="Q9 (medium). You need an RBF SVM on five million rows. What do you do?" collapse="true"}
+**Answer.** An exact kernel SVM won't work. The kernel matrix would have $2.5 \times 10^{13}$ entries, training time grows between $n^2$ and $n^3$, and the number of support vectors grows with $n$, so even predictions would be slow. I'd first try a linear model, a linear SVM or logistic regression trained with LIBLINEAR or SGD, on better features, maybe with some feature crosses. If I need the kernel's flexibility, I'd approximate it with explicit features, a few thousand Nyström landmarks or random Fourier features, and train a linear model on them: that's linear in $n$, and prediction cost no longer depends on $n$. I could also train the exact SVM on a subsample if the learning curve is flat. And for tabular data at this scale I'd compare against gradient-boosted trees, which are often more accurate and cheaper.
+
+**Likely follow-up.** *How do random Fourier features work?* By Bochner's theorem, a shift-invariant kernel is the Fourier transform of a probability distribution. Draw directions $\boldsymbol\omega_k$ from it, $\mathcal{N}(\mathbf{0}, 2\gamma\mathbf{I})$ for the RBF kernel, and phases $u_k$ uniformly, and use the features $\sqrt{2/D}\cos(\boldsymbol\omega_k^\top\mathbf{x} + u_k)$. Their dot products approximate the kernel, with an error that shrinks like $1/\sqrt{D}$.
+:::
+
+::: {.callout-tip title="Q10 (hard). Derive the dual of the hard-margin SVM. What do the KKT conditions tell you?" collapse="true"}
+**Answer.** The Lagrangian is $\mathcal{L} = \frac{1}{2}\lVert\mathbf{w}\rVert^2 - \sum_i\alpha_i[y^{(i)}(\mathbf{w}^\top\mathbf{x}^{(i)} + b) - 1]$ with $\alpha_i \geq 0$. Setting its gradient with respect to $\mathbf{w}$ to zero gives $\mathbf{w} = \sum_i\alpha_i y^{(i)}\mathbf{x}^{(i)}$, and the derivative with respect to $b$ gives $\sum_i\alpha_i y^{(i)} = 0$. Substituting back, the quadratic term contributes $\frac{1}{2}Q$ and the cross term $-Q$, where $Q = \sum_{i,j}\alpha_i\alpha_j y^{(i)}y^{(j)}\mathbf{x}^{(i)\top}\mathbf{x}^{(j)}$, so the dual is: maximize $\sum_i\alpha_i - \frac{1}{2}Q$ subject to $\alpha_i \geq 0$ and $\sum_i\alpha_i y^{(i)} = 0$. Strong duality holds because the primal is a convex quadratic program with linear constraints. Complementary slackness, $\alpha_i[y^{(i)}f(\mathbf{x}^{(i)}) - 1] = 0$, says that only points exactly on the margin can have $\alpha_i > 0$. Those are the support vectors, and $b$ comes from any one of them: $b = y^{(s)} - \mathbf{w}^\top\mathbf{x}^{(s)}$. Since the dual and the prediction use only dot products, the kernel trick applies directly. With a soft margin, the only change is $0 \leq \alpha_i \leq C$.
+
+**Likely follow-up.** *Why does SMO update two multipliers at a time, not one?* Because of the equality constraint $\sum_i\alpha_i y^{(i)} = 0$. Changing a single $\alpha_i$ would break it, so the smallest step that keeps it changes two at once, and with two variables the best step has a closed form.
+:::
+
+::: {.callout-tip title="Q11 (hard). The RBF kernel's feature space is infinite-dimensional. Why doesn't an RBF SVM always overfit?" collapse="true"}
+**Answer.** Because capacity isn't set by the number of features. The SVM penalizes $\lVert\mathbf{w}\rVert^2$, which is the inverse square of the margin, and hyperplanes that keep a large margin from the data have a capacity bounded by roughly $R^2/\rho^2$, the squared radius of the data over the squared margin, whatever the dimension. The representer theorem also says the solution is a combination of the $n$ training points' kernel functions, so the problem is effectively $n$-dimensional. But an RBF SVM certainly *can* overfit: its kernel matrix is invertible on distinct points, so with a large $\gamma$ and a large $C$ it can fit any labels. That's why $C$ and $\gamma$ have to be tuned by cross-validation.
+
+**Likely follow-up.** *What happens at the extremes of $\gamma$?* As $\gamma \to \infty$, each point becomes similar only to itself: the kernel matrix approaches the identity, the model memorizes the training set, and away from the training points it predicts the sign of the constant $b$. As $\gamma \to 0$ with $C$ fixed, the kernel becomes nearly flat across the data, the model can't tell points apart, and it predicts the majority class everywhere. Only if $C$ grows like $1/\gamma$ does it approach a linear SVM instead.
+:::
+
+::: {.callout-tip title="Q12 (hard). Show that gradient descent for least squares with a feature map can be run with a kernel. What does it cost?" collapse="true"}
+**Answer.** The gradient step adds $\eta\sum_i(y^{(i)} - \boldsymbol\theta^\top\boldsymbol\phi(\mathbf{x}^{(i)}))\boldsymbol\phi(\mathbf{x}^{(i)})$ to $\boldsymbol\theta$, a weighted sum of the training features. By induction from $\boldsymbol\theta = \mathbf{0}$, $\boldsymbol\theta$ is always $\sum_i\beta_i\boldsymbol\phi(\mathbf{x}^{(i)})$. Substituting that into the update gives $\beta_i := \beta_i + \eta(y^{(i)} - \sum_j\beta_j K(\mathbf{x}^{(j)}, \mathbf{x}^{(i)}))$, or $\boldsymbol\beta := \boldsymbol\beta + \eta(\mathbf{y} - \mathbf{K}\boldsymbol\beta)$ with all coefficients updated at once, and predictions are $\sum_i\beta_i K(\mathbf{x}^{(i)}, \mathbf{x})$. Building $\mathbf{K}$ costs $O(n^2 d)$, each step $O(n^2)$, and each prediction $O(nd)$, against $O(np)$ per step with explicit features. So it pays off when $p$ is much larger than $n$, and it's the only option when $p$ is infinite. Run to convergence, it fits the training data exactly when $\mathbf{K}$ is invertible, so in practice you add a ridge penalty, which gives the closed form $\boldsymbol\beta = (\mathbf{K} + \lambda\mathbf{I})^{-1}\mathbf{y}$ at $O(n^3)$.
+
+**Likely follow-up.** *Does $\boldsymbol\theta$ have to start at zero?* No. Any start that is itself a weighted sum of the training features keeps the form. Any other part of the start is never changed by the updates: it doesn't affect the training predictions, but it does affect predictions on new inputs.
+:::
+
+```{python}
+#| include: false
+assert (5_000_000) ** 2 == 2.5e13                                    # Q9: entries of the kernel matrix
+```
+
+## Common mistakes {#sec-kernels-svm-mistakes}
+
+Most of these mistakes come from my own notes, made while I was preparing for interviews. The last four are traps that catch many people the first time they use an SVM. Each comes with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: saying linear regression can't fit a curve"}
+A cubic trend looks like it needs a "nonlinear" method. But a model like $\theta_0 + \theta_1x + \theta_2x^2 + \theta_3x^3$ is linear in its weights, so least squares on the features $(1, x, x^2, x^3)$ fits it exactly as it fits a line (@sec-kernels-svm-feature-maps).
+:::
+
+::: {.callout-warning title="Mistake: calling a feature map a kernel"}
+"Apply a quadratic kernel" is common shorthand for "add quadratic features". But a feature map turns one input into many numbers, while a kernel takes two inputs and returns one number, their features' inner product; the kernel trick exists so that you never apply the feature map.
+:::
+
+::: {.callout-warning title="Mistake: miscounting the features"}
+It's easy to list $x_1, x_2, x_1^2, x_2^2, x_1x_2$ and call it six features. The sixth is the constant 1; and counting ordered products, $1 + d + d^2 + d^3$, isn't the same as counting distinct monomials, $\binom{d+3}{3}$, though both grow like $d^3$.
+:::
+
+::: {.callout-warning title="Mistake: updating the coefficients one at a time"}
+The update $\beta_i := \beta_i + \eta(y^{(i)} - \sum_j\beta_jK_{ij})$ reads like a loop over $i$ that overwrites as it goes. Gradient descent updates every $\beta_i$ from the *old* values at once, $\boldsymbol\beta := \boldsymbol\beta + \eta(\mathbf{y} - \mathbf{K}\boldsymbol\beta)$; updating in place is a different algorithm.
+:::
+
+::: {.callout-warning title="Mistake: checking a kernel on one dataset only"}
+A PSD kernel matrix on your training data feels like proof that the kernel is valid. But validity means that *some* feature map reproduces the kernel everywhere, which by Mercer's theorem needs a symmetric PSD matrix for *every* finite set of points; one matrix can disprove validity, never prove it.
+:::
+
+::: {.callout-warning title="Mistake: writing the kernel matrix as the data times its transpose"}
+With the linear kernel, $\mathbf{K} = \mathbf{X}\mathbf{X}^\top$, an $(n \times d)$ matrix times a $(d \times n)$ one, so the formula sticks. In general $\mathbf{K} = \boldsymbol\Phi\boldsymbol\Phi^\top$, whose rows are the feature vectors, and for the RBF kernel $\boldsymbol\Phi$ can't even be written down.
+:::
+
+::: {.callout-warning title="Mistake: leaving the cross terms out of the polynomial kernel's features"}
+Writing out $(\mathbf{x}^\top\mathbf{z} + c)^2$, the squares and the linear terms come to mind first. The feature map also needs every cross term $\sqrt{2}\,x_ix_j$; and the cubic kernel $1 + s + s^2 + s^3$ isn't $(1 + s)^3$, which weights the degrees 1, 3, 3, 1.
+:::
+
+::: {.callout-warning title="Mistake: comparing a kernel method's cost with linear regression's"}
+"$O(n^2)$ against $O(n)$" makes kernel methods look hopeless. The fair comparison is with linear regression on the same features, which costs $O(np)$ per step, or can't run at all when $p$ is infinite; the real limit of kernels is their $n^2$ memory and $n^2$ to $n^3$ time at large $n$.
+:::
+
+::: {.callout-warning title="Mistake: assuming every kernel method keeps all the training data"}
+Kernel least squares does need every training input at prediction time. An SVM needs only its support vectors, the points with $\alpha_i \neq 0$, which is what makes its predictions cheaper.
+:::
+
+::: {.callout-warning title="Mistake: reading an SVM's score as a probability"}
+`decision_function` returns a number that grows with confidence, so it looks like one. It's a signed distance from the boundary; calibrate it on held-out data, with Platt scaling for example, before treating it as a probability (@sec-kernels-svm-probabilities).
+:::
+
+::: {.callout-warning title="Mistake: skipping feature scaling"}
+Scaling sounds optional, because trees, the other workhorse, don't need it. An SVM's margin and kernels are built from distances and dot products, so an unscaled feature in large units drowns out the rest, as the wine data showed (@sec-kernels-svm-scaling).
+:::
+
+::: {.callout-warning title="Mistake: tuning C and gamma one at a time"}
+Fixing $\gamma$ at its default and then searching $C$ feels thorough. But the two interact, and the good settings fill a diagonal wedge of the $(C, \gamma)$ grid, so search them together, on a log scale (@sec-kernels-svm-tuning).
+:::
+
+::: {.callout-warning title="Mistake: treating C as the regularization strength"}
+Most penalties grow with their hyperparameter, so a bigger $C$ sounds like more regularization. It's the reverse: $C$ multiplies the loss, the equivalent penalty is $\lambda = 1/(nC)$, and a *smaller* $C$ regularizes more.
+:::
+
+```{=latex}
+% Keep the heading with its table: new page if < 12 lines left
+\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<12\baselineskip\newpage\fi
+```
+
+## Cheat sheet {#sec-kernels-svm-cheatsheet}
+
+| Concept | Formula or fact |
+|---|---|
+| Feature map | $h(\mathbf{x}) = \boldsymbol\theta^\top\boldsymbol\phi(\mathbf{x})$: linear in $\boldsymbol\theta$, nonlinear in $\mathbf{x}$; cubic map on $d$ inputs has $O(d^3)$ features |
+| Kernel | $K(\mathbf{x}, \mathbf{z}) = \langle\boldsymbol\phi(\mathbf{x}), \boldsymbol\phi(\mathbf{z})\rangle$; kernel matrix $K_{ij} = K(\mathbf{x}^{(i)}, \mathbf{x}^{(j)})$, $\mathbf{K} = \boldsymbol\Phi\boldsymbol\Phi^\top$ |
+| Kernel trick for least squares | $\boldsymbol\theta = \sum_i\beta_i\boldsymbol\phi(\mathbf{x}^{(i)})$; $\boldsymbol\beta := \boldsymbol\beta + \eta(\mathbf{y} - \mathbf{K}\boldsymbol\beta)$; predict $\sum_i\beta_iK(\mathbf{x}^{(i)}, \mathbf{x})$; kernel ridge $\boldsymbol\beta = (\mathbf{K} + \lambda\mathbf{I})^{-1}\mathbf{y}$ |
+| Valid kernel (Mercer) | some $\boldsymbol\phi$ exists $\iff$ every kernel matrix is symmetric PSD; sums, products, positive multiples and $\exp$ of kernels are kernels |
+| Polynomial, RBF | $(\mathbf{x}^\top\mathbf{z} + c)^k$; $\exp(-\gamma\lVert\mathbf{x} - \mathbf{z}\rVert^2)$ with $\gamma = 1/(2\sigma^2)$, infinite feature map |
+| Geometric margin | $\rho^{(i)} = y^{(i)}(\mathbf{w}^\top\mathbf{x}^{(i)} + b)/\lVert\mathbf{w}\rVert$; street width $2/\lVert\mathbf{w}\rVert$ |
+| Hard margin | $\min\frac{1}{2}\lVert\mathbf{w}\rVert^2$ s.t. $y^{(i)}(\mathbf{w}^\top\mathbf{x}^{(i)} + b) \geq 1$ |
+| Soft margin, hinge | $\min\frac{1}{2}\lVert\mathbf{w}\rVert^2 + C\sum_i\xi_i$; equivalently $\frac{1}{n}\sum_i\max(0, 1 - y^{(i)}f(\mathbf{x}^{(i)})) + \frac{\lambda}{2}\lVert\mathbf{w}\rVert^2$, $\lambda = 1/(nC)$ |
+| Dual | $\max\sum_i\alpha_i - \frac{1}{2}\sum_{i,j}\alpha_i\alpha_jy^{(i)}y^{(j)}K_{ij}$ s.t. $0 \leq \alpha_i \leq C$, $\sum_i\alpha_iy^{(i)} = 0$; $\mathbf{w} = \sum_i\alpha_iy^{(i)}\boldsymbol\phi(\mathbf{x}^{(i)})$ |
+| KKT | $\alpha_i = 0$: on or outside the street; $0 < \alpha_i < C$: on an edge; $\alpha_i = C$: inside or wrong side; $b$ from the edge points |
+| Prediction | $f(\mathbf{x}) = \sum_{i \in \text{SV}}\alpha_iy^{(i)}K(\mathbf{x}^{(i)}, \mathbf{x}) + b$, $O(n_{\text{SV}}\, d)$; a score, not a probability |
+| SVR | $\varepsilon$-insensitive loss $\max(0, \lvert y - f\rvert - \varepsilon)$; support vectors on or outside the tube |
+| Costs | kernel matrix $O(n^2)$ memory; training between $n^2$ and $n^3$; linear SVM about linear in $n$ |
+| Five things to remember | standardize first; tune $C$ and $\gamma$ together on a log scale; only support vectors matter; calibrate before using probabilities; past about $10^5$ rows, use a linear model or an approximate kernel |
+
+## Further reading {#sec-kernels-svm-reading}
+
+- The CS229 lecture notes [@ma-ng-cs229-2026] cover feature maps, the kernel trick for least squares and Mercer's theorem, and then the SVM: margins, Lagrange duality, the dual and the soft margin. This chapter follows their path.
+- @hastie2009esl, Chapter 12, treats SVMs as regularized hinge-loss minimization and compares the losses. @bishop2006prml, Chapters 6 and 7, covers kernels, Gaussian processes and SVMs from a probabilistic point of view, and @murphy2022pml1, Chapter 17, gives a modern summary.
+- @boser1992training introduced the kernelized maximum-margin classifier, and @cortes1995support the soft margin. @burges1998tutorial is a classic, readable tutorial, and @scholkopf2002learning is the standard book on kernel methods.
+- @platt1998sequential describes SMO, @chang2011libsvm describes LIBSVM, and @hsu2003practical is a short, practical guide to scaling, kernels and the $(C, \gamma)$ grid.
+- @rahimi2007random introduced random Fourier features, @williams2001using brought the Nyström method to kernel machines, and @smola2004tutorial is a tutorial on support vector regression.

@@ -19,7 +19,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 10 | Feature engineering & feature selection (`features`) | 13 | 9 | Claude | 2026-10-28 | approved and merged 28 Oct 2026; 69 printed pages; 2 open questions in review.md |
 | 11 | Linear models: least squares, logistic & softmax regression, GLMs (`linear-models`) | 15 | 9 | Claude | 2026-10-28 | approved and merged 28 Oct 2026; 69 printed pages; 3 open questions in review.md |
 | 12 | Generative classifiers: GDA & Naive Bayes (`generative-classifiers`) | 15 | 8 | Claude | 2026-10-28 | verified, test-read and technically reviewed; awaiting your review; 63 printed pages; open questions in review.md |
-| 13 | Kernel methods & SVMs (`kernels-svm`) | 9 | 0 |  | 2026-10-24 |  |
+| 13 | Kernel methods & SVMs (`kernels-svm`) | 9 | 8 | Claude | 2026-10-28 | drafted, verified, test-read and technically reviewed; 63 printed pages; the SVM half is new (the notes stop at kernels); awaiting your review |
 | 14 | Decision trees (`decision-trees`) | 10 | 8 | Claude | 2026-10-26 | **pilot**: rewritten in the new voice with commented code; verified, test-read and technically reviewed; awaiting your review |
 | 15 | Ensembles: bagging, random forests, boosting & stacking (`ensembles`) | 16 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 66 printed pages; 2 open questions in review.md |
 | 16 | Clustering & mixture models: k-means, GMMs & EM (`clustering-em`) | 14 | 0 |  | 2026-10-24 |  |

@@ -207,3 +207,17 @@ Ledoit
 [Bb]igrams?
 argmax
 [Pp]erceptrons?
+SVM('s)?
+[Kk]erneliz(e|ed|es|ing)
+[Rr]epresenter
+[Ee]igendecompos(e|ition)
+[Ee]lementwise
+Schur
+[Pp]arameteriz(e|es|ed|ing)
+Burges
+[Ss]ubgradients?
+[Ss]tationarity
+[Nn]onconstant
+Pegasos
+Bochner('s)?
+[Ss]emidefiniteness
