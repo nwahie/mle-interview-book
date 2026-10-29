@@ -221,3 +221,14 @@ Burges
 Pegasos
 Bochner('s)?
 [Ss]emidefiniteness
+Voronoi
+Vassilvitskii
+[Mm]edoids?
+[Cc]lusterings
+[Dd]endrograms?
+DBSCAN's
+[Cc]odebooks?
+MLlib
+GMM's
+EM's
+Hartigan('s)?

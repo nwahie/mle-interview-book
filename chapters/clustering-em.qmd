@@ -1,11 +1,2070 @@
 # Clustering & mixture models: k-means, GMMs & EM {#sec-clustering-em}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** k-means start; k-means++, choosing k, GMM, E-step; EM derivation, ELBO, EM for GMM.
+```{python}
+#| include: false
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.colors import ListedColormap
+from matplotlib.patches import Ellipse
+from scipy import stats
+from scipy.special import expit, logsumexp
 
-**Source notes:** c114, c115–c121, c123–c128 (classical notebook).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377"]   # Paul Tol "bright"
+LIGHT3 = ListedColormap(["#C6D7EB", "#F8D0D6", "#C3E2C9"])                     # matching region shades
 
-**Not in the notes, to add:** DBSCAN/hierarchical (optional).
+# Running example 1: six points in two groups (k-means by hand)
+SIX = np.array([[1, 1], [2, 1], [1, 2], [5, 4], [6, 5], [5, 6]], dtype=float)
+# Running example 2: the mixture from the notes: weights 0.7/0.3, means 1 and 2, variance 0.33
+PHI_N, MU_N, VAR_N = np.array([0.7, 0.3]), np.array([1.0, 2.0]), 0.33
+# Running example 3: five points for one EM step by hand
+X5 = np.array([1.0, 2.0, 3.0, 6.0, 8.0])
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+
+def lloyd(X, centers, max_iter=100):
+    """Plain k-means from the given centers.
+
+    Returns the final centers and labels, and a history of (centers, labels) pairs:
+    the centers used by each assignment step and the labels it produced.
+    """
+    centers, labels, history = np.array(centers, dtype=float), None, []
+    for _ in range(max_iter):
+        new = ((X[:, None, :] - centers[None]) ** 2).sum(axis=-1).argmin(axis=1)
+        if labels is not None and np.array_equal(new, labels):
+            break
+        labels = new
+        history.append((centers.copy(), labels.copy()))
+        centers = np.array([X[labels == j].mean(axis=0) for j in range(len(centers))])
+    return centers, labels, history
+
+
+def distortion(X, centers, labels):
+    """The k-means objective J: squared distance from each point to its own center."""
+    return float(((X - centers[labels]) ** 2).sum())
+
+
+def draw_ellipse(ax, mean, cov, color, lw=1.2, ls="-"):
+    """Draw the ellipse two standard deviations out from a 2-D Gaussian's mean."""
+    vals, vecs = np.linalg.eigh(cov)
+    angle = np.degrees(np.arctan2(vecs[1, -1], vecs[0, -1]))
+    ax.add_patch(Ellipse(mean, 4 * np.sqrt(vals[-1]), 4 * np.sqrt(vals[0]), angle=angle,
+                         fill=False, color=color, lw=lw, ls=ls))
+
+
+# Three blobs used by the first figures: one start that k-means fixes, one where it gets stuck
+_rng_blobs = np.random.default_rng(5)
+BLOBS3 = np.vstack([_rng_blobs.normal(c, 0.75, size=(40, 2)) for c in [[0, 0], [4.5, 0.5], [2, 4]]])
+GOOD_START, STUCK_START = BLOBS3[[2, 9, 100]], BLOBS3[[0, 5, 85]]
+```
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** clustering is the standard unsupervised-learning question, and k-means is one of the most common "implement it from scratch" exercises. The EM algorithm tests something deeper: whether you can reason about hidden variables, likelihoods and lower bounds, the same ideas that sit under variational autoencoders.\
+**You should be able to:** run k-means by hand and prove that it stops; explain k-means++ and why it samples by squared distance; choose the number of clusters, and say why the k-means objective can't choose it for you; write down a Gaussian mixture, compute its responsibilities with Bayes' rule and derive its updates; derive EM from Jensen's inequality and show the likelihood never goes down; say when to use DBSCAN or hierarchical clustering instead, and how to evaluate a clustering.\
+**Prerequisites:** Bayes' rule (@sec-prob-bayes), the multivariate Gaussian (@sec-linalg-mvn), and maximum likelihood, the sigmoid and log-odds (@sec-linear-models). Helpful: Gaussian discriminant analysis (@sec-generative-classifiers) and Lagrange multipliers (@sec-estimation-optim)\
+**How often it comes up:** k-means in most ML breadth rounds and in coding rounds; EM in theory-heavy and research rounds · **Reading time:** about 120 minutes
 :::
+
+## The 60-second answer {#sec-clustering-em-short}
+
+Clustering means finding groups in data that has no labels. k-means is the workhorse. You choose the number of clusters, $K$, and start with $K$ centers. Then you repeat two steps: assign every point to its nearest center, and move every center to the mean of its points. Neither step can increase the total squared distance from the points to their centers, and there are only finitely many ways to split the points, so the algorithm always stops. It often stops at a local optimum, though, which is why you start it carefully, with k-means++, and run it several times. It works best when the clusters are round blobs of similar size, and you have to choose $K$ yourself, with an elbow plot, silhouette scores or knowledge of the problem.
+
+A Gaussian mixture model is the soft, more flexible version. It assumes each point was made in two steps: first a cluster was picked at random, then the point was drawn from that cluster's Gaussian. Each Gaussian can be stretched in any direction, and some clusters can be much more common than others. You fit it with the EM algorithm. The E-step computes, for every point, the probability that each cluster produced it. The M-step refits each cluster's weight, mean and covariance as weighted averages, using those probabilities as the weights.
+
+EM works for any model with hidden variables. Each E-step builds a lower bound on the log-likelihood that touches it at the current parameters, and each M-step maximizes that bound. So the likelihood never goes down, and EM climbs to a local optimum, not necessarily the best one. k-means is the hard-assignment special case: EM for clusters that are round, equally likely and all the same size.
+
+## Intuition {#sec-clustering-em-intuition}
+
+Suppose you run an online clothing store. You know the height and weight of 10,000 customers, and you want to sell T-shirts in three sizes. What should small, medium and large be?
+
+Here's one way to think about it. Find three "typical" customers, so that every customer is close to one of the three. Then cut a shirt for each typical customer, and sell everyone the shirt of the typical customer nearest to them. That's exactly what k-means does. The three typical customers are the cluster *centers*, and each customer belongs to the cluster of the nearest center.
+
+Notice what's missing: nobody told us what the sizes should be. There are no labels, only measurements. That makes this *unsupervised* learning. In supervised learning, the labels define what "right" means, and you can measure how wrong a model is on held-out data. Without labels there's no answer key, so the algorithm itself has to say what a good group looks like. k-means says: a good group is compact, with its points close to its center. A different algorithm assumes something different and finds different groups. In unsupervised learning we accept stronger assumptions, and in return we get weaker guarantees. Keep that trade in mind throughout the chapter.
+
+@fig-clustering-em-steps shows k-means at work on 120 points that form three groups. It starts from three centers that are badly placed: two of them sit in the same group. Then it alternates two steps. First, every point joins the cluster of its nearest center. Then, every center moves to the middle of its points. After a few rounds, nothing changes any more, and the three centers sit in the middle of the three groups.
+
+```{python}
+#| label: fig-clustering-em-steps
+#| echo: false
+#| fig-cap: "k-means on 120 points. (1) Three starting centers (crosses), two of them in the same group. (2) Each point joins its nearest center; the shading shows which center is nearest everywhere. (3) Each center moves to the mean of its points (arrows). (4) Repeating the two steps, nothing changes after a few rounds: the centers sit in the middle of the three groups."
+#| fig-alt: "Four square panels of the same scattered points in three groups. Panel 1: grey points and three crosses, two crosses close together in the lower-left group. Panel 2: points colored by nearest cross over three shaded regions with straight borders. Panel 3: arrows from the old crosses to new ones at the colored groups' means. Panel 4: one cross in the middle of each of the three groups, each group a single color."
+centers_final, labels_final, hist = lloyd(BLOBS3, GOOD_START)
+g1, g2 = np.meshgrid(np.linspace(-2.5, 7.0, 300), np.linspace(-2.5, 6.5, 300))
+grid = np.c_[g1.ravel(), g2.ravel()]
+
+
+def regions(ax, centers):
+    """Shade the plane by nearest center."""
+    near = ((grid[:, None, :] - centers[None]) ** 2).sum(-1).argmin(1)
+    ax.contourf(g1, g2, near.reshape(g1.shape), levels=[-0.5, 0.5, 1.5, 2.5], cmap=LIGHT3)
+
+
+fig, axes = plt.subplots(1, 4, figsize=(7.4, 2.2), sharex=True, sharey=True)
+start_centers, first_labels = hist[0]
+second_centers = hist[1][0]
+axes[0].scatter(*BLOBS3.T, s=5, color="grey")
+regions(axes[1], start_centers)
+axes[1].scatter(*BLOBS3.T, s=5, c=[COLORS[j] for j in first_labels])
+regions(axes[2], start_centers)
+axes[2].scatter(*BLOBS3.T, s=5, c=[COLORS[j] for j in first_labels], alpha=0.5)
+for old, new in zip(start_centers, second_centers):
+    axes[2].annotate("", xy=new, xytext=old, arrowprops=dict(arrowstyle="->", lw=1.0))
+regions(axes[3], centers_final)
+axes[3].scatter(*BLOBS3.T, s=5, c=[COLORS[j] for j in labels_final])
+titles = ["1. start", "2. assign", "3. move centers", f"4. done after {len(hist)} rounds"]
+for ax, centers, title in zip(axes, [start_centers, start_centers, second_centers, centers_final], titles):
+    ax.scatter(*centers.T, marker="X", s=60, color="black", edgecolor="white", linewidth=0.8, zorder=3)
+    ax.set(title=title, xticks=[], yticks=[], aspect="equal")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+assert len(hist) == 3                                          # three assignment rounds, as the last panel's title says
+assert sorted(np.bincount(labels_final)) == [40, 40, 40]       # one center per group
+assert np.sum(((GOOD_START[:2] - BLOBS3[:40].mean(0)) ** 2).sum(1) < 2.0) == 2   # two starts in the same group
+```
+
+The crosses follow a simple rule, yet they end up where a person would put them. Two questions come up right away, and we'll answer both. Will the back-and-forth always stop? And does it always stop at the best answer?
+
+There's a second, softer way to think about groups. Some customers are right between medium and large. k-means forces a choice. A *Gaussian mixture model* instead says something like "70% medium, 30% large", and it lets each group have its own shape: a tight cluster here, a wide, stretched one there. Fitting it takes the *expectation–maximization* (EM) algorithm, which turns out to be k-means' two steps made soft. EM is also much more general: it's the standard tool for fitting any model with hidden variables, and its key idea, a lower bound on the log-likelihood, comes back in variational autoencoders (@sec-autoencoders-vae).
+
+## How it works {#sec-clustering-em-how}
+
+### k-means {#sec-clustering-em-kmeans}
+
+Let's set up the problem. We have $n$ points, $\mathbf{x}^{(1)}, \dots, \mathbf{x}^{(n)} \in \mathbb{R}^d$, and no labels. We choose the number of clusters, $K$. (The *k* in *k-means* is this number. The book writes it $K$, as it does for the number of classes.) k-means looks for two things:
+
+- a **center** $\boldsymbol\mu_j \in \mathbb{R}^d$ for each cluster $j = 1, \dots, K$, also called a *centroid*;
+- an **assignment** $c^{(i)} \in \{1, \dots, K\}$ for each point $i$, which says which cluster the point belongs to. Every point gets exactly one cluster. That's called a *hard* assignment.
+
+The algorithm alternates two steps. The **assignment step** sends each point to its nearest center:
+
+$$
+c^{(i)} := \arg\min_{j} \lVert \mathbf{x}^{(i)} - \boldsymbol\mu_j \rVert_2^2 .
+$$ {#eq-clustering-em-assign}
+
+In words: for point $i$, compute its squared distance to every center, and pick the index $j$ of the closest one. ($\arg\min_j$ means "the $j$ that makes this smallest".) Squaring doesn't change which center is closest, and it saves a square root.
+
+The **update step** moves each center to the mean of the points assigned to it:
+
+$$
+\boldsymbol\mu_j := \frac{1}{n_j} \sum_{i \in \Omega_j} \mathbf{x}^{(i)}, \qquad \Omega_j = \{\, i : c^{(i)} = j \,\}, \quad n_j = \lvert \Omega_j \rvert .
+$$ {#eq-clustering-em-update}
+
+Here $\Omega_j$ is the set of points in cluster $j$, and $n_j$, the size of that set, counts them. The centers are means, which is where the name comes from.
+
+You start from $K$ initial centers, often $K$ points picked at random from the data, and repeat the two steps until no assignment changes:
+
+```text
+kmeans(X, K):
+    mu = K starting centers               # e.g. K random points of X
+    repeat:
+        for each point i:                 # assignment step
+            c[i] = index j of the center mu[j] nearest to x[i]
+        for each cluster j:               # update step
+            mu[j] = mean of the points x[i] with c[i] == j
+    until no c[i] changed
+    return c, mu
+```
+
+One detail the pseudocode skips: if a cluster ends up with no points, its mean isn't defined. Implementations either keep the old center or move it to a point far from its current center, which is what scikit-learn does.
+
+This version is often called *Lloyd's algorithm*. Stuart Lloyd described it at Bell Labs in 1957, as a way to quantize signals, though it was only published in 1982 [@lloyd1982least]. The name *k-means* comes from James MacQueen, who studied a version that updates the centers one point at a time [@macqueen1967some].
+
+Let's try the steps on three numbers on a line, $1$, $2$ and $6$, with $K = 2$ and starting centers $\mu_1 = 1$ and $\mu_2 = 2$. The assignment step sends $1$ to $\mu_1$, and $2$ and $6$ to $\mu_2$ (since 6 is 5 away from 1 and 4 away from 2). The update step moves $\mu_1$ to $1$ and $\mu_2$ to $(2 + 6)/2 = 4$. In the next round, $2$ is 1 away from $\mu_1$ and 2 away from $\mu_2$, so it switches. Now $\mu_1 = 1.5$ and $\mu_2 = 6$, and nothing changes after that.
+
+#### What k-means minimizes
+
+The two steps work together to shrink one number, the **distortion**:
+
+$$
+J(c, \boldsymbol\mu) = \sum_{i=1}^{n} \left\lVert \mathbf{x}^{(i)} - \boldsymbol\mu_{c^{(i)}} \right\rVert_2^2 .
+$$ {#eq-clustering-em-distortion}
+
+In words: for each point, take the squared distance to *its own* center, $\boldsymbol\mu_{c^{(i)}}$, the center of the cluster it's assigned to. Then add them all up. A small $J$ means every point sits close to its center, so the clusters are compact. Statisticians call $J$ the *within-cluster sum of squares*, and scikit-learn reports it as `inertia_`. It's a sum, not an average; dividing by $n$ wouldn't change which clustering is best.
+
+In the three-number example, the final clusters $\{1, 2\}$ and $\{6\}$ have centers 1.5 and 6, so $J = 0.5^2 + 0.5^2 + 0^2 = 0.5$. The clustering we passed through on the way, $\{1\}$ and $\{2, 6\}$ with centers 1 and 4, had $J = 0 + 2^2 + 2^2 = 8$.
+
+**Why the mean?** For a fixed group of points, which single center makes the sum of squared distances smallest? Take one coordinate at a time. For numbers $x_1, \dots, x_m$, the sum $\sum_i (x_i - \mu)^2$ is a parabola in $\mu$, and its derivative, $-2\sum_i (x_i - \mu)$, is zero when $\mu = \frac{1}{m}\sum_i x_i$, the mean. In $d$ dimensions the same holds coordinate by coordinate, so the best center is the mean vector. That's why the update step moves each center to its cluster's mean. (With other distances, the best center changes. If you add up absolute differences coordinate by coordinate, the $\ell_1$ distance, it's the coordinate-wise median, which gives *k-medians*. If you add up ordinary distances without squaring them, it's the *geometric median*, which has no formula and needs an iterative algorithm.)
+
+**What the clusters look like.** With the centers fixed, the assignment step splits space into $K$ regions. Each holds the points closer to one center than to any other. These regions are called *Voronoi cells*, and they're the shaded regions in @fig-clustering-em-steps.
+
+Where do two cells meet? At the points equally far from both centers, where $\lVert \mathbf{x} - \boldsymbol\mu_1 \rVert^2 = \lVert \mathbf{x} - \boldsymbol\mu_2 \rVert^2$. A squared distance expands like $(a - b)^2 = a^2 - 2ab + b^2$:
+
+$$
+\lVert \mathbf{x} - \boldsymbol\mu \rVert^2 = \lVert \mathbf{x} \rVert^2 - 2\mathbf{x}^\top\boldsymbol\mu + \lVert \boldsymbol\mu \rVert^2 .
+$$
+
+Expand both sides this way, and the $\lVert \mathbf{x} \rVert^2$ terms cancel. What's left is linear in $\mathbf{x}$: $2\mathbf{x}^\top(\boldsymbol\mu_2 - \boldsymbol\mu_1) = \lVert \boldsymbol\mu_2 \rVert^2 - \lVert \boldsymbol\mu_1 \rVert^2$. That's a straight line in two dimensions, and a flat hyperplane in more. It's perpendicular to the segment between the two centers, and it passes through the segment's midpoint, which is equally far from both. So k-means always separates clusters with straight boundaries, halfway between their centers. That fact explains most of its failures, as we'll see in @sec-clustering-em-kmeans-limits.
+
+**What it costs.** The assignment step computes $n \times K$ distances in $d$ dimensions, so it costs $O(nKd)$. The update step costs $O(nd)$. So one round costs $O(nKd)$, and k-means usually needs between a few and a few dozen rounds.
+
+```{python}
+#| include: false
+c3, l3, h3 = lloyd(np.array([[1.0], [2.0], [6.0]]), [[1.0], [2.0]])
+np.testing.assert_allclose(c3.ravel(), [1.5, 6.0])
+assert [list(h[1]) for h in h3] == [[0, 1, 1], [0, 0, 1]]
+np.testing.assert_allclose(h3[1][0].ravel(), [1.0, 4.0])                      # centers after the first update
+assert distortion(np.array([[1.0], [2.0], [6.0]]), c3, l3) == 0.5
+assert distortion(np.array([[1.0], [2.0], [6.0]]), np.array([[1.0], [4.0]]), np.array([0, 1, 1])) == 8.0
+# The bisector: points on it are equally far from both centers.
+m1, m2 = np.array([0.0, 1.0]), np.array([3.0, -1.0])
+for x_on in [np.array([1.5, 0.0]) + t * np.array([2.0, 3.0]) for t in (-1.0, 0.3, 2.0)]:
+    assert np.isclose(2 * x_on @ (m2 - m1), m2 @ m2 - m1 @ m1)
+    assert np.isclose(((x_on - m1) ** 2).sum(), ((x_on - m2) ** 2).sum())
+```
+
+### Why k-means stops, and where {#sec-clustering-em-kmeans-convergence}
+
+Does the back-and-forth always end? Yes, and the reason is a classic interview question.
+
+Look at what each step does to $J$. The distortion depends on two sets of unknowns, the assignments $c$ and the centers $\boldsymbol\mu$, and each step minimizes $J$ over one set while holding the other fixed.
+
+- **The assignment step minimizes $J$ over $c$, with the centers fixed.** Each point's term in $J$ depends only on its own assignment, and the step gives each point the center that makes its term smallest. So no term can grow, and neither can $J$.
+- **The update step minimizes $J$ over $\boldsymbol\mu$, with the assignments fixed.** Each cluster's part of $J$ depends only on its own center, and the mean is the center that makes that part smallest, as we just saw. So again, $J$ can't grow.
+
+Optimizing over one block of unknowns while holding the others fixed, and taking turns, is called **coordinate descent**. Every step either lowers $J$ or leaves it where it was.
+
+That's enough to prove that k-means stops. Suppose a point changes clusters only when another center is *strictly* closer than its current one; on a tie, it stays put. Then any round that changes an assignment lowers $J$ strictly. Now, each way of splitting the points into clusters fixes the centers (they're the means), and so fixes $J$. Since $J$ goes down strictly from round to round, k-means can never come back to a split it has already visited. And there are only finitely many splits, at most $K^n$. So it must run out of splits to try, and stop.
+
+**But it can stop at the wrong answer.** k-means finds a clustering that neither step can improve, a *local optimum*. Nothing guarantees the best clustering, the *global optimum*. Here's a small example. Put four points at the corners of a rectangle that's 4 wide and 1 tall: $(0, 0)$, $(0, 1)$, $(4, 0)$ and $(4, 1)$, and ask for $K = 2$. The best clustering pairs the two points on the left and the two on the right. Each point is then 0.5 from its center, so $J = 4 \times 0.5^2 = 1$.
+
+Now start the centers at the two left corners, $(0, 0)$ and $(0, 1)$. The bottom-right point is $4^2 = 16$ from the bottom center and $4^2 + 1^2 = 17$ from the top one, so it joins the bottom cluster, and the top-right point joins the top one. The centers move to $(2, 0)$ and $(2, 1)$. Now every point is 2 from its own center and $\sqrt{5}$ from the other, so nothing changes. k-means stops with $J = 4 \times 2^2 = 16$, sixteen times the best value. No point is closer to the other center, so neither step changes anything. Yet moving a single point, say $(0, 0)$, to the top cluster and recomputing both means would lower $J$ to $102/9 \approx 11.3$, and from there k-means would find the best split. Lloyd's steps never ask how a move would shift the means. *Hartigan's method* [@hartigan1979algorithm] does: it moves one point at a time whenever that lowers $J$, counting the change in both means, and it's the default `kmeans` in R.
+
+The same thing happens on realistic data. @fig-clustering-em-stuck runs k-means on the three groups of @fig-clustering-em-steps from a different start, with two centers in the bottom-left group and one in the top group. This time two centers end up sharing one group while the third covers the other two.
+
+```{python}
+#| label: fig-clustering-em-stuck
+#| echo: false
+#| fig-cap: "The same 120 points as in @fig-clustering-em-steps, started from different centers. k-means stops at a local optimum: two centers split the bottom-left group, while one center covers the other two groups. Its distortion $J$ is far higher than that of the clustering in @fig-clustering-em-steps."
+#| fig-alt: "A scatter of three groups of points with shaded regions. Two crosses sit inside the bottom-left group, which is split between two colors; one cross sits between the bottom-right and top groups, which share a single color."
+centers_stuck, labels_stuck, hist_stuck = lloyd(BLOBS3, STUCK_START)
+J_good = distortion(BLOBS3, centers_final, labels_final)
+J_stuck = distortion(BLOBS3, centers_stuck, labels_stuck)
+fig, ax = plt.subplots(figsize=(3.0, 2.6))
+regions(ax, centers_stuck)
+ax.scatter(*BLOBS3.T, s=5, c=[COLORS[j] for j in labels_stuck])
+ax.scatter(*centers_stuck.T, marker="X", s=60, color="black", edgecolor="white", linewidth=0.8, zorder=3)
+ax.set(title=f"stuck: J = {J_stuck:.0f} (best: {J_good:.0f})", xticks=[], yticks=[], aspect="equal")
+plt.show()
+```
+
+```{python}
+#| include: false
+assert J_stuck > 3 * J_good
+assert sorted(np.bincount(labels_stuck)) == [18, 22, 80]       # two centers share one group of 40
+# The rectangle: stuck at J = 16; the best split has J = 1.
+RECT = np.array([[0, 0], [0, 1], [4, 0], [4, 1]], dtype=float)
+c_r, l_r, _ = lloyd(RECT, RECT[[0, 1]])
+np.testing.assert_allclose(c_r, [[2, 0], [2, 1]])
+assert distortion(RECT, c_r, l_r) == 16.0
+assert distortion(RECT, np.array([[0, 0.5], [4, 0.5]]), np.array([0, 0, 1, 1])) == 1.0
+assert np.isclose(((RECT[2] - [0, 0]) ** 2).sum(), 16) and np.isclose(((RECT[2] - [0, 1]) ** 2).sum(), 17)
+# Moving one point, (0, 0), to the top cluster and recomputing the means lowers J to 102/9; Lloyd then finds J = 1.
+moved = [RECT[[2]], RECT[[1, 3, 0]]]
+assert np.isclose(sum(((g - g.mean(0)) ** 2).sum() for g in moved), 102 / 9) and round(102 / 9, 1) == 11.3
+c_mv, l_mv, _ = lloyd(RECT, np.array([g.mean(0) for g in moved]))
+assert np.isclose(distortion(RECT, c_mv, l_mv), 1.0)
+```
+
+Here the stuck clustering has $J =$ `{python} f"{J_stuck:.0f}"`, against `{python} f"{J_good:.0f}"` for the good one. The fix is cheap: run k-means several times from different starting centers, and keep the run with the lowest $J$. scikit-learn does this when you set `n_init`. Better starting centers help even more, as the next section shows.
+
+Could we skip the local optima and find the best clustering directly? Not in general. Finding the clustering with the smallest $J$ is NP-hard, both with only two clusters in many dimensions [@aloise2009np] and with many clusters in only two dimensions [@mahajan2012planar]. So exact solutions are out of reach for large datasets, and every practical method settles for a good local optimum.
+
+::: {.callout-note title="Going deeper: how long does k-means take?" collapse="true"}
+The proof above shows that k-means stops, but its bound, up to $K^n$ rounds, is useless in practice. In practice k-means usually stops after a few dozen rounds. Theory is less kind. There are sets of points in the plane on which it needs a number of rounds that grows exponentially with $n$ [@vattani2011kmeans]. Those inputs are fragile, though: add a little random noise to them and the expected number of rounds becomes polynomial [@arthur2011smoothed].
+
+Some fine print. First, the tie rule in the proof matters only on paper. With an arbitrary tie rule, k-means could in principle swap a point back and forth between two equally close centers forever, with $J$ unchanged. Second, "local optimum" here means a clustering that neither step can improve: no point is closer to another center, and every center is already its cluster's mean. As the rectangle showed, that's weaker than "no single move helps". Libraries also stop early once the centers barely move. scikit-learn stops when no label changes, or when the centers' total squared movement drops below `tol` (default $10^{-4}$) times the average variance of the features.
+:::
+
+### Better starting centers: k-means++ {#sec-clustering-em-kmeanspp}
+
+Since k-means can only improve its starting point, where it starts matters a lot. Three common choices:
+
+- **Random points.** Pick $K$ data points at random as the centers. It's easy, but it often puts two centers in one group and none in another, which is how we got stuck in @fig-clustering-em-stuck.
+- **Farthest first.** Pick the first center at random. Then make each next center the point farthest from all the centers chosen so far. This spreads the centers out, but it's deterministic and greedy for distance, so it reliably picks outliers: the point farthest from everything is often a measurement error.
+- **k-means++**, a randomized compromise between the two, from @arthur2007kmeanspp. It's the default in scikit-learn and the one to know for interviews.
+
+k-means++ chooses the centers one at a time:
+
+1. Choose the first center uniformly at random from the data points.
+2. For every point $\mathbf{x}$, compute $D(\mathbf{x})$, its distance to the nearest center chosen so far.
+3. Choose the next center at random from the data points, picking each point with probability
+
+$$
+P(\mathbf{x}) = \frac{D(\mathbf{x})^2}{\sum_{\mathbf{x}'} D(\mathbf{x}')^2} .
+$$ {#eq-clustering-em-kmeanspp}
+
+4. Repeat steps 2 and 3 until there are $K$ centers. Then run k-means from them.
+
+In words: a point's chance of becoming the next center is proportional to its *squared* distance from the centers we already have. That's why the rule is called *$D^2$ sampling*. Points that are already well covered are unlikely to be picked, and a point that's already a center has $D = 0$, so it can't be picked again. Far-away points are likely, but not certain.
+
+Let's see the effect on six points, two groups of three: $(1, 1)$, $(2, 1)$, $(1, 2)$ in the bottom left and $(5, 4)$, $(6, 5)$, $(5, 6)$ in the top right. (We'll cluster them by hand in @sec-clustering-em-example.) Say the first center is $(1, 1)$. The squared distances to it are $0, 1, 1, 25, 41, 41$, which add up to 109. So the chance that the second center lands in the top-right group is $(25 + 41 + 41)/109 = 107/109 \approx 98\%$. Compare the alternatives:
+
+| Rule for the second center | Chance it lands in the other group |
+|---|---|
+| uniformly at random among the other five points | $3/5 = 60\%$ |
+| proportional to $D(\mathbf{x})$ | $\approx 90\%$ |
+| proportional to $D(\mathbf{x})^2$ (k-means++) | $107/109 \approx 98\%$ |
+
+Why sample at random, and why square the distance?
+
+1. **Random sampling protects against outliers.** Imagine a lone outlier 10 units from the current centers, and a group of 50 points 5 units away. Farthest-first picks the outlier every time. k-means++ gives the outlier a weight of $10^2 = 100$ and the group a total weight of $50 \times 5^2 = 1{,}250$. So it picks a point from the group with probability $1{,}250/1{,}350 \approx 93\%$.
+2. **Squaring matches the objective.** $D(\mathbf{x})^2$ is exactly what point $\mathbf{x}$ would add to $J$ if we stopped adding centers now. So k-means++ picks each point in proportion to its current cost: it puts new centers where the error is. That's also what its guarantee, below, is proved for.
+
+Squaring has a price, though: it favors far points more than plain distances would, outliers included. In the example, the chance of picking the outlier is $100/1{,}350 \approx 7.4\%$ with squared distances, against $10/260 \approx 3.8\%$ with plain ones. With many outliers, k-means++ can waste several centers on them.
+
+How good is it? Arthur and Vassilvitskii proved that the starting centers alone, before a single k-means step, have an expected $J$ at most $8(\log K + 2)$ times the best possible $J$. k-means can then only lower it. Random starting points have no such guarantee.
+
+```{python}
+#| include: false
+d2_six = ((SIX - SIX[0]) ** 2).sum(axis=1)
+np.testing.assert_allclose(d2_six, [0, 1, 1, 25, 41, 41])
+assert d2_six.sum() == 109 and round(100 * d2_six[3:].sum() / d2_six.sum()) == 98
+d_six = np.sqrt(d2_six)
+assert round(100 * d_six[3:].sum() / d_six.sum()) == 90
+assert round(100 * 1250 / 1350) == 93
+assert round(100 * 100 / 1350, 1) == 7.4 and round(100 * 10 / 260, 1) == 3.8     # the outlier's chance, D^2 vs D
+```
+
+```{python}
+#| include: false
+# Starting centers: random points versus k-means++ (plain and scikit-learn's greedy version), on five groups.
+from sklearn.cluster import KMeans, kmeans_plusplus
+from sklearn.datasets import make_blobs
+
+X_five, y_five = make_blobs(n_samples=500, centers=5, cluster_std=0.8, random_state=3)
+best_J5 = KMeans(5, n_init=50, random_state=0).fit(X_five).inertia_
+
+
+def seed_cost(X, centers):
+    """J if every point were assigned to its nearest starting center."""
+    return ((X[:, None, :] - centers[None]) ** 2).sum(-1).min(1).sum()
+
+
+rng_seed = np.random.default_rng(0)
+seeds_random = [X_five[rng_seed.choice(500, 5, replace=False)] for _ in range(200)]
+seeds_plain = [kmeans_plusplus(X_five, 5, random_state=s, n_local_trials=1)[0] for s in range(200)]
+seeds_greedy = [kmeans_plusplus(X_five, 5, random_state=s)[0] for s in range(200)]
+seed_random, seed_plain, seed_greedy = [np.mean([seed_cost(X_five, c) for c in seeds]) / best_J5
+                                        for seeds in (seeds_random, seeds_plain, seeds_greedy)]
+share = {name: np.mean([KMeans(5, init=c, n_init=1).fit(X_five).inertia_ < 1.001 * best_J5 for c in seeds])
+         for name, seeds in [("random", seeds_random), ("plain", seeds_plain), ("greedy", seeds_greedy)]}
+assert seed_random > 2 * seed_plain and seed_plain > seed_greedy          # better starts, in that order
+assert share["greedy"] > 0.9 and share["greedy"] > share["plain"] > share["random"]
+assert seed_plain < 8 * (np.log(5) + 2)                                    # well inside the guarantee
+```
+
+On five well-separated groups of 100 points, random starting points begin, on average, with a $J$ about `{python} f"{seed_random:.0f}"` times the best value. k-means++ starting points begin at about `{python} f"{seed_plain:.1f}"` times, and those of scikit-learn's greedy version of k-means++ (@sec-clustering-em-practical) at about `{python} f"{seed_greedy:.1f}"` times. After running k-means from each, the random starts reached the best clustering in `{python} f"{100 * share['random']:.0f}"`% of 200 tries, plain k-means++ in `{python} f"{100 * share['plain']:.0f}"`%, and the greedy version in `{python} f"{100 * share['greedy']:.0f}"`%.
+
+scikit-learn's `KMeans` uses k-means++ by default; @sec-clustering-em-practical lists its settings.
+
+### Choosing $K$ {#sec-clustering-em-choosing-k}
+
+So far we've treated $K$ as given. How do you choose it?
+
+The tempting answer, "pick the $K$ with the smallest $J$", doesn't work. More centers can only bring points closer to their nearest center, so the best possible $J$ keeps falling as $K$ grows. At $K = n$, every point is its own center and $J = 0$. Minimizing $J$ would always choose $K = n$, one cluster per point, which tells us nothing. So we need a different criterion. Here are the standard ones.
+
+**The elbow method.** Plot the best $J$ you can find against $K$, and look for the "elbow": the $K$ after which extra clusters stop helping much. In the left panel of @fig-clustering-em-choose-k, $J$ drops steeply up to $K = 4$ and slowly after it, so 4 is the elbow. The panel uses a log scale: on an ordinary scale, the huge drops for small $K$ squash everything else, and the bend at 3 looks as sharp as the one at 4. On real data the curve often bends gradually, with no clear elbow at all, so treat it as a rough guide.
+
+**The silhouette score** [@rousseeuw1987silhouettes] measures how well each point fits its own cluster compared with the next-best one. For point $i$:
+
+- $a(i)$ is its average distance to the other points in its own cluster;
+- $b(i)$ is its average distance to the points of the *nearest other* cluster.
+
+Then
+
+$$
+s(i) = \frac{b(i) - a(i)}{\max\big(a(i), b(i)\big)} .
+$$ {#eq-clustering-em-silhouette}
+
+If a point is much closer to its own cluster than to any other, $a(i)$ is small compared with $b(i)$, and $s(i)$ is close to 1. With $a(i) = 1$ and $b(i) = 4$, for example, $s(i) = 3/4 = 0.75$. A point on the border between two clusters has $s(i)$ near 0, and a negative $s(i)$ suggests the point would be happier in another cluster. The *silhouette score* of a clustering is the average $s(i)$ over all points, and you pick the $K$ that maximizes it. In the right panel of @fig-clustering-em-choose-k, it peaks at $K = 4$. It needs every pairwise distance, so it costs $O(n^2 d)$; on a big dataset, compute it on a random sample.
+
+**The gap statistic** [@tibshirani2001estimating] compares $\log J$ for your data with its average for data that has no clusters at all, points spread uniformly over the same range. The gap between the two is large when your data have real groups. Unlike the elbow and the silhouette, which isn't even defined for one cluster, the gap statistic can answer $K = 1$: no cluster structure at all. The usual rule picks the smallest $K$ whose gap is at least the gap at $K + 1$ minus one standard error.
+
+**A likelihood with a penalty.** For a Gaussian mixture, which has a likelihood, you can choose $K$ with the Bayesian information criterion, BIC, which charges for every extra parameter, or with the log-likelihood on held-out data. We'll use BIC in @sec-clustering-em-code.
+
+**What the clusters are for.** Often this is the deciding factor. The number of T-shirt sizes is a business decision: each extra size costs money. When k-means compresses data, as in vector search (@sec-clustering-em-practical), $K$ is set by the memory budget. Choose $K$ to suit how the clusters will be used, and use the scores above as evidence.
+
+```{python}
+#| label: fig-clustering-em-choose-k
+#| echo: false
+#| fig-cap: "Choosing $K$ on 400 points drawn from four groups. Left: the best distortion $J$ found for each $K$ (from 10 k-means++ runs), on a log scale, always falls, but the drop flattens after $K = 4$, the elbow. Right: the average silhouette score peaks at $K = 4$."
+#| fig-alt: "Two line plots against K. Left: distortion falls steeply from K equals 1 to 4, then almost flat to K equals 8, with K equals 4 marked. Right: silhouette score rises from K equals 2 to a peak at K equals 4, then falls steadily to K equals 8."
+from sklearn.metrics import silhouette_score
+
+X_four, y_four = make_blobs(n_samples=400, centers=4, cluster_std=1.0, random_state=7)
+ks = range(1, 9)
+fits_k = [KMeans(k, n_init=10, random_state=0).fit(X_four) for k in ks]
+J_by_k = [f.inertia_ for f in fits_k]
+sil_by_k = [silhouette_score(X_four, f.labels_) for f in fits_k[1:]]
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.4, 2.4))
+ax1.plot(list(ks), J_by_k, "o-", ms=3, color=COLORS[0])
+ax1.plot(4, J_by_k[3], "o", ms=8, mfc="none", color=COLORS[1])
+ax1.set(xlabel="number of clusters $K$", ylabel="distortion $J$ (log scale)", yscale="log")
+ax2.plot(list(ks)[1:], sil_by_k, "o-", ms=3, color=COLORS[0])
+ax2.plot(4, sil_by_k[2], "o", ms=8, mfc="none", color=COLORS[1])
+ax2.set(xlabel="number of clusters $K$", ylabel="silhouette score")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+assert all(a > b for a, b in zip(J_by_k, J_by_k[1:]))               # J always falls with K
+drops = -np.diff(J_by_k)
+assert drops[2] > 3 * drops[3]                                       # the drop flattens after K = 4
+assert int(np.argmax(sil_by_k)) + 2 == 4                             # silhouette peaks at K = 4
+s_example = (4 - 1) / max(1, 4)
+assert s_example == 0.75
+```
+
+::: {.callout-tip title="Interview tip: when in doubt, over-cluster a little"}
+If people will look at the clusters, or a later step will use them, a few too many clusters is often safer than too few. Two clusters that turn out to be the same can be merged after you inspect them. A cluster that mixes two different groups has to be split, which means clustering again. Don't overdo it, though. With too many clusters, each one holds few points, its center is noisy, and natural groups get chopped into fragments.
+:::
+
+### When k-means struggles {#sec-clustering-em-kmeans-limits}
+
+Every clustering method assumes something about what a cluster looks like, and k-means assumes a lot. It measures squared Euclidean distance to one center per cluster, and it separates clusters by straight lines halfway between centers. That works well for compact, round clusters of similar size and spread. It goes wrong in predictable ways:
+
+- **Clusters of different sizes or spreads.** The boundary sits halfway between two centers, whatever the clusters look like. So a wide cluster next to a tight one loses its near edge to the tight cluster (@fig-clustering-em-star-quasar, left).
+- **Stretched clusters.** Long, thin, tilted clusters get cut across, because k-means prefers round groups.
+- **Non-convex shapes.** Two interlocking half-moons, or a ring around a blob, can't be separated by straight lines between centers at all (@fig-clustering-em-moons).
+- **Feature scales.** Distances add up the features' differences, so a feature measured in grams drowns out one measured in kilograms. Standardize the features first, unless their units are already comparable.
+- **Outliers.** A mean is pulled by every point, so a few extreme points can drag a center away from its group, or even claim a center of their own.
+- **No "none of the above".** Every point gets a cluster, including noise.
+- **High dimensions.** In many dimensions, the distances between random points become nearly equal, so "nearest center" means less. Reducing the dimension first, for example with PCA (@sec-dim-reduction), often helps.
+
+Gaussian mixtures, coming next, fix the first two problems. Density-based clustering, in @sec-clustering-em-other-methods, handles odd shapes and labels noise as noise.
+
+::: {.callout-note title="Going deeper: k-medians, k-medoids and spherical k-means" collapse="true"}
+Changing the distance changes the best center.
+
+- **k-medians** minimizes the sum of absolute differences, coordinate by coordinate (the $\ell_1$ distance). The best center is then the coordinate-wise median, which outliers can't drag far.
+- **k-medoids** requires every center to be one of the data points, called a *medoid*, and can use any distance at all, even one that's only defined between pairs of objects, such as an edit distance between strings. The classic algorithm, PAM, swaps medoids with other points while the total distance keeps falling [@kaufman1990finding]. It's more robust than k-means but slower, $O(K(n - K)^2)$ per round of swaps.
+- **Spherical k-means** clusters directions rather than positions. It's common for text and embeddings, where the angle between vectors matters more than their length. For vectors scaled to length 1, $\lVert \mathbf{a} - \mathbf{b} \rVert^2 = 2 - 2\cos(\mathbf{a}, \mathbf{b})$, so distances between points follow cosine similarity. But k-means compares points with centers, and the mean of unit vectors is shorter than 1, by different amounts in different clusters. Then $\lVert \mathbf{x} - \boldsymbol\mu \rVert^2 = 1 - 2\lVert \boldsymbol\mu \rVert \cos(\mathbf{x}, \boldsymbol\mu) + \lVert \boldsymbol\mu \rVert^2$, which isn't a ranking by cosine. Spherical k-means fixes this by rescaling each center to length 1 after every update, so that the nearest center is the one with the highest cosine similarity [@dhillon2001concept].
+:::
+
+That's k-means: what it does, why it stops, how to start it, how to choose $K$, and where it fails. If k-means is all you need today, this is a good place to pause. The rest of the chapter builds Gaussian mixtures and the EM algorithm on top of it.
+
+### Gaussian mixture models {#sec-clustering-em-gmm}
+
+Here's a problem from astronomy. A telescope records individual photons, the particles of light, arriving from a patch of sky. Two sources sit close together in that patch: a star and a quasar. The star's photons land in a tight spot. The quasar's are spread out over a much wider area. We'd like to know which source each photon came from.
+
+k-means is a poor fit for three reasons. First, the two clusters have different shapes, one tight and one wide. Second, one source may be far brighter than the other, sending 90% of the photons. Third, for a photon that lands where the two sources overlap, we can't be sure where it came from, and a hard answer would hide that. We'd rather say "80% star, 20% quasar". That's called a *soft assignment*.
+
+@fig-clustering-em-star-quasar shows what goes wrong. On the left, k-means draws its straight boundary halfway between the two centers and hands the quasar's near side to the star. On the right, a Gaussian mixture model, the subject of this section, learns that one cluster is tight and the other wide, and draws a boundary that hugs the star.
+
+```{python}
+#| label: fig-clustering-em-star-quasar
+#| echo: false
+#| fig-cap: "A tight source (the star, 300 photons) next to a wide one (the quasar, 150 photons). Left: k-means splits the plane halfway between its two centers and gives the star the quasar's near side. Right: a Gaussian mixture learns a narrow and a wide Gaussian (ellipses at two standard deviations); its boundary is a closed curve around the star. ARI measures agreement with the true sources, from 0 for chance to 1 for perfect (@sec-clustering-em-evaluation)."
+#| fig-alt: "Two scatter plots of the same points: a dense round clump on the left with a wide cloud of points spreading to the right around it. Left panel: colors split by a straight vertical-ish boundary, so the clump's color extends deep into the wide cloud. Right panel: the clump's color covers only the clump, with a small ellipse around it and a large ellipse around the wide cloud."
+from sklearn.mixture import GaussianMixture
+from sklearn.metrics import adjusted_rand_score
+
+rng_sq = np.random.default_rng(0)
+star = rng_sq.normal([0, 0], 0.3, size=(300, 2))
+quasar = rng_sq.normal([2.0, 0.5], 1.5, size=(150, 2))
+X_sq, y_sq = np.r_[star, quasar], np.r_[np.zeros(300, int), np.ones(150, int)]
+km_sq = KMeans(2, n_init=10, random_state=0).fit(X_sq)
+gm_sq = GaussianMixture(2, n_init=5, random_state=0).fit(X_sq)
+ari_km_sq = adjusted_rand_score(y_sq, km_sq.labels_)
+ari_gm_sq = adjusted_rand_score(y_sq, gm_sq.predict(X_sq))
+fig, axes = plt.subplots(1, 2, figsize=(6.6, 2.9), sharex=True, sharey=True)
+for ax, labels, title in [(axes[0], km_sq.labels_, f"k-means: ARI = {ari_km_sq:.2f}"),
+                          (axes[1], gm_sq.predict(X_sq), f"Gaussian mixture: ARI = {ari_gm_sq:.2f}")]:
+    tight = np.argmin([X_sq[labels == j].var() for j in range(2)])     # color the tighter cluster blue
+    ax.scatter(*X_sq.T, s=4, c=[COLORS[0] if l == tight else COLORS[1] for l in labels])
+    ax.set(title=title, xticks=[], yticks=[], aspect="equal")
+axes[0].scatter(*km_sq.cluster_centers_.T, marker="X", s=60, color="black", edgecolor="white", zorder=3)
+for j in range(2):
+    draw_ellipse(axes[1], gm_sq.means_[j], gm_sq.covariances_[j], "black")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+assert ari_gm_sq > 0.8 and ari_gm_sq > ari_km_sq + 0.2
+sizes_km_sq = sorted(np.bincount(km_sq.labels_))
+assert sizes_km_sq[1] > 330                                # k-means gives the star far more than its 300
+```
+
+#### The model behind the data
+
+A Gaussian mixture model, or GMM, starts from a story about how the data were made. Imagine a machine that produces each point in two steps:
+
+1. **Pick a cluster.** The machine draws a cluster label $z^{(i)} \in \{1, \dots, K\}$ at random, choosing cluster $j$ with probability $\phi_j$. The $\phi_j$ are called the *mixing weights*. They're probabilities, so $\phi_j \geq 0$ and $\sum_{j=1}^{K} \phi_j = 1$.
+2. **Draw the point from that cluster's Gaussian.** Given the label, the point comes from a Gaussian with the cluster's own mean and covariance: $\mathbf{x}^{(i)} \mid z^{(i)} = j \ \sim\ \mathcal{N}(\boldsymbol\mu_j, \boldsymbol\Sigma_j)$.
+
+So a GMM has three kinds of parameters, which we'll collect in $\boldsymbol\theta$: the weights $\phi_1, \dots, \phi_K$, the means $\boldsymbol\mu_1, \dots, \boldsymbol\mu_K$, and the covariance matrices $\boldsymbol\Sigma_1, \dots, \boldsymbol\Sigma_K$. Each piece fixes one of k-means' problems. The weights let some clusters be more common than others: the star might produce 90% of the photons. The covariances let each cluster have its own size and shape: round or stretched, tight or wide, tilted in any direction.
+
+The label $z^{(i)}$ is a random variable, not a data point: it's which cluster produced point $i$. It's called a *latent* variable, which means hidden, because we never get to see it. We see only the points. The distribution of $z^{(i)}$ is called a *categorical* distribution, one draw from $K$ options with probabilities $\phi_1, \dots, \phi_K$. (The CS229 lecture notes [@ma-ng-cs229-2026], a standard source for this material, call it a multinomial, which is the same thing with a single draw.) It's sometimes handy to write the label as a *one-hot* vector of $K$ entries: $(0, 0, 1, 0)$ means cluster 3. Exactly one entry is 1. Keep that vector in mind: the E-step below replaces it with a vector of probabilities.
+
+Multiplying the two steps gives the probability of a label and a point together. Two notation habits first. A semicolon separates what's random from the model's settings: read "$;\, \boldsymbol\theta$" as "with parameters $\boldsymbol\theta$". And a capital $P$ is a probability, here of the discrete label, while a small $p$ is a density, as for the continuous point:
+
+$$
+p(\mathbf{x}, z = j;\, \boldsymbol\theta) = P(z = j)\; p(\mathbf{x} \mid z = j) = \phi_j\, \mathcal{N}(\mathbf{x};\, \boldsymbol\mu_j, \boldsymbol\Sigma_j),
+$$
+
+where $\mathcal{N}(\mathbf{x};\, \boldsymbol\mu, \boldsymbol\Sigma)$ is the density of a multivariate Gaussian (@sec-linalg-mvn):
+
+$$
+\mathcal{N}(\mathbf{x};\, \boldsymbol\mu, \boldsymbol\Sigma) = \frac{1}{(2\pi)^{d/2}\, \lvert \boldsymbol\Sigma \rvert^{1/2}} \exp\left( -\frac{1}{2} (\mathbf{x} - \boldsymbol\mu)^\top \boldsymbol\Sigma^{-1} (\mathbf{x} - \boldsymbol\mu) \right).
+$$ {#eq-clustering-em-gaussian}
+
+Read it from the inside out. The quadratic form $(\mathbf{x} - \boldsymbol\mu)^\top \boldsymbol\Sigma^{-1} (\mathbf{x} - \boldsymbol\mu)$ is a squared distance from the center, measured in units that follow the cluster's shape: a step along a direction where the cluster is wide counts for less than the same step where it's narrow. The minus sign in the exponent makes the density fall as you move away from the center. The factor in front, with $(2\pi)^{d/2}$ and the determinant $\lvert \boldsymbol\Sigma \rvert$, makes the total probability 1. In one dimension, $\boldsymbol\Sigma$ is the variance $\sigma^2$, and the density becomes the familiar bell curve, $\frac{1}{\sqrt{2\pi\sigma^2}} \exp\left(-\frac{(x - \mu)^2}{2\sigma^2}\right)$.
+
+We never see $z$, so the density of the points we *do* see adds up over all the ways each point could have been made:
+
+$$
+p(\mathbf{x};\, \boldsymbol\theta) = \sum_{j=1}^{K} \phi_j\, \mathcal{N}(\mathbf{x};\, \boldsymbol\mu_j, \boldsymbol\Sigma_j) .
+$$ {#eq-clustering-em-mixture}
+
+This is a *mixture density*: a weighted sum of bells.
+
+Let's make it concrete in one dimension with two clusters: weights $\phi = (0.7, 0.3)$, means $\mu_1 = 1$ and $\mu_2 = 2$, and the same variance, $\sigma^2 = 0.33$, for both. To make a point, the machine flips a biased coin. With probability 0.7 it draws from the bell around 1, and with probability 0.3 from the bell around 2. Repeat that 100 times, and you get data like those in @fig-clustering-em-mixture-1d. The density of the mixture at $x = 2$, for instance, is
+
+$$
+p(2) = 0.7 \times \mathcal{N}(2;\, 1, 0.33) + 0.3 \times \mathcal{N}(2;\, 2, 0.33) = 0.7 \times 0.153 + 0.3 \times 0.694 = 0.107 + 0.208 = 0.315 .
+$$
+
+```{python}
+#| label: fig-clustering-em-mixture-1d
+#| echo: false
+#| fig-cap: "A one-dimensional mixture with weights 0.7 and 0.3, means 1 and 2, and variance 0.33. Left: the model, two weighted bells (dashed) and their sum, the mixture density (solid). Middle: what we observe, 100 points drawn from it, with no labels. Right: the same points with their hidden labels revealed, and a Gaussian fitted to each group, weighted by the group's share. The dots are spread vertically only so that they don't overlap. Without the labels, we have to work out the right panel from the middle one."
+#| fig-alt: "Three panels on an x axis from minus 0.5 to 3.5. Left: a tall dashed bell centered at 1 and a shorter dashed bell centered at 2, with a solid curve that follows their sum and has one broad hump with a shoulder. Middle: a row of grey dots, denser near 1. Right: the same dots colored in two colors, mostly blue near 1 and red near 2, with two fitted bell curves."
+rng_mix = np.random.default_rng(1)
+z_mix = rng_mix.choice(2, size=100, p=PHI_N)
+x_mix = rng_mix.normal(MU_N[z_mix], np.sqrt(VAR_N))
+xs_mix = np.linspace(-0.5, 3.5, 400)
+fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.2), sharex=True)
+comps = [PHI_N[j] * stats.norm.pdf(xs_mix, MU_N[j], np.sqrt(VAR_N)) for j in range(2)]
+for j in range(2):
+    axes[0].plot(xs_mix, comps[j], "--", color=COLORS[j], lw=1)
+axes[0].plot(xs_mix, comps[0] + comps[1], color="black", lw=1.4)
+axes[0].set(title="the model", ylabel="density", yticks=[0, 0.25, 0.5])
+jit = rng_mix.uniform(-0.3, 0.3, size=100)
+axes[1].scatter(x_mix, jit, s=6, color="grey")
+axes[1].set(title="what we observe", yticks=[], ylim=(-1, 1))
+axes[2].scatter(x_mix, jit, s=6, c=[COLORS[j] for j in z_mix])
+for j in range(2):
+    xj = x_mix[z_mix == j]
+    share = len(xj) / len(x_mix)                                   # weight each bell by its group's share
+    axes[2].plot(xs_mix, 1.6 * share * stats.norm.pdf(xs_mix, xj.mean(), xj.std()) - 0.95, color=COLORS[j], lw=1)
+axes[2].set(title="if we knew the labels", yticks=[], ylim=(-1, 1))
+for ax in axes:
+    ax.set_xlabel("$x$")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+dens_n = lambda x, j: stats.norm.pdf(x, MU_N[j], np.sqrt(VAR_N))
+np.testing.assert_allclose([dens_n(2.0, 0), dens_n(2.0, 1)], [0.153, 0.694], atol=5e-4)
+np.testing.assert_allclose([0.7 * dens_n(2.0, 0), 0.3 * dens_n(2.0, 1)], [0.107, 0.208], atol=5e-4)
+np.testing.assert_allclose(0.7 * dens_n(2.0, 0) + 0.3 * dens_n(2.0, 1), 0.315, atol=5e-4)
+assert 50 < np.sum(z_mix == 0) < 90                                    # about 70% from cluster 1
+```
+
+#### If we knew the labels
+
+Suppose someone told us which cluster made each point, as in the right panel. Then fitting the model would be easy, because each cluster could be fitted separately:
+
+- each weight $\phi_j$ is the fraction of the points that came from cluster $j$;
+- each mean $\boldsymbol\mu_j$ is the average of cluster $j$'s points;
+- each covariance $\boldsymbol\Sigma_j$ is the covariance of cluster $j$'s points.
+
+These are the maximum-likelihood estimates. You may recognize them: with labels, this is *Gaussian discriminant analysis*, the supervised classifier of @sec-generative-classifiers, with a separate covariance for each class. A GMM is GDA with the labels hidden. Note that the weights $\phi_j$ are part of the fit, not an afterthought. They're what lets clusters have different sizes.
+
+#### Without the labels
+
+Without the labels, we fit the parameters by maximum likelihood on the points alone. "The best parameters" means the ones under which the observed points are most probable. (Infinitely many settings of $\boldsymbol\theta$ could have produced our data; maximum likelihood picks the one that makes it most likely.) The log-likelihood of the data is
+
+$$
+\log L(\boldsymbol\theta) = \sum_{i=1}^{n} \log p(\mathbf{x}^{(i)};\, \boldsymbol\theta) = \sum_{i=1}^{n} \log \sum_{j=1}^{K} \phi_j\, \mathcal{N}(\mathbf{x}^{(i)};\, \boldsymbol\mu_j, \boldsymbol\Sigma_j) .
+$$ {#eq-clustering-em-gmm-loglik}
+
+Here's the problem: a log of a sum. If there were one term inside the log, the log would turn the Gaussian into a simple quadratic, as it does for least squares (@sec-linear-models), and setting derivatives to zero would give formulas. With a sum, the log can't get at the terms. Try it for a mean anyway. Two facts do the work. The chain rule gives $\frac{d}{d\mu}\log f = f'/f$, the derivative of the inside divided by the inside. And the derivative of a Gaussian's density with respect to its mean is the density itself times $\boldsymbol\Sigma^{-1}(\mathbf{x} - \boldsymbol\mu)$. Only cluster $j$'s term in each sum depends on $\boldsymbol\mu_j$, so the derivative of $\log L$ comes out as
+
+$$
+\frac{\partial \log L}{\partial \boldsymbol\mu_j} = \sum_{i=1}^{n} \underbrace{\frac{\phi_j\, \mathcal{N}(\mathbf{x}^{(i)};\, \boldsymbol\mu_j, \boldsymbol\Sigma_j)}{\sum_{l} \phi_l\, \mathcal{N}(\mathbf{x}^{(i)};\, \boldsymbol\mu_l, \boldsymbol\Sigma_l)}}_{w_j^{(i)}}\ \boldsymbol\Sigma_j^{-1} (\mathbf{x}^{(i)} - \boldsymbol\mu_j) .
+$$
+
+The fraction marked $w_j^{(i)}$ is a probability that we'll meet properly in the next section, the *responsibility*. Setting the derivative to zero gives $\boldsymbol\mu_j = \sum_i w_j^{(i)} \mathbf{x}^{(i)} / \sum_i w_j^{(i)}$, a weighted average of the points. That looks like a formula, but it isn't one: the weights $w_j^{(i)}$ themselves depend on $\boldsymbol\mu_j$. It's a condition that the answer must satisfy, not a recipe for computing it.
+
+The way out is the natural one. Guess the weights, use them to compute the parameters, recompute the weights from the new parameters, and repeat. That's the EM algorithm. Its two steps are coming next, and @sec-clustering-em-em proves that the back-and-forth never makes the likelihood worse.
+
+The GMM likelihood has quirks worth knowing before we start.
+
+- **The labels have no fixed names.** Swap clusters 1 and 2, with all their parameters, and every probability stays the same. So when the clusters differ, each local maximum of the likelihood appears $K!$ times, once for each way of numbering the clusters. Fits from two runs can agree completely yet call the same cluster "1" in one and "2" in the other. When you compare clusterings, compare the groups, never the numbers (@sec-clustering-em-evaluation).
+- **The likelihood can go to infinity.** Center one cluster exactly on a single data point and shrink its variance toward zero. That cluster's density at the point grows without limit: $1/\sqrt{2\pi\sigma^2}$ is about 3.99 at $\sigma = 0.1$, 39.9 at $\sigma = 0.01$ and 399 at $\sigma = 0.001$. Meanwhile the other clusters keep covering the remaining points, so $\log L \to \infty$. Such a "solution" is useless, and the fix is to keep variances away from zero. Q12 in @sec-clustering-em-questions covers the details.
+
+```{python}
+#| include: false
+np.testing.assert_allclose([1 / np.sqrt(2 * np.pi * s ** 2) for s in (0.1, 0.01, 0.001)], [3.99, 39.9, 399], rtol=2e-3)
+# The derivative of log L with respect to mu_j matches the responsibility-weighted form.
+x_d = np.array([0.2, 1.1, 1.9, 2.4]); phi_d, mu_d, var_d = np.array([0.6, 0.4]), np.array([1.0, 2.0]), np.array([0.5, 0.3])
+
+
+def loglik_1d(x, phi, mu, var):
+    """Log-likelihood of 1-D data under a Gaussian mixture."""
+    return logsumexp(np.log(phi) + stats.norm.logpdf(x[:, None], mu, np.sqrt(var)), axis=1).sum()
+
+
+joint_d = phi_d * stats.norm.pdf(x_d[:, None], mu_d, np.sqrt(var_d))
+w_d = joint_d / joint_d.sum(axis=1, keepdims=True)
+analytic = (w_d[:, 0] * (x_d - mu_d[0]) / var_d[0]).sum()
+numeric = (loglik_1d(x_d, phi_d, mu_d + [1e-6, 0], var_d) - loglik_1d(x_d, phi_d, mu_d - [1e-6, 0], var_d)) / 2e-6
+np.testing.assert_allclose(analytic, numeric, rtol=1e-6)
+# Label switching: swapping the clusters leaves the likelihood unchanged.
+assert np.isclose(loglik_1d(x_d, phi_d, mu_d, var_d), loglik_1d(x_d, phi_d[::-1], mu_d[::-1], var_d[::-1]))
+```
+
+### The E-step: which cluster made each point? {#sec-clustering-em-estep}
+
+The E-step answers one question for every point: given the current parameters, how likely is it that cluster $j$ produced point $i$? Bayes' rule (@sec-prob-bayes) gives the answer:
+
+$$
+w_j^{(i)} = P(z^{(i)} = j \mid \mathbf{x}^{(i)};\, \boldsymbol\theta) = \frac{\phi_j\, \mathcal{N}(\mathbf{x}^{(i)};\, \boldsymbol\mu_j, \boldsymbol\Sigma_j)}{\sum_{l=1}^{K} \phi_l\, \mathcal{N}(\mathbf{x}^{(i)};\, \boldsymbol\mu_l, \boldsymbol\Sigma_l)} .
+$$ {#eq-clustering-em-responsibility}
+
+Read it in three parts:
+
+- **The numerator** is $p(\mathbf{x}^{(i)}, z^{(i)} = j)$: how common cluster $j$ is, $\phi_j$, times how well it explains the point, the Gaussian density. A cluster scores high if it's common and the point sits near its center, measured in the cluster's own shape.
+- **The denominator** adds up the numerators of all $K$ clusters, so it's $p(\mathbf{x}^{(i)})$, the mixture density at the point. Dividing by it makes the $w_j^{(i)}$ for one point add up to 1. (We sum over $l$ so as not to reuse the cluster index $j$.)
+- **The result** $w_j^{(i)}$ is called the *responsibility* of cluster $j$ for point $i$. It's a probability, not a choice: the E-step doesn't guess a label for each point, it computes a whole probability distribution over the labels. Some books call these *soft* guesses.
+
+Let's compute some with the one-dimensional mixture from @fig-clustering-em-mixture-1d. Both clusters have variance 0.33, so the Gaussian density's front factor is $1/\sqrt{2\pi \times 0.33} = 0.694$ for both.
+
+- **At $x = 1.5$, halfway between the means.** Both bells give the same density, $0.694 \times e^{-0.5^2/0.66} = 0.475$. The weighted densities are $0.7 \times 0.475 = 0.333$ and $0.3 \times 0.475 = 0.143$, so $w_1 = 0.333/(0.333 + 0.143) = 0.7$. When the bells tie, the weights decide.
+- **At $x = 2$, the center of cluster 2.** We computed the weighted densities above: 0.107 for cluster 1 and 0.208 for cluster 2. So $w_1 = 0.107/0.315 = 0.34$. Even at the center of cluster 2, cluster 1 keeps a third of the responsibility, because it's more than twice as common and the bells overlap.
+
+Where does the responsibility cross one half? Look at the ratio of the two responsibilities. Its denominators cancel, and so do the Gaussians' front factors, since the variances are equal. What's left, after taking logs, is the *log-odds* of cluster 1:
+
+$$
+\log \frac{w_1}{w_2} = \log \frac{\phi_1}{\phi_2} + \frac{(x - \mu_2)^2 - (x - \mu_1)^2}{2\sigma^2} = \log \frac{7}{3} + \frac{3 - 2x}{0.66} .
+$$
+
+The $x^2$ terms cancel, so the log-odds is a straight line in $x$: $5.39 - 3.03x$. The responsibility is one half where the log-odds is zero, at $x = 5.39/3.03 = 1.78$. The boundary isn't halfway between the means, at 1.5. It's pushed toward the rarer cluster, because the common cluster claims more ground. @fig-clustering-em-responsibility shows the whole curve.
+
+```{python}
+#| label: fig-clustering-em-responsibility
+#| echo: false
+#| fig-cap: "Responsibilities for the mixture of @fig-clustering-em-mixture-1d. Top: the two weighted bells. Bottom: the responsibility of cluster 1, $w_1(x)$, the probability that a point at $x$ came from cluster 1. It's 0.7 halfway between the means, 0.34 at the center of cluster 2, and crosses one half at $x = 1.78$, closer to the rarer cluster. With equal variances, the curve is a sigmoid."
+#| fig-alt: "Two stacked panels sharing an x axis from minus 0.5 to 3.5. Top: a tall blue bell at 1 and a shorter red bell at 2. Bottom: a falling S-shaped curve from near 1 on the left to near 0 on the right, with dots at x equals 1.5 (0.7) and x equals 2 (0.34), and a dashed vertical line where it crosses 0.5 at 1.78."
+xs_r = np.linspace(-0.5, 3.5, 400)
+weighted = np.array([PHI_N[j] * stats.norm.pdf(xs_r, MU_N[j], np.sqrt(VAR_N)) for j in range(2)])
+w1_curve = weighted[0] / weighted.sum(axis=0)
+x_half = 1.5 + VAR_N * np.log(7 / 3)
+fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(4.6, 3.2), sharex=True, height_ratios=[1, 1.2])
+for j in range(2):
+    ax1.plot(xs_r, weighted[j], color=COLORS[j], label=f"cluster {j + 1}")
+ax1.set(ylabel="weighted density", yticks=[0, 0.25, 0.5])
+ax1.legend(frameon=False, fontsize=7)
+ax2.plot(xs_r, w1_curve, color="black")
+ax2.axvline(x_half, ls="--", color="grey", lw=0.8)
+ax2.axhline(0.5, ls=":", color="grey", lw=0.8)
+for x0, offset in [(1.5, (-24, -2)), (2.0, (6, 3))]:
+    w0 = PHI_N[0] * stats.norm.pdf(x0, 1, np.sqrt(VAR_N))
+    w0 = w0 / (w0 + PHI_N[1] * stats.norm.pdf(x0, 2, np.sqrt(VAR_N)))
+    ax2.plot(x0, w0, "o", ms=4, color=COLORS[0])
+    ax2.annotate(f"{w0:.2f}", (x0, w0), textcoords="offset points", xytext=offset, fontsize=7)
+ax2.set(xlabel="$x$", ylabel="$w_1(x)$", yticks=[0, 0.5, 1])
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+def resp_n(x):
+    """Responsibility of cluster 1 at x for the notes' mixture."""
+    a, b = 0.7 * dens_n(x, 0), 0.3 * dens_n(x, 1)
+    return a / (a + b)
+
+
+assert round(1 / np.sqrt(2 * np.pi * 0.33), 3) == 0.694
+np.testing.assert_allclose(dens_n(1.5, 0), 0.475, atol=5e-4)
+np.testing.assert_allclose([0.7 * dens_n(1.5, 0), 0.3 * dens_n(1.5, 1)], [0.333, 0.143], atol=5e-4)
+np.testing.assert_allclose(resp_n(1.5), 0.7, atol=1e-12)
+np.testing.assert_allclose(resp_n(2.0), 0.34, atol=5e-3)
+np.testing.assert_allclose(resp_n(x_half), 0.5, atol=1e-12)
+assert round(x_half, 2) == 1.78
+# With equal variances the log-odds is linear in x: a sigmoid of a straight line.
+xs_chk = np.linspace(-1, 4, 9)
+log_odds = np.log(7 / 3) + (3 - 2 * xs_chk) / (2 * VAR_N)
+np.testing.assert_allclose(resp_n(xs_chk), expit(log_odds))
+np.testing.assert_allclose([np.log(7 / 3), 1 / 0.66], [0.847, 1.515], atol=5e-4)
+np.testing.assert_allclose([np.log(7 / 3) + 3 / 0.66, 2 / 0.66], [5.39, 3.03], atol=5e-3)   # 5.39 - 3.03 x
+assert round(5.39 / 3.03, 2) == 1.78
+assert np.isclose(np.log(7 / 3) + (3 - 2 * x_half) / 0.66, 0)
+```
+
+Why is the curve a sigmoid? A probability whose log-odds is a straight line is the sigmoid of that line, exactly as in logistic regression (@sec-linear-models). That's the same result as for GDA with a shared covariance (@sec-generative-classifiers). With different variances, the $x^2$ terms no longer cancel, and the boundary becomes quadratic, a closed curve like the one around the star in @fig-clustering-em-star-quasar.
+
+One practical point. In many dimensions the Gaussian densities can be astronomically small, far below $10^{-300}$, and then they underflow to zero in floating point. Real implementations work with logarithms throughout: $\log \phi_j + \log \mathcal{N}(\cdot)$ for each cluster, with the denominator computed by the *log-sum-exp* trick, $\log \sum_l e^{a_l} = m + \log \sum_l e^{a_l - m}$ with $m = \max_l a_l$. We'll do that in @sec-clustering-em-code.
+
+### The M-step: refit with soft counts {#sec-clustering-em-mstep}
+
+With the responsibilities in hand, the M-step refits the parameters. Treat each $w_j^{(i)}$ as a fractional label: point $i$ counts as $w_j^{(i)}$ of a point in cluster $j$. Then use the labeled-data formulas from above, with every count replaced by a sum of responsibilities. First, the *soft count* of cluster $j$, its effective number of points:
+
+$$
+n_j = \sum_{i=1}^{n} w_j^{(i)} .
+$$
+
+Then the new parameters:
+
+$$
+\phi_j = \frac{n_j}{n}, \qquad
+\boldsymbol\mu_j = \frac{1}{n_j} \sum_{i=1}^{n} w_j^{(i)}\, \mathbf{x}^{(i)}, \qquad
+\boldsymbol\Sigma_j = \frac{1}{n_j} \sum_{i=1}^{n} w_j^{(i)} \left(\mathbf{x}^{(i)} - \boldsymbol\mu_j\right)\left(\mathbf{x}^{(i)} - \boldsymbol\mu_j\right)^\top .
+$$ {#eq-clustering-em-mstep}
+
+In words: a cluster's weight is its share of the soft counts; its mean is a weighted average of all the points, each counted in proportion to its responsibility; and its covariance is the same weighted average of the squared deviations from that mean. (The covariance uses the new mean.) Every point contributes to every cluster, a lot or a little. With 0/1 responsibilities, these become the labeled formulas exactly.
+
+For a quick feel, say three points in one dimension, 0, 1 and 4, have responsibilities 0.9, 0.8 and 0.1 for cluster 1. Then $n_1 = 1.8$, $\phi_1 = 1.8/3 = 0.6$, and $\mu_1 = (0.9 \times 0 + 0.8 \times 1 + 0.1 \times 4)/1.8 = 1.2/1.8 = 0.67$. The point at 4 counts as only a tenth of a point here. Without it, the mean would be $0.8/1.7 = 0.47$; as a full member of the cluster, it would drag the mean to $4.8/2.7 = 1.78$.
+
+Putting the two steps together gives EM for Gaussian mixtures:
+
+```text
+initialize phi, mu, Sigma        # often from a k-means run
+repeat:
+    E-step: w[i, j] = P(z_i = j | x_i) for all i, j   (Bayes' rule)
+    M-step: for each cluster j, with sums over the points i:
+        n_j     = sum w[i, j]
+        phi_j   = n_j / n
+        mu_j    = sum w[i, j] * x_i / n_j
+        Sigma_j = sum w[i, j] * (x_i - mu_j)(x_i - mu_j)^T / n_j
+until the log-likelihood improves by less than a small tolerance
+```
+
+Notice the family resemblance to k-means. The E-step is the assignment step made soft. The M-step is the update step made weighted, plus weights and covariances. Like k-means, EM can stop at a local optimum, so libraries start it from a k-means solution (scikit-learn's default) and can run it from several starts.
+
+@fig-clustering-em-em-steps runs EM on 300 points from three Gaussians of different sizes and shapes. It starts from deliberately poor guesses: three points of the data as means and round, equal-sized clusters. The first iteration makes a big jump in the log-likelihood (right panel). Then progress slows for about ten iterations, while one ellipse stays stuck between two groups, as at iteration 5. Once it slides up to the top group, the log-likelihood climbs again and settles by about iteration 18, with the ellipses stretched and tilted to fit the groups. Through all of it, the log-likelihood only ever goes up, which is no accident.
+
+```{python}
+#| include: false
+def em_history(X, phi, mu, Sigma, n_iter):
+    """Run n_iter EM steps for a Gaussian mixture; return the parameters and log-likelihoods."""
+    history, logliks = [(phi, mu, Sigma)], []
+    for _ in range(n_iter):
+        logp = np.stack([np.log(phi[j]) + stats.multivariate_normal(mu[j], Sigma[j]).logpdf(X)
+                         for j in range(len(phi))], axis=1)
+        ll_rows = logsumexp(logp, axis=1)
+        logliks.append(ll_rows.sum())
+        w = np.exp(logp - ll_rows[:, None])
+        nk = w.sum(axis=0)
+        phi, mu = nk / len(X), (w.T @ X) / nk[:, None]
+        Sigma = np.array([(w[:, j, None] * (X - mu[j])).T @ (X - mu[j]) / nk[j] for j in range(len(nk))])
+        history.append((phi, mu, Sigma))
+    return history, np.array(logliks)
+
+
+rng_em = np.random.default_rng(2)
+true_covs = [[[1.6, 1.0], [1.0, 1.2]], [[0.3, 0.0], [0.0, 1.5]], [[0.8, -0.5], [-0.5, 0.6]]]
+X_em = np.vstack([rng_em.multivariate_normal(m, c, size=s)
+                  for m, c, s in zip([[0, 0], [4, 1], [1.5, 4]], true_covs, [150, 80, 70])])
+y_em = np.repeat([0, 1, 2], [150, 80, 70])
+hist_em, ll_em = em_history(X_em, np.ones(3) / 3, X_em[[5, 20, 160]], np.array([np.eye(2)] * 3), 60)
+```
+
+```{python}
+#| label: fig-clustering-em-em-steps
+#| echo: false
+#| fig-cap: "EM for a three-cluster Gaussian mixture on 300 points. The ellipses mark two standard deviations around each cluster's mean. Starting from round, equal clusters centered on three data points (iteration 0), EM stretches and moves them until they fit the three groups. At iteration 5, one ellipse is still stuck between two groups. Right: the log-likelihood, iteration by iteration, never decreases: a big first jump, a slow stretch, then a second climb."
+#| fig-alt: "Four panels. Three scatter plots of the same points in three groups, each with three ellipses: at iteration 0 three equal circles at arbitrary spots; at iteration 5 one ellipse is tilted up over the bottom-left group, one tall ellipse spans the bottom-left and top groups, and one sits on the right group; at the last iteration three ellipses of different shapes fit the groups closely, one tilted up, one tall and thin, one tilted down. The fourth panel is a line that jumps up at the first iteration, rises slowly for about ten iterations, climbs again and then stays flat."
+fig, axes = plt.subplots(1, 4, figsize=(7.4, 2.1), width_ratios=[1, 1, 1, 1.15])
+for ax, t in zip(axes[:3], [0, 5, len(hist_em) - 1]):
+    phi_t, mu_t, Sig_t = hist_em[t]
+    ax.scatter(*X_em.T, s=3, color="grey", alpha=0.6)
+    for j in range(3):
+        draw_ellipse(ax, mu_t[j], Sig_t[j], COLORS[j])
+        ax.plot(*mu_t[j], "+", color=COLORS[j], ms=6)
+    ax.set(title=f"iteration {t}", xticks=[], yticks=[], aspect="equal", xlim=(-4.5, 7), ylim=(-3.5, 6.5))
+axes[3].plot(np.arange(len(ll_em)), ll_em, color="black", lw=1)       # log L at iterations 0, 1, ...
+axes[3].set(xlabel="iteration", ylabel="log-likelihood", title="never decreases")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+assert np.all(np.diff(ll_em) >= -1e-8)                            # monotone, as the caption says
+assert ll_em[-1] - ll_em[0] > 500
+assert ll_em[1] - ll_em[0] > 10 * (ll_em[2] - ll_em[1])                 # a big first jump, then slow
+assert ll_em[11] - ll_em[1] < 0.5 * (ll_em[-1] - ll_em[1])             # about ten slow iterations
+assert abs(ll_em[18] - ll_em[-1]) < 1                                   # settled by about iteration 18
+phi_last = hist_em[-1][0]
+np.testing.assert_allclose(np.sort(phi_last), np.sort([150, 80, 70]) / 300, atol=0.05)
+logp_last = np.stack([np.log(phi_last[j]) + stats.multivariate_normal(hist_em[-1][1][j], hist_em[-1][2][j]).logpdf(X_em)
+                      for j in range(3)], axis=1)
+assert adjusted_rand_score(y_em, logp_last.argmax(axis=1)) > 0.85
+# The M-step example: points 0, 1, 4 with responsibilities 0.9, 0.8, 0.1
+w_ex = np.array([0.9, 0.8, 0.1]); x_ex = np.array([0.0, 1.0, 4.0])
+assert np.isclose(w_ex.sum(), 1.8) and np.isclose(w_ex.sum() / 3, 0.6)
+assert round((w_ex @ x_ex) / w_ex.sum(), 2) == 0.67
+assert round(0.8 / 1.7, 2) == 0.47 and round(4.8 / 2.7, 2) == 1.78       # without the point at 4; at full weight
+```
+
+Why should this work at all? Each M-step pretends the responsibilities are right, and each E-step recomputes them from parameters that were fitted to the old ones. It could, in principle, chase its tail. The proof that it doesn't, and the reason the log-likelihood in @fig-clustering-em-em-steps can only climb, comes from a general argument that works for any model with hidden variables. It needs one tool, Jensen's inequality, so let's take a short detour.
+
+### A detour: convexity and Jensen's inequality {#sec-clustering-em-jensen}
+
+The trouble with the GMM likelihood is the log of a sum. Jensen's inequality lets us move the log inside the sum, at the price of turning an equation into an inequality. Convexity and Jensen's inequality get their full treatment in @sec-estimation-optim. Here we build only what EM needs.
+
+**Convex functions.** A function is *convex* if its chords never dip below its graph. Pick two points on the graph, $(a, f(a))$ and $(b, f(b))$, and join them with a straight line, a *chord*. For a convex function, the chord lies on or above the graph everywhere between $a$ and $b$. In symbols, for any $a$, $b$ and any $\lambda \in [0, 1]$,
+
+$$
+\lambda f(a) + (1 - \lambda) f(b) \geq f\big(\lambda a + (1 - \lambda) b\big) .
+$$ {#eq-clustering-em-chord}
+
+As $\lambda$ runs from 0 to 1, the point $\lambda a + (1 - \lambda) b$ slides from $b$ to $a$. The left side is the height of the chord above that point, and the right side is the height of the graph. @fig-clustering-em-jensen shows two examples. $f(x) = x^2$ is convex: every chord lies above the curve. $f(x) = x^2(x - 1)^2$ isn't: it has two dips, at 0 and 1, and the chord between them runs along the bottom, $f = 0$, while the graph bulges up to $f(0.5) = 0.0625$ in between.
+
+**A test you can use.** If $f$ is twice differentiable and $f''(x) \geq 0$ everywhere, then $f$ is convex: its slope never decreases, so it curves upward everywhere. If $f''(x) > 0$ everywhere, $f$ is *strictly* convex, which means its chords lie strictly above the graph, except at their two ends.
+
+**Concave functions.** A function $g$ is *concave* if $-g$ is convex: its chords lie on or below the graph, like an upside-down bowl. Concave functions are the natural thing to *maximize*, just as convex ones are the natural thing to minimize, because any local maximum of a concave function is a global one. The function we care about is the logarithm. Its second derivative is $-1/x^2 < 0$, so $\log$ is strictly concave.
+
+**Jensen's inequality.** Now let's turn the chord into a statement about expectations. Let $X$ be a random variable that takes the value $a$ with probability $\lambda$ and $b$ with probability $1 - \lambda$. Then $\mathbb{E}[X] = \lambda a + (1 - \lambda) b$, and $\mathbb{E}[f(X)] = \lambda f(a) + (1 - \lambda) f(b)$. Plug those into @eq-clustering-em-chord, and it says $\mathbb{E}[f(X)] \geq f(\mathbb{E}[X])$. That's Jensen's inequality, and it holds for any distribution, not just two-point ones:
+
+$$
+\mathbb{E}[f(X)] \geq f\big(\mathbb{E}[X]\big) \quad \text{for convex } f, \qquad
+f\big(\mathbb{E}[X]\big) \geq \mathbb{E}[f(X)] \quad \text{for concave } f .
+$$ {#eq-clustering-em-jensen}
+
+The two-point case extends to any finite number of points by induction, and to continuous distributions by taking limits. (We need $\mathbb{E}[X]$ and $\mathbb{E}[f(X)]$ to exist, and $f$ to be convex wherever $X$ can land.) The concave version isn't a different theorem: it's the convex one applied to $-f$. The memory aid is the picture: for a convex function, the average of the heights (on the chord) sits above the height at the average.
+
+For the log, Jensen says $\log \mathbb{E}[X] \geq \mathbb{E}[\log X]$. Let's check with $X = 1$ or $4$, each with probability one half. On the left, $\log \mathbb{E}[X] = \log 2.5 = 0.916$. On the right, $\mathbb{E}[\log X] = (\log 1 + \log 4)/2 = 0.693$. The inequality holds.
+
+**When is it an equality?** If $f$ is strictly convex or strictly concave, the two sides are equal only when $X$ is a constant, that is, when $X = \mathbb{E}[X]$ with probability 1. You can see it in the picture: a chord between two *different* points of a strictly curved graph never touches the graph in between. EM will use exactly this condition.
+
+```{python}
+#| label: fig-clustering-em-jensen
+#| echo: false
+#| fig-cap: "Left: $x^2$ is convex; the chord between any two points lies above the curve. Middle: $x^2(x - 1)^2$ isn't convex; the chord between its two dips lies below the bump at $x = 0.5$. Right: the logarithm is concave. For $X = 1$ or $4$ with equal probability, the chord's midpoint is $\\mathbb{E}[\\log X] = 0.69$, below $\\log \\mathbb{E}[X] = \\log 2.5 = 0.92$: Jensen's inequality."
+#| fig-alt: "Three panels. Left: a U-shaped parabola with a straight chord above it between x equals minus 1 and 2. Middle: a W-shaped curve with minima at 0 and 1, a chord along the bottom between them, and the curve's bump above the chord at 0.5. Right: a log curve rising from x equals 0.5 to 5, with a chord between x equals 1 and 4; at x equals 2.5 the curve is marked higher than the chord's midpoint, with the two values labeled."
+fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.3))
+xa = np.linspace(-1.6, 2.6, 200)
+axes[0].plot(xa, xa ** 2, color="black")
+axes[0].plot([-1, 2], [1, 4], "--o", color=COLORS[0], ms=3)
+axes[0].set(title="convex: $x^2$", xlabel="$x$")
+xb = np.linspace(-0.4, 1.4, 200)
+axes[1].plot(xb, xb ** 2 * (xb - 1) ** 2, color="black")
+axes[1].plot([0, 1], [0, 0], "--o", color=COLORS[1], ms=3)
+axes[1].plot(0.5, 0.0625, "o", color="black", ms=3)
+axes[1].set(title="not convex: $x^2(x - 1)^2$", xlabel="$x$", ylim=(-0.03, 0.2))
+xc = np.linspace(0.5, 5, 200)
+axes[2].plot(xc, np.log(xc), color="black")
+axes[2].plot([1, 4], [0, np.log(4)], "--o", color=COLORS[0], ms=3)
+axes[2].plot(2.5, np.log(2.5), "o", color=COLORS[2], ms=4)
+axes[2].plot(2.5, np.log(4) / 2, "s", color=COLORS[1], ms=4)
+axes[2].annotate("$\\log \\mathbb{E}[X]$", (2.5, np.log(2.5)), xytext=(-46, 6), textcoords="offset points", fontsize=7)
+axes[2].annotate("$\\mathbb{E}[\\log X]$", (2.5, np.log(4) / 2), xytext=(5, -12), textcoords="offset points", fontsize=7)
+axes[2].set(title="concave: $\\log x$", xlabel="$x$")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+assert np.isclose(0.5 ** 2 * (0.5 - 1) ** 2, 0.0625)
+np.testing.assert_allclose([np.log(2.5), (np.log(1) + np.log(4)) / 2], [0.916, 0.693], atol=5e-4)
+# Chord inequality for random chords of x^2 and log; failure for x^2 (x - 1)^2.
+rng_j = np.random.default_rng(0)
+a_j, b_j, lam_j = rng_j.uniform(0.1, 5, 1000), rng_j.uniform(0.1, 5, 1000), rng_j.uniform(0, 1, 1000)
+assert np.all(lam_j * a_j ** 2 + (1 - lam_j) * b_j ** 2 >= (lam_j * a_j + (1 - lam_j) * b_j) ** 2 - 1e-12)
+assert np.all(lam_j * np.log(a_j) + (1 - lam_j) * np.log(b_j) <= np.log(lam_j * a_j + (1 - lam_j) * b_j) + 1e-12)
+w_shape = lambda x: x ** 2 * (x - 1) ** 2
+assert 0.5 * w_shape(0) + 0.5 * w_shape(1) < w_shape(0.5)
+```
+
+::: {.callout-note title="Going deeper: convex sets, epigraphs, and strict versus strong convexity" collapse="true"}
+**Convex sets.** A set is *convex* if, whenever two points are in it, the whole straight segment between them is in it too. A disk is convex. A bean shape with a dent isn't: you can find two points in it whose connecting segment passes through the dent, outside the set. In symbols, a set $\Omega$ is convex if $\lambda \mathbf{a} + (1 - \lambda)\mathbf{b} \in \Omega$ for any two points $\mathbf{a}, \mathbf{b} \in \Omega$ and any $\lambda \in [0, 1]$.
+
+**Convex functions, from convex sets.** The region on and above a function's graph, $\{(x, y) : y \geq f(x)\}$, is called its *epigraph* ("above the graph"). A function is convex exactly when its epigraph is a convex set, and that's where the chord condition comes from: the chord between two points of the graph has to stay inside the region above it. It's the region that has to be convex, not the graph itself, which is a curve: a curve is a convex set only if it's a straight line.
+
+**Strictly versus strongly convex.** The two words sound alike but mean different things.
+
+- *Strictly convex* is about $f'' > 0$. It doesn't need $f''$ to stay away from zero: $e^x$ is strictly convex, even though $f''(x) = e^x$ gets as close to 0 as you like as $x$ heads to $-\infty$.
+- *Strongly convex* is stronger: $f''(x) \geq m$ for some constant $m > 0$, so $f$ curves up at least as fast as a parabola everywhere. $x^2$ is strongly convex, and $e^x$ isn't.
+- The second-derivative test for strictness is one-way: $x^4$ is strictly convex, even though $f''(0) = 0$.
+
+Strict convexity is what Jensen's equality condition needs. Strong convexity matters for how fast optimization methods converge (@sec-estimation-optim).
+:::
+
+### The EM algorithm in general {#sec-clustering-em-em}
+
+Now we can derive EM properly, for any model with hidden variables. A GMM is one example. Others include hidden Markov models, where the hidden variables are the states behind a sequence, and factor analysis (@sec-dim-reduction), where they're a few continuous factors behind many measurements. EM, short for *expectation–maximization*, was named and analyzed in general by @dempster1977em.
+
+#### The problem
+
+We have a model $p(\mathbf{x}, z;\, \boldsymbol\theta)$ of an observed variable $\mathbf{x}$ and a latent one $z$, and $n$ observations $\mathbf{x}^{(1)}, \dots, \mathbf{x}^{(n)}$. We want the maximum-likelihood $\boldsymbol\theta$. Since $z$ isn't observed, the likelihood of each observation sums over all its possible values:
+
+$$
+\log L(\boldsymbol\theta) = \sum_{i=1}^{n} \log p(\mathbf{x}^{(i)};\, \boldsymbol\theta) = \sum_{i=1}^{n} \log \sum_{z} p(\mathbf{x}^{(i)}, z;\, \boldsymbol\theta) .
+$$ {#eq-clustering-em-latent-loglik}
+
+(If $z$ is continuous, the inner sum becomes an integral. Everything below still works.)
+
+We met this before: a log of a sum. $\log L$ is usually neither concave nor convex, it can have many local maxima, and setting its gradient to zero gives coupled equations with no closed form. Yet if we knew the $z^{(i)}$, the *complete-data* log-likelihood, $\sum_i \log p(\mathbf{x}^{(i)}, z^{(i)};\, \boldsymbol\theta)$, would often be easy to maximize. For a GMM it splits into $K$ separate Gaussian fits. EM exploits that gap. For a GMM, or any model whose $z$ takes a few discrete values, $\log L$ is easy to *evaluate* for a given $\boldsymbol\theta$; what's hard is to *maximize* it. (With a continuous $z$, even evaluating it can be hard; the box on variational autoencoders below comes back to this.)
+
+#### The strategy: climb with lower bounds
+
+Here's the idea, in pictures first. Suppose we're at the current guess $\boldsymbol\theta^{(t)}$. We build a simpler function, $B_t(\boldsymbol\theta)$, with three properties:
+
+1. **It's a lower bound:** $B_t(\boldsymbol\theta) \leq \log L(\boldsymbol\theta)$ for every $\boldsymbol\theta$.
+2. **It's tight at the current guess:** $B_t(\boldsymbol\theta^{(t)}) = \log L(\boldsymbol\theta^{(t)})$, so it touches $\log L$ there.
+3. **It's easy to maximize**, ideally concave with a closed-form maximum.
+
+Then we move to the top of the bound, $\boldsymbol\theta^{(t + 1)} = \arg\max_{\boldsymbol\theta} B_t(\boldsymbol\theta)$, build a new bound there, and repeat. @fig-clustering-em-bounds shows this on a model with a single parameter. Why does one parameter give two hills? The first cluster can either sit on the left clump of points or on the right one, and both explain the data reasonably well. The right clump has more points, 9 against 6, so its hill is higher. Each bound is a concave arch that sits under the log-likelihood and touches it at the current guess, and each step jumps to the top of the current arch. Near the hilltop the later arches hug the curve so closely that they're hard to tell apart from it.
+
+```{python}
+#| include: false
+# A one-parameter mixture: 0.5 N(theta, 1) + 0.5 N(0, 1), with only theta unknown.
+x_b = np.r_[np.linspace(-4.6, -3.4, 6), np.linspace(-0.5, 0.5, 6), np.linspace(3.3, 4.7, 9)]
+
+
+def loglik_b(theta):
+    """log L(theta) for the one-parameter mixture, for an array of theta values."""
+    theta = np.atleast_1d(theta)
+    lp1 = np.log(0.5) + stats.norm.logpdf(x_b[:, None], theta[None, :], 1)
+    lp2 = np.log(0.5) + stats.norm.logpdf(x_b, 0, 1)[:, None] * np.ones((1, theta.size))
+    return logsumexp(np.stack([lp1, lp2]), axis=0).sum(axis=0)
+
+
+def bound_b(theta, theta_t):
+    """B_t(theta): the sum of ELBOs with Q fixed at the posterior under theta_t."""
+    theta = np.atleast_1d(theta)
+    lp1_t = np.log(0.5) + stats.norm.logpdf(x_b, theta_t, 1)
+    lp2 = np.log(0.5) + stats.norm.logpdf(x_b, 0, 1)
+    q1 = np.exp(lp1_t - np.logaddexp(lp1_t, lp2))
+    lp1 = np.log(0.5) + stats.norm.logpdf(x_b[:, None], theta[None, :], 1)
+    elbo = q1[:, None] * (lp1 - np.log(q1)[:, None]) + (1 - q1)[:, None] * (lp2 - np.log(1 - q1))[:, None]
+    return elbo.sum(axis=0), q1
+
+
+theta_path = [-1.0]
+for _ in range(6):
+    q1_t = bound_b(0.0, theta_path[-1])[1]
+    theta_path.append(float(q1_t @ x_b / q1_t.sum()))        # the M-step: a weighted mean
+theta_grid = np.linspace(-6.5, 6.5, 801)
+ll_grid = loglik_b(theta_grid)
+```
+
+```{python}
+#| label: fig-clustering-em-bounds
+#| echo: false
+#| fig-cap: "EM as climbing with lower bounds, on a one-parameter mixture, $0.5\\,\\mathcal{N}(\\theta, 1) + 0.5\\,\\mathcal{N}(0, 1)$, fitted to 21 points in three clumps. The log-likelihood (black) has two hills. Each E-step builds a lower bound $B_t$ (colored arch) that touches the log-likelihood at the current $\\theta^{(t)}$; each M-step jumps to the bound's peak. Starting at $\\theta^{(0)} = -1$, EM climbs the nearer hill, near $-4$, and stays there, missing the higher hill near $+4$."
+#| fig-alt: "A black curve of log-likelihood against theta from minus 6.5 to 6.5 with a lower hill near minus 4, a dip near 0 and a higher hill near plus 4. Three colored upside-down parabolas sit under the black curve, touching it at theta equals minus 1, about minus 2.8 and about minus 3.9; each parabola's peak is marked and lies above the previous touching point. The points march left up the lower hill."
+fig, ax = plt.subplots(figsize=(5.4, 2.9))
+ax.plot(theta_grid, ll_grid, color="black", lw=1.5, label="$\\log L(\\theta)$")
+for t, color in zip(range(3), COLORS):
+    th_t = theta_path[t]
+    span = np.linspace(min(th_t, theta_path[t + 1]) - 2.3, max(th_t, theta_path[t + 1]) + 2.3, 200)
+    b_vals = bound_b(span, th_t)[0]
+    ax.plot(span, b_vals, color=color, lw=1.2, label=f"$B_{t}$, built at $\\theta^{{({t})}} = {th_t:.2f}$")
+    ax.plot(th_t, loglik_b(th_t), "o", color=color, ms=4)
+    ax.plot(theta_path[t + 1], bound_b(theta_path[t + 1], th_t)[0], "^", color=color, ms=5)
+ax.set(xlabel="$\\theta$", ylabel="log-likelihood", ylim=(ll_grid.min() - 5, ll_grid.max() + 6))
+ax.legend(frameon=False, fontsize=6.5, loc="lower right")
+plt.show()
+```
+
+```{python}
+#| include: false
+from scipy.signal import argrelextrema
+peaks = theta_grid[argrelextrema(ll_grid, np.greater)[0]]
+assert len(peaks) == 2 and peaks[0] < -3.5 and peaks[1] > 3.5
+assert loglik_b(peaks[1])[0] > loglik_b(peaks[0])[0] + 10                      # the right hill is higher
+assert all(abs(p) < 0.05 for p in np.array(theta_path[3:]) + 4.0)               # EM settles on the left hill
+for t in range(3):
+    th_t = theta_path[t]
+    assert np.isclose(bound_b(th_t, th_t)[0][0], loglik_b(th_t)[0])               # tight at theta_t
+    assert np.all(bound_b(theta_grid, th_t)[0] <= ll_grid + 1e-9)                # below log L everywhere
+    span_t = np.linspace(-8, 4, 2001)
+    assert np.isclose(span_t[np.argmax(bound_b(span_t, th_t)[0])], theta_path[t + 1], atol=0.01)
+assert np.all(np.diff(loglik_b(np.array(theta_path))) >= -1e-9)
+np.testing.assert_allclose(theta_path[:4], [-1.0, -2.81, -3.90, -4.00], atol=5e-3)
+```
+
+Why does this climb? Chain the three properties together:
+
+$$
+\log L(\boldsymbol\theta^{(t + 1)}) \;\geq\; B_t(\boldsymbol\theta^{(t + 1)}) \;\geq\; B_t(\boldsymbol\theta^{(t)}) \;=\; \log L(\boldsymbol\theta^{(t)}) .
+$$ {#eq-clustering-em-monotone}
+
+Read it from left to right. The first inequality holds because $B_t$ is a lower bound everywhere, including at the new point. The second holds because $\boldsymbol\theta^{(t + 1)}$ maximizes $B_t$, so $B_t$ is at least as high there as anywhere else, including the old point. The equality holds because the bound is tight at the old point. So **the log-likelihood never decreases.** The bound's job is to be easy to climb: it should be concave, or at least easy to maximize.
+
+This recipe, building a bound that touches the objective and optimizing the bound, is called *minorize–maximize*, and EM is its most famous instance. The remaining question is how to build the bound. That's where Jensen's inequality comes in.
+
+#### Building the bound with Jensen's inequality
+
+Take one observation $\mathbf{x}$, and let $Q(z)$ be *any* probability distribution over the latent variable: $Q(z) \geq 0$ for every value of $z$, and $\sum_z Q(z) = 1$. (We also need $Q(z) > 0$ wherever $p(\mathbf{x}, z;\, \boldsymbol\theta) > 0$, so that the ratio below makes sense.) Multiply and divide each term of the sum by $Q(z)$:
+
+$$
+\log p(\mathbf{x};\, \boldsymbol\theta) = \log \sum_z p(\mathbf{x}, z;\, \boldsymbol\theta) = \log \sum_z Q(z)\, \frac{p(\mathbf{x}, z;\, \boldsymbol\theta)}{Q(z)} .
+$$
+
+Nothing has changed yet; we multiplied by 1. But now the sum has the form of an expectation: the average of the ratio $p(\mathbf{x}, z;\, \boldsymbol\theta)/Q(z)$, with $z$ drawn from $Q$. So it's $\log \mathbb{E}_{z \sim Q}[\,\cdot\,]$, the log of an expectation, and the log is concave. Jensen's inequality (@eq-clustering-em-jensen) lets us swap the log and the expectation, at the cost of an inequality:
+
+$$
+\log \mathbb{E}_{z \sim Q}\left[\frac{p(\mathbf{x}, z;\, \boldsymbol\theta)}{Q(z)}\right] \;\geq\; \mathbb{E}_{z \sim Q}\left[\log \frac{p(\mathbf{x}, z;\, \boldsymbol\theta)}{Q(z)}\right] = \sum_z Q(z) \log \frac{p(\mathbf{x}, z;\, \boldsymbol\theta)}{Q(z)} .
+$$
+
+The log has moved inside the sum. That's the whole trick: inside, it can take the log of each term separately, and for a GMM each term is a Gaussian times a weight, whose log is simple. The right-hand side has a name, the **evidence lower bound**, or ELBO:
+
+$$
+\operatorname{ELBO}(\mathbf{x};\, Q, \boldsymbol\theta) = \sum_z Q(z) \log \frac{p(\mathbf{x}, z;\, \boldsymbol\theta)}{Q(z)} .
+$$ {#eq-clustering-em-elbo}
+
+"Evidence" is another name for $p(\mathbf{x};\, \boldsymbol\theta)$, the probability of what we observed, and the ELBO is a lower bound on its log, for every choice of $Q$. Each observation gets its own distribution $Q_i$, since the right $Q$ will depend on the observation. Adding up over the data:
+
+$$
+\log L(\boldsymbol\theta) \;\geq\; \sum_{i=1}^{n} \operatorname{ELBO}(\mathbf{x}^{(i)};\, Q_i, \boldsymbol\theta) \qquad \text{for any distributions } Q_1, \dots, Q_n .
+$$
+
+So we have a whole family of lower bounds, one for every choice of the $Q_i$. Property 1 is done. Which $Q_i$ also gives property 2?
+
+#### Making the bound tight
+
+Because the log is strictly concave, Jensen's inequality is an equality only when the thing being averaged is a constant. So we need the ratio to be the same for every value of $z$ (with $Q(z) > 0$):
+
+$$
+\frac{p(\mathbf{x}, z;\, \boldsymbol\theta)}{Q(z)} = c \qquad \text{for every } z .
+$$
+
+If you have a constant, the log of its average and the average of its log are the same number: if the ratio is always 2, both sides are $\log 2$.
+
+Now solve for $Q$. The condition says $Q(z) = p(\mathbf{x}, z;\, \boldsymbol\theta)/c$: $Q$ must be proportional to the joint probability $p(\mathbf{x}, z;\, \boldsymbol\theta)$, viewed as a function of $z$. And since $Q$ must add up to 1, the constant has to be the sum of the joint probabilities, $c = \sum_z p(\mathbf{x}, z;\, \boldsymbol\theta) = p(\mathbf{x};\, \boldsymbol\theta)$. So
+
+$$
+Q(z) = \frac{p(\mathbf{x}, z;\, \boldsymbol\theta)}{p(\mathbf{x};\, \boldsymbol\theta)} = p(z \mid \mathbf{x};\, \boldsymbol\theta) .
+$$
+
+The tight choice is the **posterior distribution of the latent variable**, given the observation and the parameters. For a GMM, that's exactly the responsibilities of @eq-clustering-em-responsibility. Since the bound has to touch $\log L$ at the current guess $\boldsymbol\theta^{(t)}$, we use the posterior *at* $\boldsymbol\theta^{(t)}$.
+
+Let's check this with numbers, on the one-dimensional mixture at $x = 2$. The joint probabilities are $p(x, z = 1) = 0.107$ and $p(x, z = 2) = 0.208$, so $\log p(x) = \log 0.315 = -1.155$.
+
+- With $Q = (0.5, 0.5)$, the ELBO is $0.5 \log(0.107/0.5) + 0.5 \log(0.208/0.5) = 0.5 \times (-1.54) + 0.5 \times (-0.88) = -1.21$, below $-1.155$, as promised.
+- With $Q$ equal to the posterior, $(0.34, 0.66)$, both ratios equal $0.315$, the same constant $c = p(x)$. So the ELBO is $0.34 \log 0.315 + 0.66 \log 0.315 = \log 0.315 = -1.155$. The bound touches.
+
+```{python}
+#| include: false
+joint_x2 = np.array([0.7 * dens_n(2.0, 0), 0.3 * dens_n(2.0, 1)])
+logp_x2 = np.log(joint_x2.sum())
+elbo = lambda q: float(np.sum(q * np.log(joint_x2 / q)))
+assert round(logp_x2, 3) == -1.155
+np.testing.assert_allclose(np.log(joint_x2 / 0.5), [-1.54, -0.88], atol=5e-3)
+assert round(elbo(np.array([0.5, 0.5])), 2) == -1.21 and elbo(np.array([0.5, 0.5])) < logp_x2
+post_x2 = joint_x2 / joint_x2.sum()
+np.testing.assert_allclose(joint_x2 / post_x2, joint_x2.sum())                # every ratio equals p(x)
+np.testing.assert_allclose(elbo(post_x2), logp_x2)
+# The gap is the KL divergence from Q to the posterior, for any Q.
+for q in (np.array([0.5, 0.5]), np.array([0.9, 0.1]), np.array([0.2, 0.8])):
+    kl = np.sum(q * np.log(q / post_x2))
+    np.testing.assert_allclose(logp_x2 - elbo(q), kl)
+    assert kl >= 0
+```
+
+::: {.callout-note title="Derivation: the gap is a KL divergence"}
+There's a cleaner way to see both properties at once. Write the joint as $p(\mathbf{x}, z;\, \boldsymbol\theta) = p(z \mid \mathbf{x};\, \boldsymbol\theta)\, p(\mathbf{x};\, \boldsymbol\theta)$ inside the ELBO:
+
+$$
+\operatorname{ELBO}(\mathbf{x};\, Q, \boldsymbol\theta) = \sum_z Q(z) \log \frac{p(z \mid \mathbf{x};\, \boldsymbol\theta)\, p(\mathbf{x};\, \boldsymbol\theta)}{Q(z)} = \log p(\mathbf{x};\, \boldsymbol\theta) - \sum_z Q(z) \log \frac{Q(z)}{p(z \mid \mathbf{x};\, \boldsymbol\theta)} .
+$$
+
+The first term came out of the sum because $\log p(\mathbf{x};\, \boldsymbol\theta)$ doesn't depend on $z$ and the $Q(z)$ add up to 1. The second is the *Kullback–Leibler divergence* (KL divergence) from $Q$ to the posterior. For two distributions $Q$ and $R$ over the same values, it's defined as
+
+$$
+D_{\mathrm{KL}}(Q \,\|\, R) = \sum_z Q(z) \log \frac{Q(z)}{R(z)} ,
+$$
+
+and it measures how different the two are. Rearranging:
+
+$$
+\log p(\mathbf{x};\, \boldsymbol\theta) = \operatorname{ELBO}(\mathbf{x};\, Q, \boldsymbol\theta) + D_{\mathrm{KL}}\big(Q \,\|\, p(z \mid \mathbf{x};\, \boldsymbol\theta)\big) .
+$$ {#eq-clustering-em-kl}
+
+A KL divergence is never negative, and Jensen's inequality proves it. Flip the fraction to get $-D_{\mathrm{KL}}(Q \,\|\, R) = \sum_z Q(z) \log \frac{R(z)}{Q(z)}$, an average of logs under $Q$. Since the log is concave, that's at most the log of the average: $\log \sum_z Q(z) \frac{R(z)}{Q(z)} = \log \sum_z R(z) = \log 1 = 0$. So $D_{\mathrm{KL}} \geq 0$, with equality only when $R/Q$ is constant, which means $Q = R$. So the ELBO is a lower bound, and the gap closes exactly when $Q$ is the posterior. In the example above, the gap with $Q = (0.5, 0.5)$ is $-1.155 - (-1.21) = 0.055$, which is the KL divergence from $(0.5, 0.5)$ to $(0.34, 0.66)$.
+
+The identity also explains why each arch in @fig-clustering-em-bounds touches the log-likelihood at one point only. Keep $Q_i$ fixed at the posterior under $\boldsymbol\theta^{(t)}$ and move $\boldsymbol\theta$. The gap between $\log L$ and the bound is $\sum_i D_{\mathrm{KL}}\big(Q_i \,\|\, p(z \mid \mathbf{x}^{(i)};\, \boldsymbol\theta)\big)$: zero at $\boldsymbol\theta^{(t)}$, where the posteriors match the $Q_i$, and positive wherever moving $\boldsymbol\theta$ changes a posterior.
+:::
+
+#### The algorithm
+
+Put the pieces together. At iteration $t$, with current parameters $\boldsymbol\theta^{(t)}$:
+
+- **E-step.** For each observation, set $Q_i$ to the posterior under the current parameters:
+
+$$
+Q_i(z) := p(z \mid \mathbf{x}^{(i)};\, \boldsymbol\theta^{(t)}) .
+$$ {#eq-clustering-em-estep}
+
+  This defines the bound $B_t(\boldsymbol\theta) = \sum_i \operatorname{ELBO}(\mathbf{x}^{(i)};\, Q_i, \boldsymbol\theta)$, which touches $\log L$ at $\boldsymbol\theta^{(t)}$.
+
+- **M-step.** Maximize the bound over $\boldsymbol\theta$, with the $Q_i$ held fixed:
+
+$$
+\boldsymbol\theta^{(t + 1)} := \arg\max_{\boldsymbol\theta} \sum_{i=1}^{n} \sum_z Q_i(z) \log \frac{p(\mathbf{x}^{(i)}, z;\, \boldsymbol\theta)}{Q_i(z)} = \arg\max_{\boldsymbol\theta} \sum_{i=1}^{n} \sum_z Q_i(z) \log p(\mathbf{x}^{(i)}, z;\, \boldsymbol\theta) .
+$$ {#eq-clustering-em-mstep-general}
+
+The second form drops $-\sum_z Q_i(z) \log Q_i(z)$, which doesn't depend on $\boldsymbol\theta$. What's left is the complete-data log-likelihood, averaged over the latent variables with the posterior probabilities as weights: the *expected complete-data log-likelihood*. That's where the name comes from. The E-step computes what the M-step needs to take an expectation, and the M-step maximizes it. Put plainly: pretend you observed every possible value of $z$, weighted by how probable it is, and fit the parameters to that. (Many books, including @dempster1977em and @hastie2009esl, call this expected complete-data log-likelihood the *Q-function* and write it $Q(\boldsymbol\theta, \boldsymbol\theta^{(t)})$. This chapter follows CS229 and uses $Q$ for the distribution over $z$ instead, so don't be thrown if an interviewer means the other one.)
+
+Watch the details here. The E-step uses the *current* parameters, $\boldsymbol\theta^{(t)}$, not the variable $\boldsymbol\theta$ that the M-step is about to change. And the M-step keeps the $Q_i$ *fixed* while it optimizes. Mixing the two, recomputing the posterior inside the maximization, would put us back at the original, hard problem.
+
+**EM is coordinate ascent.** Write $F(Q, \boldsymbol\theta) = \sum_i \operatorname{ELBO}(\mathbf{x}^{(i)};\, Q_i, \boldsymbol\theta)$, a function of two blocks of unknowns, the distributions $Q$ and the parameters $\boldsymbol\theta$. By @eq-clustering-em-kl, the E-step maximizes $F$ over $Q$ with $\boldsymbol\theta$ fixed: the KL gap is smallest, zero, at the posterior. The M-step maximizes $F$ over $\boldsymbol\theta$ with $Q$ fixed. So EM takes turns maximizing one function over two blocks, exactly as k-means takes turns minimizing $J$ over the assignments and the centers [@neal1998view]. This view also justifies shortcuts. An E-step that updates only some of the $Q_i$, as *incremental EM* does on large or streaming data, still increases $F$ [@neal1998view]. And an M-step that only improves the bound instead of maximizing it, *generalized EM* [@dempster1977em], still never lowers the likelihood, by the same chain of inequalities.
+
+#### Does EM converge, and to what?
+
+- **The log-likelihood never decreases** (@eq-clustering-em-monotone). If it's bounded above, the sequence of values converges. In practice you stop when it improves by less than a small tolerance; scikit-learn's default is $10^{-3}$ in the average log-likelihood per point. EM doesn't "terminate" by itself the way k-means does, since its parameters are continuous and keep moving by ever smaller amounts.
+- **It heads for a stationary point**, where the gradient of $\log L$ is zero. Under mild conditions, every limit point of its iterates is a stationary point [@wu1983convergence]; the parameters themselves settle down under further conditions, such as isolated stationary points. A stationary point is usually a local maximum, but it can be a *saddle point*, flat in every direction yet a maximum along some directions and a minimum along others. EM is a hill climber, and it can never go downhill, so it can't escape a local maximum on its own. In @fig-clustering-em-bounds it settles on the lower hill.
+- **It isn't the global maximum in general.** So, as with k-means: initialize sensibly (k-means is the usual start for a GMM), run from several starts, and keep the run with the highest likelihood.
+- **It can be slow.** Close to the answer, EM typically shrinks its error by a constant factor per iteration. When clusters overlap a lot, that factor is close to 1 and EM crawls.
+
+To summarize: EM is maximum likelihood for models with latent variables, done by repeatedly building and climbing a lower bound.
+
+**Choosing the latent variable.** EM works best when knowing $z$ would make the problem easy, so that $\log p(\mathbf{x}, z;\, \boldsymbol\theta)$ splits into simple pieces that can be fitted separately. For a GMM, $z$ is the cluster label, and knowing it splits the fit into one Gaussian per cluster. For a hidden Markov model, $z$ is the sequence of hidden states, and its M-step reduces to counting transitions between states, each count weighted by its posterior probability. Sometimes a model has no obvious hidden variable, and you invent one that has this splitting property. Finding a good one is part of the craft.
+
+::: {.callout-note title="Going deeper: from EM to variational inference and VAEs" collapse="true"}
+EM needs the posterior $p(z \mid \mathbf{x};\, \boldsymbol\theta)$ in its E-step. For a GMM that's a handful of numbers per point. For richer models, such as one where $z$ is a vector of continuous variables passed through a neural network, the posterior has no formula. Then you can't make the bound tight.
+
+*Variational inference* keeps the ELBO but gives up on tightness. It restricts $Q$ to a family it can handle, such as Gaussians with a diagonal covariance, and maximizes the ELBO over both $Q$ and $\boldsymbol\theta$. The KL identity (@eq-clustering-em-kl) says what's lost: the gap, $D_{\mathrm{KL}}(Q \,\|\, \text{posterior})$, is as small as the family allows, but not zero. A *variational autoencoder* goes one step further. Instead of fitting a separate $Q_i$ for every data point, it trains an *encoder* network that outputs the parameters of $Q_i$ for any input, and trains it jointly with the decoder by gradient ascent on the same ELBO [@kingma2014vae]. The ELBO you met here is exactly the objective there (@sec-autoencoders-vae).
+:::
+
+### EM for Gaussian mixtures, derived {#sec-clustering-em-em-gmm}
+
+Let's close the loop and show that the general recipe gives the GMM updates of @sec-clustering-em-mstep. The parameters are $\boldsymbol\theta = (\phi, \boldsymbol\mu, \boldsymbol\Sigma)$, and $z$ takes the values $1, \dots, K$.
+
+The **E-step** sets $Q_i(z = j)$ to the posterior $P(z^{(i)} = j \mid \mathbf{x}^{(i)};\, \boldsymbol\theta^{(t)})$, which is the responsibility $w_j^{(i)}$ of @eq-clustering-em-responsibility, computed with the current parameters.
+
+The **M-step** maximizes the bound, with the $w_j^{(i)}$ held fixed. Written out for a GMM, using $p(\mathbf{x}, z = j) = \phi_j\, \mathcal{N}(\mathbf{x};\, \boldsymbol\mu_j, \boldsymbol\Sigma_j)$ and the Gaussian density of @eq-clustering-em-gaussian, the bound is
+
+$$
+B_t(\boldsymbol\theta) = \sum_{i=1}^{n} \sum_{j=1}^{K} w_j^{(i)} \left[ \log \phi_j - \frac{d}{2}\log(2\pi) - \frac{1}{2}\log \lvert \boldsymbol\Sigma_j \rvert - \frac{1}{2}\left(\mathbf{x}^{(i)} - \boldsymbol\mu_j\right)^\top \boldsymbol\Sigma_j^{-1} \left(\mathbf{x}^{(i)} - \boldsymbol\mu_j\right) - \log w_j^{(i)} \right] .
+$$
+
+The log has taken each Gaussian apart into simple pieces. The normalizing factor contributes $-\frac{d}{2}\log(2\pi) - \frac{1}{2}\log\lvert\boldsymbol\Sigma_j\rvert$. The $2\pi$ term shifts the bound's value but not where its peak is. The determinant term matters: it's how the bound penalizes a covariance that's too wide. Each parameter now appears in its own few terms, so we can maximize over each one separately.
+
+::: {.callout-note title="Derivation: the M-step updates for a Gaussian mixture"}
+**The means.** Only the quadratic terms involve $\boldsymbol\mu_j$. The gradient of $-\frac{1}{2}(\mathbf{x} - \boldsymbol\mu)^\top \boldsymbol\Sigma^{-1} (\mathbf{x} - \boldsymbol\mu)$ with respect to $\boldsymbol\mu$ is $\boldsymbol\Sigma^{-1}(\mathbf{x} - \boldsymbol\mu)$, the vector version of the derivative of $-\frac{1}{2}(x - \mu)^2/\sigma^2$. So
+
+$$
+\nabla_{\boldsymbol\mu_j} B_t = \sum_{i=1}^{n} w_j^{(i)}\, \boldsymbol\Sigma_j^{-1} \left(\mathbf{x}^{(i)} - \boldsymbol\mu_j\right) = \boldsymbol\Sigma_j^{-1} \left( \sum_i w_j^{(i)} \mathbf{x}^{(i)} - n_j \boldsymbol\mu_j \right) = \mathbf{0} .
+$$
+
+$\boldsymbol\Sigma_j^{-1}$ is invertible, so the vector in parentheses must be zero, which gives $\boldsymbol\mu_j = \frac{1}{n_j}\sum_i w_j^{(i)} \mathbf{x}^{(i)}$. Unlike the condition we found by differentiating $\log L$ directly, this is a real formula, because the $w_j^{(i)}$ are now fixed numbers. The bound is concave in $\boldsymbol\mu_j$ (a negative-definite quadratic), so this is its maximum.
+
+**The weights.** Only $\sum_i \sum_j w_j^{(i)} \log \phi_j = \sum_j n_j \log \phi_j$ involves the weights, and they must add up to 1. That constraint is what makes this step different: we can't just set each derivative to zero, because the weights can't move independently. The standard tool is a *Lagrange multiplier* (@sec-estimation-optim). The idea: add the constraint to the objective, multiplied by a new unknown number $\beta$, and look for a point where every derivative of the combination is zero. At such a point, no small change that keeps the weights summing to 1 can improve the objective, at least to first order. Here that's enough, because $\sum_j n_j \log \phi_j$ is concave, so its stationary point on the constraint is the maximum. So we look for a stationary point of
+
+$$
+G(\phi, \beta) = \sum_{j=1}^{K} n_j \log \phi_j + \beta \left( \sum_{j=1}^{K} \phi_j - 1 \right).
+$$
+
+Setting $\partial G/\partial \phi_j = n_j/\phi_j + \beta$ to zero gives $\phi_j = -n_j/\beta$. To find $\beta$, add up over $j$: the weights sum to 1, and the soft counts sum to $n$, because each point's responsibilities sum to 1. So $1 = -n/\beta$, which means $\beta = -n$, and $\phi_j = n_j/n$. These weights are automatically positive, so the constraint $\phi_j \geq 0$ takes care of itself.
+
+**The variances, in one dimension.** Here plain calculus is enough. In one dimension the terms that involve cluster $j$'s variance, which we'll write $v = \sigma_j^2$, are
+
+$$
+\sum_{i=1}^{n} w_j^{(i)} \left[ -\frac{1}{2}\log v - \frac{(x^{(i)} - \mu_j)^2}{2v} \right] .
+$$
+
+The first term, from the normalizing factor, prefers a small variance; the second prefers a large one, so that points far from the mean aren't too improbable. Their derivative with respect to $v$ is $\sum_i w_j^{(i)} \left[ -\frac{1}{2v} + \frac{(x^{(i)} - \mu_j)^2}{2v^2} \right]$. Multiply by $2v^2$ and set it to zero: $-n_j v + \sum_i w_j^{(i)} (x^{(i)} - \mu_j)^2 = 0$, so
+
+$$
+\sigma_j^2 = \frac{1}{n_j} \sum_{i=1}^{n} w_j^{(i)} \left(x^{(i)} - \mu_j\right)^2 ,
+$$
+
+with the new $\mu_j$. (The best mean doesn't depend on the variance, so we can update the mean first.) The same calculation with matrices, in the box below, gives the covariance update in $d$ dimensions, $\boldsymbol\Sigma_j = \frac{1}{n_j} \sum_i w_j^{(i)} (\mathbf{x}^{(i)} - \boldsymbol\mu_j)(\mathbf{x}^{(i)} - \boldsymbol\mu_j)^\top$.
+
+These are the updates of @eq-clustering-em-mstep. EM for Gaussian mixtures is the general algorithm, and every one of its steps is a closed formula.
+:::
+
+::: {.callout-note title="Going deeper: the covariance update in $d$ dimensions" collapse="true"}
+It's easiest to work with the *precision* matrix $\boldsymbol\Lambda_j = \boldsymbol\Sigma_j^{-1}$. Using $\log\lvert\boldsymbol\Sigma_j\rvert = -\log\lvert\boldsymbol\Lambda_j\rvert$, and writing the quadratic form as a trace, $\mathbf{v}^\top\boldsymbol\Lambda\mathbf{v} = \operatorname{tr}(\boldsymbol\Lambda\, \mathbf{v}\mathbf{v}^\top)$, the terms involving cluster $j$ are
+
+$$
+\sum_{i=1}^{n} w_j^{(i)} \left[ \frac{1}{2}\log\lvert\boldsymbol\Lambda_j\rvert - \frac{1}{2}\operatorname{tr}\left(\boldsymbol\Lambda_j\, \mathbf{v}_{ij}\mathbf{v}_{ij}^\top\right) \right], \qquad \mathbf{v}_{ij} = \mathbf{x}^{(i)} - \boldsymbol\mu_j .
+$$
+
+Two matrix-calculus facts do the work: the gradient of $\log\lvert\boldsymbol\Lambda\rvert$ is $\boldsymbol\Lambda^{-1}$ (for a symmetric positive-definite $\boldsymbol\Lambda$), and the gradient of $\operatorname{tr}(\boldsymbol\Lambda \mathbf{S})$ is $\mathbf{S}$ (for a symmetric $\mathbf{S}$). They're the matrix versions of $\frac{d}{d\lambda}\log\lambda = 1/\lambda$ and $\frac{d}{d\lambda}(\lambda s) = s$. So the gradient is $\frac{1}{2}\sum_i w_j^{(i)} \left( \boldsymbol\Sigma_j - \mathbf{v}_{ij}\mathbf{v}_{ij}^\top \right)$, and setting it to zero gives
+
+$$
+\boldsymbol\Sigma_j = \frac{1}{n_j} \sum_{i=1}^{n} w_j^{(i)} \left(\mathbf{x}^{(i)} - \boldsymbol\mu_j\right)\left(\mathbf{x}^{(i)} - \boldsymbol\mu_j\right)^\top .
+$$
+
+In one dimension, $\boldsymbol\Lambda$ is $1/\sigma^2$ and the trace is a product, and this is the calculation above.
+:::
+
+```{python}
+#| include: false
+# One EM step on the five points by our formulas equals scikit-learn's single EM step from the same start.
+phi0, mu0, var0 = np.array([0.5, 0.5]), np.array([2.0, 5.0]), np.array([1.0, 1.0])
+joint5 = phi0 * stats.norm.pdf(X5[:, None], mu0, np.sqrt(var0))
+w5 = joint5 / joint5.sum(axis=1, keepdims=True)
+n5 = w5.sum(axis=0)
+phi1, mu1 = n5 / 5, (w5 * X5[:, None]).sum(axis=0) / n5
+var1 = (w5 * (X5[:, None] - mu1) ** 2).sum(axis=0) / n5
+gm_one = GaussianMixture(2, max_iter=1, reg_covar=0.0, weights_init=phi0, means_init=mu0[:, None],
+                         precisions_init=(1 / var0)[:, None, None]).fit(X5[:, None])
+np.testing.assert_allclose(gm_one.weights_, phi1, rtol=1e-10)
+np.testing.assert_allclose(gm_one.means_.ravel(), mu1, rtol=1e-10)
+np.testing.assert_allclose(gm_one.covariances_.ravel(), var1, rtol=1e-10)
+# The updates maximize the bound: nudging any parameter lowers it.
+def bound5(phi, mu, var):
+    """B_t for the five points, with the responsibilities w5 fixed."""
+    return np.sum(w5 * (np.log(phi) + stats.norm.logpdf(X5[:, None], mu, np.sqrt(var)) - np.log(w5)))
+best5 = bound5(phi1, mu1, var1)
+for d_mu in ([1e-3, 0], [0, -1e-3]):
+    assert bound5(phi1, mu1 + d_mu, var1) < best5
+for d_var in ([1e-3, 0], [0, -1e-3]):
+    assert bound5(phi1, mu1, var1 + d_var) < best5
+assert bound5(phi1 + [1e-3, -1e-3], mu1, var1) < best5
+# A 2-D covariance check: the weighted-covariance formula maximizes the bound for a full matrix.
+rng_cov = np.random.default_rng(4)
+X_cov, w_cov = rng_cov.normal(size=(30, 2)), rng_cov.uniform(0.05, 1, 30)
+mu_cov = w_cov @ X_cov / w_cov.sum()
+S_cov = (w_cov[:, None] * (X_cov - mu_cov)).T @ (X_cov - mu_cov) / w_cov.sum()
+obj_cov = lambda S: np.sum(w_cov * stats.multivariate_normal(mu_cov, S).logpdf(X_cov))
+for E in ([[1e-3, 0], [0, 0]], [[0, 1e-3], [1e-3, 0]], [[0, 0], [0, -1e-3]]):
+    assert obj_cov(S_cov + np.array(E)) < obj_cov(S_cov)
+```
+
+### k-means as a special case of EM {#sec-clustering-em-hard-em}
+
+By now k-means and EM look like cousins. Both alternate between "who belongs where" and "refit the clusters". Both do coordinate optimization, k-means on $J$ and EM on the ELBO. Here's the exact relationship, a favorite interview question.
+
+Take a GMM whose clusters are all round and the same size, $\boldsymbol\Sigma_j = \sigma^2\mathbf{I}$ for every $j$, with equal weights, $\phi_j = 1/K$, and treat $\sigma^2$ as a fixed number rather than a parameter to fit. (Equal weights keep the formulas short. The limit below holds for any positive weights, because the exponential terms swamp them as $\sigma^2$ shrinks; equal weights matter only for the hard-EM view after it.) The front factors and weights cancel in the responsibilities, which leaves
+
+$$
+w_j^{(i)} = \frac{\exp\left(-\lVert \mathbf{x}^{(i)} - \boldsymbol\mu_j \rVert^2 / 2\sigma^2\right)}{\sum_{l=1}^{K} \exp\left(-\lVert \mathbf{x}^{(i)} - \boldsymbol\mu_l \rVert^2 / 2\sigma^2\right)} .
+$$
+
+Now shrink $\sigma^2$. Dividing the squared distances by a tiny $2\sigma^2$ blows up the differences between them, and the nearest center's term dominates the sum: its responsibility goes to 1 and the others go to 0. For example, with centers at 0 and 1 and a point at 0.4, the squared distances are 0.16 and 0.36, and the responsibility of the nearer center is
+
+| Variance $\sigma^2$ | 1 | 0.1 | 0.01 |
+|---|---|---|---|
+| Responsibility of the center at 0 | 0.525 | 0.731 | 0.99995 |
+
+In the limit, the E-step becomes k-means' assignment step, and with 0/1 responsibilities the M-step's mean update becomes k-means' update step. So **k-means is the limit of EM for a mixture of round, equal Gaussians as their variance goes to zero** [@bishop2006prml].
+
+There's a second way to say it. *Hard EM* replaces the E-step's posterior with its single most likely value, giving each point all of its weight in one cluster. For the round, equal, equally likely mixture above, the most likely cluster is the nearest center, whatever $\sigma^2$ is. And with the labels fixed, the log of one point's term, $\frac{1}{K}\, \mathcal{N}(\mathbf{x}^{(i)};\, \boldsymbol\mu_j, \sigma^2\mathbf{I})$, is
+
+$$
+\log p(\mathbf{x}^{(i)}, z^{(i)} = j) = -\log K - \frac{d}{2}\log(2\pi\sigma^2) - \frac{\lVert \mathbf{x}^{(i)} - \boldsymbol\mu_j \rVert^2}{2\sigma^2} ,
+$$
+
+since the determinant of $\sigma^2\mathbf{I}$ is $(\sigma^2)^d$. Adding up over the points, the complete-data log-likelihood is
+
+$$
+\sum_{i=1}^{n} \log p(\mathbf{x}^{(i)}, z^{(i)}) = -\frac{1}{2\sigma^2}\, J(c, \boldsymbol\mu) - n \log K - \frac{nd}{2}\log(2\pi\sigma^2) ,
+$$
+
+where $c^{(i)} = z^{(i)}$. Only the first term depends on the clusters, so maximizing this likelihood is minimizing $J$. Hard EM for this model *is* k-means.
+
+That's also a concise way to state k-means' hidden assumptions: clusters that are round, all the same size, equally likely, and treated with certainty. A full GMM relaxes every one of them.
+
+```{python}
+#| include: false
+resp_limit = [expit(0.1 / s2) for s2 in (1.0, 0.1, 0.01)]
+np.testing.assert_allclose(resp_limit[:2], [0.525, 0.731], atol=5e-4)
+np.testing.assert_allclose(resp_limit[2], 0.99995, atol=5e-6)
+for s2 in (1.0, 0.1, 0.01):
+    e = np.exp(-np.array([0.16, 0.36]) / (2 * s2))
+    np.testing.assert_allclose(e[0] / e.sum(), expit(0.1 / s2))
+# Complete-data log-likelihood = -J / (2 sigma^2) - n log K - (n d / 2) log(2 pi sigma^2)
+s2_h, labels_hard = 0.7, np.array([0, 0, 0, 1, 1, 1])
+mu_h = np.array([SIX[:3].mean(0), SIX[3:].mean(0)])
+lhs = sum(np.log(0.5) + stats.multivariate_normal(mu_h[k], s2_h * np.eye(2)).logpdf(x) for x, k in zip(SIX, labels_hard))
+rhs = -distortion(SIX, mu_h, labels_hard) / (2 * s2_h) - 6 * np.log(2) - 6 * 2 / 2 * np.log(2 * np.pi * s2_h)
+np.testing.assert_allclose(lhs, rhs)
+# Hard assignments bias the estimates when clusters overlap (Q11): two 1-D Gaussians at -1 and +1, variance 1.
+rng_hb = np.random.default_rng(0)
+x_hb = np.r_[rng_hb.normal(-1, 1, 20000), rng_hb.normal(1, 1, 20000)][:, None]
+km_hb = KMeans(2, n_init=5, random_state=0).fit(x_hb)
+gm_hb = GaussianMixture(2, n_init=3, random_state=0).fit(x_hb)
+km_center_hb = np.abs(km_hb.cluster_centers_).mean()
+km_var_hb = np.mean([x_hb[km_hb.labels_ == j].var() for j in range(2)])
+gm_center_hb, gm_var_hb = np.abs(gm_hb.means_).mean(), gm_hb.covariances_.mean()
+assert km_center_hb > 1.1 and km_var_hb < 0.75                     # centers pushed apart, spread too small
+assert abs(gm_center_hb - 1) < 0.06 and abs(gm_var_hb - 1) < 0.1     # EM for the mixture gets close
+```
+
+### Beyond centers: hierarchical and density-based clustering {#sec-clustering-em-other-methods}
+
+k-means and GMMs both describe each cluster by a center, plus a shape for GMMs. Other families of methods work differently, and they handle cases that defeat center-based methods.
+
+#### Hierarchical clustering
+
+Biologists don't sort animals into one flat set of groups. They build a tree: species into genera, genera into families, families into orders. *Agglomerative hierarchical clustering* builds the same kind of tree from data, bottom up:
+
+1. Start with every point in a cluster of its own, so $n$ clusters.
+2. Merge the two clusters that are closest to each other.
+3. Repeat until everything is in one cluster.
+
+The record of merges is a tree called a *dendrogram*. The height at which two branches join is the distance between the clusters when they merged. To get a flat clustering, cut the tree at some height. Every branch that crosses the cut is a cluster. You don't need to choose $K$ in advance: one tree gives you every $K$ from $n$ down to 1, and you can look at it before deciding.
+
+What does "closest clusters" mean? That's set by the *linkage*:
+
+- **Single linkage:** the distance between the two closest points, one from each cluster.
+- **Complete linkage:** the distance between the two farthest points.
+- **Average linkage:** the average distance over all pairs of points, one from each cluster.
+- **Ward's linkage** [@ward1963hierarchical]: merge the pair of clusters that increases the total within-cluster sum of squares the least. That's k-means' objective $J$, optimized greedily one merge at a time. Merging clusters $A$ and $B$ raises it by $\frac{n_A n_B}{n_A + n_B} \lVert \boldsymbol\mu_A - \boldsymbol\mu_B \rVert^2$, so Ward prefers to merge small clusters with nearby centers. It's scikit-learn's default.
+
+The linkage changes the answer. Take four numbers on a line: 0, 1, 3 and 7. Every linkage first merges $\{0, 1\}$, at distance 1. Next, 3 joins $\{0, 1\}$, but at different heights: at 2 for single linkage (the gap from 1 to 3) and at 3 for complete linkage (from 0 to 3). Finally 7 joins, at 4 for single linkage (from 3 to 7) and at 7 for complete linkage (from 0 to 7). Single linkage looks only at the nearest neighbors, so it can follow a long, thin chain of points, which lets it find stretched and curved clusters. The same habit makes it fragile: a few points forming a bridge between two groups can chain them together. Complete and Ward's linkage prefer compact, round clusters, like k-means.
+
+```{python}
+#| label: fig-clustering-em-dendrogram
+#| echo: false
+#| fig-cap: "Agglomerative clustering with Ward's linkage on 12 points. Left: the points, colored by the three clusters found by cutting the tree. Right: the dendrogram; two branches join at the height where their clusters merged. Cutting at the dashed line gives three clusters, and cutting lower would give more."
+#| fig-alt: "Left: twelve numbered points in three loose groups of four, colored blue, red and green. Right: a tree diagram with the twelve point numbers along the bottom, joined by U-shaped links that merge pairs and then groups, with three tall links near the top; a dashed horizontal line crosses the tree just below the top merges, splitting it into three colored subtrees."
+from scipy.cluster.hierarchy import dendrogram, fcluster, linkage, set_link_color_palette
+
+rng_h = np.random.default_rng(15)
+X_h = np.vstack([rng_h.normal(c, 0.45, size=(4, 2)) for c in [[0, 0], [3, 0.5], [1.5, 2.8]]])
+Z_h = linkage(X_h, method="ward")
+cut_h = (Z_h[-3, 2] + Z_h[-2, 2]) / 2                         # between the 2nd and 3rd highest merges
+labels_h = fcluster(Z_h, t=cut_h, criterion="distance")
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.6, 2.6), width_ratios=[1, 1.4])
+set_link_color_palette(COLORS[:3])
+dn_h = dendrogram(Z_h, ax=ax2, color_threshold=cut_h, above_threshold_color="grey")
+set_link_color_palette(None)
+leaf_color = dict(zip(dn_h["leaves"], dn_h["leaves_color_list"]))   # color each point like its branch
+for i, (x, y) in enumerate(X_h):
+    ax1.scatter(x, y, s=18, color=leaf_color[i])
+    ax1.annotate(str(i), (x, y), xytext=(3, 3), textcoords="offset points", fontsize=6.5)
+ax1.set(xticks=[], yticks=[], aspect="equal", title="12 points")
+ax2.axhline(cut_h, ls="--", color="black", lw=0.8)
+ax2.set(ylabel="merge height", title="dendrogram (Ward)")
+ax2.tick_params(axis="x", labelsize=6.5)
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+assert len(set(labels_h)) == 3 and sorted(np.bincount(labels_h)[1:]) == [4, 4, 4]
+pts_line = np.array([[0.0], [1.0], [3.0], [7.0]])
+np.testing.assert_allclose(linkage(pts_line, "single")[:, 2], [1, 2, 4])
+np.testing.assert_allclose(linkage(pts_line, "complete")[:, 2], [1, 3, 7])
+# Ward merges the pair that raises the within-cluster sum of squares least: n_a n_b / (n_a + n_b) |mu_a - mu_b|^2
+inc = lambda a, b: len(a) * len(b) / (len(a) + len(b)) * (np.mean(a) - np.mean(b)) ** 2
+ss = lambda groups: sum(((np.array(g) - np.mean(g)) ** 2).sum() for g in groups)
+assert np.isclose(ss([[0, 1, 3], [7]]) - ss([[0, 1], [3], [7]]), inc([0, 1], [3]))
+```
+
+Hierarchical clustering is deterministic, needs no $K$ up front, works with any distance (except Ward's, which needs Euclidean distances), and the tree itself is often what you want, for example a taxonomy of products. Its cost is the catch. It needs the distances between all pairs of points, so its memory grows as $O(n^2)$, and its time between $O(n^2)$ and $O(n^3)$, depending on the linkage and the implementation. That's fine for a few thousand points and hopeless for millions. And every merge is final: an early mistake is never undone.
+
+#### Density-based clustering: DBSCAN
+
+Picture a busy square seen from above. Groups of people stand close together, and a few people wander alone in between. You'd say the groups are where people are dense, and the wanderers belong to no group. *DBSCAN* [@ester1996density] clusters data the same way. It has two parameters: a radius, `eps`, and a count, `min_samples`. Every point gets one of three roles:
+
+- A **core point** has at least `min_samples` points within distance `eps` of it, counting itself. It sits in a dense region.
+- A **border point** isn't a core point, but lies within `eps` of one. It sits on the edge of a dense region.
+- A **noise point** is neither. It's alone.
+
+Clusters grow by linking core points: two core points within `eps` of each other belong to the same cluster, and so does any chain of such links. Each border point joins the cluster of a core point near it, and noise points get no cluster at all; scikit-learn labels them $-1$.
+
+DBSCAN works nothing like k-means. There are no centers, so clusters can have any shape, as long as they're dense and connected. You don't choose $K$; the data decide how many dense regions there are. And outliers get labeled as noise instead of being forced into a cluster. @fig-clustering-em-moons shows two interlocking half-moons with some scattered noise. k-means and a GMM both cut the moons apart with a smooth boundary, while DBSCAN follows their shapes and flags the stray points.
+
+```{python}
+#| label: fig-clustering-em-moons
+#| echo: false
+#| fig-cap: "Two interlocking half-moons (300 points) plus 20 scattered noise points. k-means and a two-component GMM split the plane with simple boundaries that cut across both moons. DBSCAN (`eps = 0.2`, `min_samples = 5`) follows the moons and labels the isolated points as noise (black crosses). ARI is computed on the moon points."
+#| fig-alt: "Three panels of the same two crescent-shaped point clouds that interlock, with a few scattered points. Left, k-means: the colors split the figure into a left and a right half, so each crescent has two colors. Middle, Gaussian mixture: a similar wrong split along a tilted line. Right, DBSCAN: each crescent has a single color, and several isolated points are drawn as black crosses."
+from sklearn.cluster import DBSCAN
+from sklearn.datasets import make_moons
+
+X_moon, y_moon = make_moons(n_samples=300, noise=0.07, random_state=0)
+X_stray = np.random.default_rng(3).uniform([-1.5, -1.0], [2.5, 1.5], size=(20, 2))
+X_mn = np.r_[X_moon, X_stray]
+fits_mn = {"k-means": KMeans(2, n_init=10, random_state=0).fit_predict(X_mn),
+           "Gaussian mixture": GaussianMixture(2, n_init=5, random_state=0).fit(X_mn).predict(X_mn),
+           "DBSCAN": DBSCAN(eps=0.2, min_samples=5).fit_predict(X_mn)}
+ari_mn = {name: adjusted_rand_score(y_moon, lab[:300]) for name, lab in fits_mn.items()}
+fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.2), sharex=True, sharey=True)
+for ax, (name, lab) in zip(axes, fits_mn.items()):
+    noise_pts = lab == -1
+    ax.scatter(*X_mn[~noise_pts].T, s=4, c=[COLORS[l % 6] for l in lab[~noise_pts]])
+    ax.scatter(*X_mn[noise_pts].T, s=14, marker="x", color="black", linewidths=0.8)
+    ax.set(title=f"{name}: ARI = {ari_mn[name]:.2f}", xticks=[], yticks=[])
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+from sklearn.cluster import AgglomerativeClustering
+assert ari_mn["DBSCAN"] > 0.95 and max(ari_mn["k-means"], ari_mn["Gaussian mixture"]) < 0.6
+db_lab = fits_mn["DBSCAN"]
+n_stray_noise = int(np.sum(db_lab[300:] == -1))
+assert n_stray_noise >= 5 and np.sum(db_lab[:300] == -1) <= 3 and len(set(db_lab) - {-1}) == 2
+# Single linkage separates clean moons perfectly, but one stray point can take a whole cluster.
+assert adjusted_rand_score(y_moon, AgglomerativeClustering(2, linkage="single").fit_predict(X_moon)) > 0.99
+single_noisy = AgglomerativeClustering(2, linkage="single").fit_predict(X_mn)
+assert adjusted_rand_score(y_moon, single_noisy[:300]) < 0.1 and min(np.bincount(single_noisy)) <= 3
+```
+
+DBSCAN labeled `{python} n_stray_noise` of the 20 stray points as noise. The others fell on or next to a moon and joined it, which is fine. Single linkage also separates the two moons perfectly when there's no noise, but with the stray points it fails: it spends one of its two clusters on a lone stray point.
+
+DBSCAN has weaknesses of its own:
+
+- **One density for everything.** A single `eps` can't fit both a tight cluster and a sparse one: set it small enough to separate the tight clusters, and the sparse one dissolves into noise.
+- **Choosing `eps`.** A common recipe: for every point, compute the distance to its `min_samples`-th nearest neighbor, sort these distances, plot them, and set `eps` near the bend of the curve, where the distances start to shoot up.
+- **High dimensions.** As with k-means, distances lose contrast in many dimensions, and "dense" stops meaning much.
+- **Cost.** Each point needs its neighbors within `eps`. With a spatial index in low dimensions and a small `eps`, that's often close to $O(n \log n)$ in practice; in the worst case it's $O(n^2)$ [@schubert2017dbscan].
+
+*HDBSCAN* [@campello2013density] removes the first two problems. In effect, it runs DBSCAN at every value of `eps` at once, builds a tree of clusters as the density threshold changes, and keeps the clusters that persist over the widest range of densities. You set a minimum cluster size instead of `eps`, and it handles clusters of different densities. scikit-learn has had it since version 1.3, as `HDBSCAN`.
+
+```{python}
+#| include: false
+from sklearn.cluster import SpectralClustering
+ari_spec = {g: adjusted_rand_score(y_moon, SpectralClustering(2, affinity="rbf", gamma=g, random_state=0).fit_predict(X_moon))
+            for g in (10, 50)}
+assert ari_spec[50] > 0.95 and ari_spec[10] < ari_spec[50] - 0.05
+```
+
+::: {.callout-note title="Going deeper: spectral clustering" collapse="true"}
+*Spectral clustering* is another standard answer for clusters that aren't round blobs [@vonluxburg2007tutorial]. It works in three steps:
+
+1. Build a *similarity graph* over the points: connect each point to its nearest neighbors, or weight every pair by a Gaussian of their distance, $e^{-\gamma \lVert \mathbf{x} - \mathbf{x}' \rVert^2}$.
+2. Compute the eigenvectors of the graph's *Laplacian*, a matrix built from the similarities, for its $K$ smallest eigenvalues. Each point gets new coordinates: its entries in those $K$ eigenvectors.
+3. Run k-means on the new coordinates.
+
+Why does it work? Points that are well connected in the graph get similar coordinates, even when they're far apart in the original space, like the two ends of a moon. The eigenvectors give an approximate solution to a graph-cutting problem: split the graph into $K$ pieces while cutting as little similarity as possible, relative to the pieces' sizes. That problem, the *normalized cut*, is hard to solve exactly, and the eigenvectors solve a relaxed version of it [@shi2000normalized].
+
+The catch is the graph. On the two moons without the stray points, a Gaussian similarity with $\gamma = 50$ separates them with an ARI of `{python} f"{ari_spec[50]:.2f}"`. With $\gamma = 10$, the similarities reach across the gap between the moons, and the ARI drops to `{python} f"{ari_spec[10]:.2f}"`. So the kernel width, or the number of neighbors, matters as much as `eps` does for DBSCAN. It's also expensive: the dense eigenvector computation costs $O(n^3)$ time and $O(n^2)$ memory, so large datasets need a sparse graph and iterative solvers. scikit-learn has it as `SpectralClustering`.
+:::
+
+### Evaluating a clustering {#sec-clustering-em-evaluation}
+
+How do you know whether a clustering is any good? It depends on whether you have labels to compare with.
+
+#### Without labels
+
+Most of the time you don't, and you fall back on *internal* scores, which look only at the data and the clusters:
+
+- **The distortion $J$ (inertia).** Useful for comparing runs with the same data and the same $K$, as `n_init` does. Useless across different $K$, since it always falls as $K$ grows.
+- **The silhouette score** (@eq-clustering-em-silhouette): high when points are much closer to their own cluster than to the nearest other one.
+- **The Davies–Bouldin index** [@davies1979cluster], lower is better, and the **Calinski–Harabasz index** [@calinski1974dendrite], higher is better. Both compare how spread out each cluster is with how far apart the clusters are. They're cheaper than the silhouette, which needs all pairwise distances.
+- **For a GMM, the likelihood.** The log-likelihood on held-out data, or BIC on the training data, tells you how well the mixture describes the data's distribution.
+
+One warning applies to all of them. An internal score has its own idea of a good cluster, and it rewards methods that share it. The silhouette, Davies–Bouldin and Calinski–Harabasz scores all favor compact, round, well-separated clusters, the same shape k-means looks for. On the two moons, they prefer k-means' wrong answer to DBSCAN's right one. So use internal scores to compare settings of one method, not to choose between methods with different ideas of what a cluster is.
+
+```{python}
+#| include: false
+from sklearn.metrics import calinski_harabasz_score, davies_bouldin_score
+km_mn, db_mn = fits_mn["k-means"][:300], fits_mn["DBSCAN"][:300]
+assert silhouette_score(X_moon, km_mn) > silhouette_score(X_moon, db_mn)
+assert calinski_harabasz_score(X_moon, km_mn) > calinski_harabasz_score(X_moon, db_mn)
+assert davies_bouldin_score(X_moon, km_mn) < davies_bouldin_score(X_moon, db_mn)
+```
+
+#### With labels
+
+Sometimes you do have labels for comparison: a benchmark with known classes, a hand-labeled sample, or another clustering to compare against. Then you can use *external* scores. The first rule: **cluster numbers are arbitrary.** Cluster "0" in one run can be cluster "2" in the next, with exactly the same groups (the label switching of @sec-clustering-em-gmm). So never compare cluster IDs directly with class IDs. Compare the groupings.
+
+The **Rand index** does this by looking at pairs of points. For every pair, ask whether the two groupings agree about it: both put the pair together, or both keep it apart. The Rand index is the fraction of pairs on which they agree. Say the true groups of six points are $[0, 0, 0, 1, 1, 1]$:
+
+- A clustering $[1, 1, 1, 0, 0, 0]$ has different numbers but identical groups, so it agrees on all 15 pairs: a Rand index of 1.
+- A clustering $[0, 0, 1, 1, 1, 1]$ moves the third point to the other group. It now disagrees on the 2 pairs that link the third point to its old group, and on the 3 that link it to its new one, so it agrees on 10 of the 15 pairs: a Rand index of 0.67.
+
+That 0.67 looks better than it is, because even random groupings agree on many pairs: most pairs are apart in both. The **adjusted Rand index** (ARI) [@hubert1985comparing] corrects for this. It subtracts the agreement you'd expect by chance and rescales, $\text{ARI} = \frac{\text{RI} - \mathbb{E}[\text{RI}]}{\max \text{RI} - \mathbb{E}[\text{RI}]}$, so that random groupings score about 0 and identical ones score 1. For the second clustering above, the ARI is 0.32, a fairer verdict. ARI is the score this chapter has been printing in figure titles.
+
+A second family uses information theory. **Adjusted mutual information** (AMI) [@vinh2010information] measures how much knowing the cluster tells you about the class, corrected for chance in the same way. Avoid *purity*, the fraction of points that belong to their cluster's most common class: it rises as you add clusters, and it reaches 1 with one cluster per point.
+
+```{python}
+#| include: false
+from sklearn.metrics import adjusted_mutual_info_score, rand_score
+truth6 = [0, 0, 0, 1, 1, 1]
+assert rand_score(truth6, [1, 1, 1, 0, 0, 0]) == 1.0 and adjusted_rand_score(truth6, [1, 1, 1, 0, 0, 0]) == 1.0
+assert round(rand_score(truth6, [0, 0, 1, 1, 1, 1]), 2) == 0.67
+assert round(adjusted_rand_score(truth6, [0, 0, 1, 1, 1, 1]), 2) == 0.32
+rng_ari = np.random.default_rng(0)
+truth_big = rng_ari.integers(0, 3, 3000)
+assert abs(adjusted_rand_score(truth_big, rng_ari.integers(0, 3, 3000))) < 0.01      # chance: about 0
+assert abs(adjusted_mutual_info_score(truth_big, rng_ari.integers(0, 3, 3000))) < 0.01
+```
+
+#### Stability and usefulness
+
+Finally, some checks need no labels at all. **Stability:** run the clustering again with different seeds, or on bootstrap samples of the data, and compare the results with ARI. Clusters that keep reappearing are more likely to be real structure than an accident of one run. Stability isn't proof, though: k-means with the wrong $K$ can find the same wrong split every time. **Usefulness:** in the end, a clustering is good if it's good for its job. Customer segments are good if marketing to them separately works better. A compression codebook is good if the reconstruction error is low enough. Measure that when you can.
+
+## Worked example {#sec-clustering-em-example}
+
+Let's do both algorithms by hand: k-means on six points, then one iteration of EM on five. Then we'll check everything in code.
+
+**1. k-means on six points.** The points form two groups:
+
+| Point | A | B | C | D | E | F |
+|---|---|---|---|---|---|---|
+| Coordinates | $(1, 1)$ | $(2, 1)$ | $(1, 2)$ | $(5, 4)$ | $(6, 5)$ | $(5, 6)$ |
+
+We'll use $K = 2$ and start badly, with both centers in the bottom-left group: $\boldsymbol\mu_1 = A = (1, 1)$ and $\boldsymbol\mu_2 = B = (2, 1)$.
+
+*Round 1.* Here are each point's squared distances to the two centers. For D, they're $(5 - 1)^2 + (4 - 1)^2 = 25$ and $(5 - 2)^2 + (4 - 1)^2 = 18$:
+
+| Point | A | B | C | D | E | F |
+|---|---|---|---|---|---|---|
+| to $\boldsymbol\mu_1 = (1, 1)$ | **0** | 1 | **1** | 25 | 41 | 41 |
+| to $\boldsymbol\mu_2 = (2, 1)$ | 1 | **0** | 2 | **18** | **32** | **34** |
+
+Each point takes the smaller distance, in bold. So cluster 1 gets A and C, cluster 2 gets B, D, E and F, and $J$ is the sum of the bold numbers, 85. The update step moves the centers to the means, $(1, 1.5)$ and $\big((2 + 5 + 6 + 5)/4,\ (1 + 4 + 5 + 6)/4\big) = (4.5, 4)$, and $J$ falls to 23.5.
+
+*Round 2.* Only B has a reason to move: it's now $1 + 0.25 = 1.25$ from $\boldsymbol\mu_1$ and $6.25 + 9 = 15.25$ from $\boldsymbol\mu_2$. It switches, and $J = 9.5$. The centers move to the two groups' means, $(4/3, 4/3)$ and $(16/3, 5)$, and $J = 4$.
+
+*Round 3.* No point changes cluster, so k-means stops.
+
+$J$ fell at every half-step, $85 \to 23.5 \to 9.5 \to 4$, as the convergence argument promised. And this time the bad start did no harm: B could escape because its own group's center ended up closer than the far one. In the rectangle of @sec-clustering-em-kmeans-convergence, no point was closer to the other center, so k-means had no move to make.
+
+**2. One EM iteration on five points.** Now take five numbers, $1, 2, 3, 6, 8$, and a two-cluster GMM. Start with equal weights, $\phi = (0.5, 0.5)$, means $\mu_1 = 2$ and $\mu_2 = 5$, and variances $\sigma_1^2 = \sigma_2^2 = 1$.
+
+*E-step.* The weights and variances are equal, so they cancel in the responsibilities, and only the squared distances matter. As in @sec-clustering-em-estep, the responsibility of cluster 1 is the sigmoid of half the difference in squared distances:
+
+$$
+w_1 = \frac{1}{1 + e^{-\Delta}}, \qquad \Delta = \frac{(x - 5)^2 - (x - 2)^2}{2} = \frac{21 - 6x}{2} = 10.5 - 3x .
+$$
+
+For $x = 3$, $\Delta = 1.5$, and $w_1 = 1/(1 + e^{-1.5}) = 1/(1 + 0.223) = 0.818$. All five:
+
+| $x$ | 1 | 2 | 3 | 6 | 8 |
+|---|---|---|---|---|---|
+| $\Delta = 10.5 - 3x$ | 7.5 | 4.5 | 1.5 | $-7.5$ | $-13.5$ |
+| $w_1 = 1/(1 + e^{-\Delta})$ | 0.999 | 0.989 | 0.818 | 0.001 | 0.000 |
+| $w_2 = 1 - w_1$ | 0.001 | 0.011 | 0.182 | 0.999 | 1.000 |
+
+Only the point at 3 is split between the clusters. It's 1 from $\mu_1$ and 2 from $\mu_2$, and the E-step gives it 82% to cluster 1.
+
+*M-step.* The soft counts are $n_1 = 0.999 + 0.989 + 0.818 + 0.001 + 0.000 = 2.807$ and $n_2 = 5 - 2.807 = 2.193$. So:
+
+- the weights become $\phi_1 = 2.807/5 = 0.561$ and $\phi_2 = 0.439$;
+- the means become $\mu_1 = (0.999 \times 1 + 0.989 \times 2 + 0.818 \times 3 + \dots)/2.807 = 1.936$ and $\mu_2 = 6.641$;
+- the variances become $\sigma_1^2 = 0.646$ and $\sigma_2^2 = 2.248$.
+
+Cluster 1 got tighter around 1, 2 and most of 3. Cluster 2 moved right, onto 6 and 8, and widened to cover the gap between them.
+
+*Did it help?* The log-likelihood of the five points under the starting parameters is $-13.85$. Under the new ones it's $-10.13$. The theory only promised that it wouldn't go down; here one iteration took a big step up.
+
+The code checks both calculations:
+
+```{python}
+#| label: clustering-em-example
+from scipy.special import expit           # the sigmoid
+from scipy.stats import norm
+
+# 1. k-means on the six points, starting from A and B
+pts = np.array([[1, 1], [2, 1], [1, 2], [5, 4], [6, 5], [5, 6]],
+               dtype=float)
+centers = pts[[0, 1]].copy()             # both start bottom left
+for rnd in range(1, 4):
+    # Squared distance from every point to every center: a 6 x 2 table
+    d2 = ((pts[:, None, :] - centers[None, :, :]) ** 2).sum(axis=2)
+    c = d2.argmin(axis=1)                 # assignment step
+    J_assign = d2[np.arange(6), c].sum()  # each point to its own center
+    centers = np.array([pts[c == j].mean(axis=0) for j in range(2)])
+    J_update = ((pts - centers[c]) ** 2).sum()   # after the update
+    # Python counts from 0: [0 1 ...] means A in cluster 1, B in 2
+    print(f"round {rnd}: clusters {c}, "
+          f"J = {J_assign:g} -> {J_update:g}")
+print("final centers:", np.round(centers, 3).tolist())
+
+# 2. One EM iteration on the five numbers
+x = np.array([1.0, 2, 3, 6, 8])
+phi, mu, var = np.array([0.5, 0.5]), np.array([2.0, 5]), np.ones(2)
+
+def log_lik(phi, mu, var):
+    """Log-likelihood of x under a 1-D Gaussian mixture."""
+    dens = phi * norm.pdf(x[:, None], mu, np.sqrt(var))
+    return np.log(dens.sum(axis=1)).sum()
+
+w1 = expit(10.5 - 3 * x)                  # E-step, by the shortcut
+w = np.c_[w1, 1 - w1]                     # each row sums to 1
+nk = w.sum(axis=0)                        # soft counts
+new_phi = nk / len(x)
+new_mu = (w * x[:, None]).sum(axis=0) / nk
+new_var = (w * (x[:, None] - new_mu) ** 2).sum(axis=0) / nk
+print("responsibilities w1:", np.round(w1, 3))
+print("phi:", np.round(new_phi, 3), " mu:", np.round(new_mu, 3),
+      " var:", np.round(new_var, 3))
+print(f"log-likelihood: {log_lik(phi, mu, var):.2f} -> "
+      f"{log_lik(new_phi, new_mu, new_var):.2f}")
+```
+
+```{python}
+#| include: false
+centers_ex, labels_ex, history_ex = lloyd(pts, pts[[0, 1]])
+assert [distortion(pts, m, c_) for m, c_ in history_ex] == [85.0, 9.5]
+assert np.isclose(distortion(pts, history_ex[1][0], history_ex[0][1]), 23.5)    # after the first update
+np.testing.assert_allclose(history_ex[1][0], [[1, 1.5], [4.5, 4]])
+np.testing.assert_allclose(centers_ex, [[4 / 3, 4 / 3], [16 / 3, 5]])
+np.testing.assert_allclose(centers, centers_ex)
+assert np.isclose(distortion(pts, centers_ex, labels_ex), 4.0) and np.isclose(J_update, 4.0)
+d2_first = ((pts[:, None] - pts[None, [0, 1]]) ** 2).sum(-1)
+np.testing.assert_allclose(d2_first.T, [[0, 1, 1, 25, 41, 41], [1, 0, 2, 18, 32, 34]])
+assert ((pts[1] - [1, 1.5]) ** 2).sum() == 1.25 and ((pts[1] - [4.5, 4]) ** 2).sum() == 15.25
+# The EM step: the shortcut equals Bayes' rule, and the numbers in the text.
+dens0 = 0.5 * norm.pdf(x[:, None], [2, 5], 1)
+np.testing.assert_allclose(w1, dens0[:, 0] / dens0.sum(axis=1))
+np.testing.assert_allclose(w1, w5[:, 0])
+np.testing.assert_allclose(w1, [0.999, 0.989, 0.818, 0.001, 0.000], atol=5e-4)
+assert round(np.exp(-1.5), 3) == 0.223
+np.testing.assert_allclose(nk, [2.807, 2.193], atol=5e-4)
+np.testing.assert_allclose(new_phi, [0.561, 0.439], atol=5e-4)
+np.testing.assert_allclose(new_mu, [1.936, 6.641], atol=5e-4)
+np.testing.assert_allclose(new_var, [0.646, 2.248], atol=5e-4)
+np.testing.assert_allclose([log_lik(phi, mu, var), log_lik(new_phi, new_mu, new_var)], [-13.85, -10.13], atol=5e-3)
+```
+
+The printed numbers match the hand calculations. Each k-means line shows $J$ right after the round's assignment step and right after its update step: $85 \to 23.5$, then $9.5 \to 4$, and in round 3 nothing changes.
+
+## In code {#sec-clustering-em-code}
+
+### k-means from scratch
+
+Here's the version you might write in an interview: k-means++ to choose the starting centers, then the two steps until the centers stop moving, repeated from several starts.
+
+```{python}
+#| label: clustering-em-kmeans-scratch
+def kmeans_pp(X, K, rng):
+    """Choose K starting centers from X by D^2 sampling (k-means++)."""
+    centers = [X[rng.integers(len(X))]]         # first: uniform
+    for _ in range(K - 1):
+        # Squared distance from each point to its nearest center
+        diff = X[:, None, :] - np.array(centers)[None, :, :]
+        d2 = (diff ** 2).sum(axis=2).min(axis=1)
+        # Pick the next center with probability proportional to d2
+        centers.append(X[rng.choice(len(X), p=d2 / d2.sum())])
+    return np.array(centers)
+
+def kmeans(X, K, n_init=10, max_iter=100, seed=0):
+    """k-means from n_init k-means++ starts; returns the best
+    (centers, labels, J)."""
+    rng = np.random.default_rng(seed)
+    best = None
+    for _ in range(n_init):
+        mu = kmeans_pp(X, K, rng)
+        for _ in range(max_iter):
+            # Assignment step: the nearest center for every point
+            d2 = ((X[:, None, :] - mu[None, :, :]) ** 2).sum(axis=2)
+            c = d2.argmin(axis=1)
+            # Update step: each center moves to its points' mean
+            # (an empty cluster keeps its old center)
+            new_mu = np.array([X[c == j].mean(axis=0)
+                               if np.any(c == j) else mu[j]
+                               for j in range(K)])
+            if np.allclose(new_mu, mu):        # nothing moved: done
+                break
+            mu = new_mu
+        J = ((X - mu[c]) ** 2).sum()            # distortion
+        if best is None or J < best[2]:         # keep the best run
+            best = (mu, c, J)
+    return best
+```
+
+Let's run it next to scikit-learn's `KMeans` on 600 points in four groups:
+
+```{python}
+#| label: clustering-em-kmeans-compare
+from sklearn.cluster import KMeans
+from sklearn.datasets import make_blobs
+from sklearn.metrics import adjusted_rand_score
+
+X, y = make_blobs(n_samples=600, centers=4, cluster_std=1.2,
+                  random_state=8)
+mu_ours, c_ours, J_ours = kmeans(X, K=4)
+sk = KMeans(n_clusters=4, n_init=10, random_state=0).fit(X)
+
+print(f"J, ours:          {J_ours:.2f}")
+print(f"J, scikit-learn:  {sk.inertia_:.2f}")
+# ARI compares groupings, so different cluster numbers don't matter
+print(f"ARI, ours vs scikit-learn: "
+      f"{adjusted_rand_score(c_ours, sk.labels_):.3f}")
+print(f"ARI, ours vs true groups:  "
+      f"{adjusted_rand_score(y, c_ours):.3f}")
+```
+
+```{python}
+#| include: false
+assert abs(J_ours - sk.inertia_) < 1e-6 * sk.inertia_
+assert adjusted_rand_score(c_ours, sk.labels_) == 1.0
+assert adjusted_rand_score(y, c_ours) > 0.95
+```
+
+Both find the same clustering with the same distortion, even though their cluster numbers may differ; that's why we compare them with ARI. Our version builds an $n \times K \times d$ array of differences, which is fine for small data. Production code avoids it by expanding $\lVert \mathbf{x} - \boldsymbol\mu \rVert^2 = \lVert \mathbf{x} \rVert^2 - 2\mathbf{x}^\top\boldsymbol\mu + \lVert \boldsymbol\mu \rVert^2$, so that the middle term becomes one matrix product, and processes the points in chunks. In an interview, mention the expansion, the empty-cluster case, and multiple starts; those are the follow-ups to expect.
+
+### EM for a Gaussian mixture from scratch
+
+Now EM, with the E-step done in log space so that tiny densities can't underflow:
+
+```{python}
+#| label: clustering-em-gmm-scratch
+from scipy.special import logsumexp
+from scipy.stats import multivariate_normal
+
+def gmm_em(X, K, n_iter=500, tol=1e-8, seed=0):
+    """EM for a Gaussian mixture, started from k-means.
+    Returns (phi, mu, Sigma, log-likelihood after each E-step)."""
+    n, d = X.shape
+    mu, c, _ = kmeans(X, K, seed=seed)              # starting means
+    phi = np.bincount(c, minlength=K) / n           # starting weights
+    Sigma = np.array([np.cov(X[c == j].T) for j in range(K)])
+    history = []
+    for _ in range(n_iter):
+        # E-step: log(phi_j) + log N(x_i; mu_j, Sigma_j), all i and j
+        logp = np.column_stack([
+            np.log(phi[j])
+            + multivariate_normal(mu[j], Sigma[j]).logpdf(X)
+            for j in range(K)])
+        log_px = logsumexp(logp, axis=1)            # log p(x_i)
+        w = np.exp(logp - log_px[:, None])          # rows sum to 1
+        history.append(log_px.sum())                # log-likelihood
+        if len(history) > 1 and history[-1] - history[-2] < tol:
+            break
+        # M-step: soft counts, then weighted averages
+        nk = w.sum(axis=0)
+        phi = nk / n
+        mu = (w.T @ X) / nk[:, None]
+        # A tiny ridge on the diagonal keeps every Sigma invertible
+        Sigma = np.array([(w[:, j, None] * (X - mu[j])).T @ (X - mu[j])
+                          / nk[j] + 1e-6 * np.eye(d) for j in range(K)])
+    return phi, mu, Sigma, history
+```
+
+We'll fit it to data drawn from three Gaussians of different shapes and sizes, and compare with scikit-learn's `GaussianMixture`:
+
+```{python}
+#| label: clustering-em-gmm-compare
+from sklearn.mixture import GaussianMixture
+
+rng = np.random.default_rng(2)
+means = [[0, 0], [4, 1], [1.5, 4]]
+covs = [[[1.6, 1.0], [1.0, 1.2]],       # tilted up
+        [[0.3, 0.0], [0.0, 1.5]],       # tall and thin
+        [[0.8, -0.5], [-0.5, 0.6]]]     # tilted down
+sizes = [150, 80, 70]
+X = np.vstack([rng.multivariate_normal(m, S, size=s)
+               for m, S, s in zip(means, covs, sizes)])
+y = np.repeat([0, 1, 2], sizes)
+
+phi, mu, Sigma, history = gmm_em(X, K=3)
+gm = GaussianMixture(n_components=3, random_state=0).fit(X)
+
+print(f"EM iterations, ours: {len(history)}, "
+      f"scikit-learn: {gm.n_iter_}")
+print(f"log-likelihood per point, ours: {history[-1] / len(X):.4f}, "
+      f"scikit-learn: {gm.score(X):.4f}")
+print("weights, ours:", np.round(np.sort(phi), 3),
+      " scikit-learn:", np.round(np.sort(gm.weights_), 3))
+```
+
+```{python}
+#| include: false
+assert np.all(np.diff(history) >= -1e-8)                       # never decreases
+assert abs(history[-1] / len(X) - gm.score(X)) < 1e-3
+np.testing.assert_allclose(np.sort(phi), np.sort(gm.weights_), atol=0.01)
+np.testing.assert_allclose(np.sort(phi), np.sort([70, 80, 150]) / 300, atol=0.03)   # close to the true shares
+assert gm.n_iter_ < len(history)                                                     # scikit-learn stops sooner
+logp_ours = np.column_stack([np.log(phi[j]) + multivariate_normal(mu[j], Sigma[j]).logpdf(X) for j in range(3)])
+labels_ours = logp_ours.argmax(axis=1)
+assert adjusted_rand_score(labels_ours, gm.predict(X)) > 0.97
+ari_gmm_truth = adjusted_rand_score(y, gm.predict(X))
+assert ari_gmm_truth > 0.85
+```
+
+Both reach almost the same log-likelihood and weights, close to the true shares of 0.5, 0.27 and 0.23. scikit-learn stops sooner, because its default tolerance is looser ($10^{-3}$ per point, against our $10^{-8}$ in total). Its fit agrees with the true groups with an ARI of `{python} f"{ari_gmm_truth:.2f}"`. It can't reach 1, because the three Gaussians overlap, and a point in an overlap is assigned to the more likely cluster, which isn't always the one that made it. Three practical details from the code: the E-step works in log space with `logsumexp`; the covariances get a tiny ridge, the same safeguard as scikit-learn's `reg_covar`; and EM starts from k-means, again as scikit-learn does by default.
+
+### Choosing the number of components with BIC
+
+A GMM has a likelihood, so we can choose $K$ with the *Bayesian information criterion* [@schwarz1978estimating]:
+
+$$
+\text{BIC} = p \log n - 2 \log L(\hat{\boldsymbol\theta}) ,
+$$
+
+where $\log L(\hat{\boldsymbol\theta})$ is the maximized log-likelihood and $p$ is the number of free parameters. The first term charges for complexity, and lower BIC is better. A full-covariance GMM in $d$ dimensions has $K - 1$ free weights (the last is fixed by the others), $Kd$ mean entries, and $K d(d + 1)/2$ covariance entries, since a covariance matrix is symmetric. In two dimensions that's $(K - 1) + 2K + 3K = 6K - 1$ parameters.
+
+```{python}
+#| label: clustering-em-bic
+for K in range(1, 7):
+    gm_K = GaussianMixture(n_components=K, n_init=3,
+                           random_state=0).fit(X)
+    print(f"K = {K}:  BIC = {gm_K.bic(X):8.1f}")
+```
+
+```{python}
+#| include: false
+bics = [GaussianMixture(n_components=K, n_init=3, random_state=0).fit(X).bic(X) for K in range(1, 7)]
+assert int(np.argmin(bics)) + 1 == 3
+gm3 = GaussianMixture(n_components=3, n_init=3, random_state=0).fit(X)
+assert gm3._n_parameters() == 6 * 3 - 1
+np.testing.assert_allclose(gm3.bic(X), (6 * 3 - 1) * np.log(len(X)) - 2 * gm3.score(X) * len(X))
+```
+
+BIC is lowest at $K = 3$, the true number of components. Beyond 3, extra components improve the likelihood a little, but not enough to pay for their parameters. BIC can be trusted most when the data do come from a mixture of Gaussians and there are plenty of points. With real data, which is never exactly Gaussian, it tends to add components to fit the shapes, so treat it as evidence, as with the elbow.
+
+### DBSCAN and hierarchical clustering
+
+Both are one line in scikit-learn. On the moons from @fig-clustering-em-moons:
+
+```{python}
+#| label: clustering-em-dbscan
+from sklearn.cluster import DBSCAN, AgglomerativeClustering
+
+db = DBSCAN(eps=0.2, min_samples=5).fit(X_mn)
+# Count the clusters; don't count the noise label, -1
+n_clusters = len(set(db.labels_)) - (-1 in db.labels_)
+print("DBSCAN clusters:", n_clusters,
+      " noise points:", np.sum(db.labels_ == -1))
+
+# Agglomerative clustering, cut to 2 clusters (Ward's linkage)
+ward = AgglomerativeClustering(n_clusters=2).fit(X_moon)
+print("Ward's linkage, ARI on the moons: "
+      f"{adjusted_rand_score(y_moon, ward.labels_):.2f}")
+```
+
+```{python}
+#| include: false
+assert n_clusters == 2 and np.sum(db.labels_ == -1) == n_stray_noise + int(np.sum(db_lab[:300] == -1))
+ward_ari_moons = adjusted_rand_score(y_moon, ward.labels_)
+assert ward_ari_moons < 0.6
+```
+
+DBSCAN finds the two moons. Ward's linkage, which shares k-means' preference for compact clusters, cuts them apart instead, with an ARI of `{python} f"{ward_ari_moons:.2f}"`.
+
+## Practical notes {#sec-clustering-em-practical}
+
+**Prepare the features.** Every method in this chapter relies on distances, so units matter. Standardize the features unless their scales are already comparable (@sec-features). Think about which features to include, too: a clustering can only find groups in the features you give it, and an irrelevant feature adds noise to every distance. In high dimensions, reduce the dimension first, with PCA for example (@sec-dim-reduction). For text or other embeddings, where direction matters more than length, scale each vector to length 1, or use spherical k-means (@sec-clustering-em-kmeans-limits).
+
+There's one exception worth knowing. A GMM with full covariances adapts to the scale and orientation of each cluster, so rescaling the features changes its likelihood only by a constant, and leaves the fitted clusters the same. In practice, its initialization (k-means, which does care about scale) and the small `reg_covar` ridge still make scaling worthwhile.
+
+**What it costs.**
+
+- *k-means:* $O(nKd)$ per iteration, and memory for the data plus $K$ centers. It's the cheapest method here and scales to millions of points. For more, `MiniBatchKMeans` updates the centers from small random batches of points [@sculley2010web], at a small cost in quality.
+- *GMM with full covariances:* $O(nKd^2)$ per iteration for the E-step, plus $O(Kd^3)$ to factor the covariances. Each component has $d + d(d + 1)/2 + 1$ parameters, which grows fast with $d$. scikit-learn's `covariance_type` trades flexibility for cost: `"full"` (any ellipse per component, the default), `"tied"` (one shared ellipse), `"diag"` (axis-aligned ellipses) and `"spherical"` (one variance per component).
+- *Hierarchical:* $O(n^2)$ memory, which rules it out beyond tens of thousands of points.
+- *DBSCAN:* often close to $O(n \log n)$ with a spatial index in low dimensions and a small `eps`, up to $O(n^2)$.
+
+**Settings that matter.**
+
+- *k-means:* `n_clusters` above all, then `n_init` (more restarts, fewer bad local optima) and `random_state` for repeatable runs. `KMeans` starts from k-means++ by default, and with it `n_init="auto"` means a single run; with `init="random"`, it means 10 runs. Its k-means++ is the *greedy* variant: at each step it draws $2 + \lfloor \log K \rfloor$ candidate points by $D^2$ sampling and keeps the one that lowers the total cost the most. Arthur and Vassilvitskii mention this variant in their paper: it did better in their experiments, though their guarantee isn't proved for it.
+- *GMM:* `n_components`, `covariance_type`, `n_init`, and `reg_covar` (default $10^{-6}$), the floor that keeps components from collapsing. If you see components with tiny variances or a `ConvergenceWarning`, raise it, use fewer components, or use `BayesianGaussianMixture`. It adds *priors*, a Bayesian preference for reasonable parameters, which keep components from collapsing and switch off the ones the data don't need.
+- *DBSCAN:* `eps` and `min_samples`, or move to `HDBSCAN` and set `min_cluster_size`.
+
+**Sanity checks.** Look at the cluster sizes: one giant cluster and several tiny ones is a warning sign. Look at the centers, which are prototypes you can read, such as the "typical customer" of each segment. Rerun with different seeds and compare with ARI. And plot the clusters on two principal components, which won't prove anything but catches many mistakes.
+
+**Where clustering shows up.**
+
+- *Segmentation:* customers, products, documents or users, grouped for analysis or for separate treatment.
+- *Compression and vector quantization:* replace each data point with its nearest center, and store only the center's index. Color quantization of images is the classic example: cluster the pixels' colors into, say, 16 centers, and every pixel needs 4 bits instead of 24.
+- *Vector search:* approximate nearest-neighbor indexes use k-means to partition the vectors (see the box below and @sec-vector-search).
+- *Imbalanced data:* `ClusterCentroids` shrinks the majority class to its k-means centers (@sec-metrics-imbalance).
+- *Anomaly detection:* a GMM is a density estimate, so a point with a low $p(\mathbf{x})$ is unusual.
+- *Features for other models:* the distance to each center, or the cluster ID, can be useful input features (@sec-features).
+- *Initialization:* k-means starts EM for GMMs, and its centers can start many other methods.
+
+::: {.callout-important title="In production"}
+k-means sits in the hot path of large-scale vector search. An *inverted file* (IVF) index, the workhorse of libraries such as FAISS [@johnson2021faiss], first runs k-means on a sample of the vectors, with thousands of centers. Each vector is filed under its nearest center. A query is compared with the centers first, and then only with the vectors filed under the few nearest centers, so it skips most of the collection. *Product quantization* compresses the vectors themselves with k-means: it cuts each vector into, say, 8 pieces, runs k-means with 256 centers on each piece separately, and stores each piece as the 1-byte index of its nearest center [@jegou2011pq]. A vector of 128 floats, 512 bytes, shrinks to 8 bytes. In both cases $K$ isn't a question of finding natural groups: it's a dial that trades speed and memory for accuracy (@sec-vector-search).
+:::
+
+```{python}
+#| include: false
+# Color quantization: 16 colors need 4 bits instead of 24. Product quantization: 128 floats = 512 bytes -> 8 bytes.
+assert np.log2(16) == 4 and 128 * 4 == 512 and np.log2(256) == 8
+# Full-covariance GMM: rescaling the features shifts the log-likelihood by a constant, same clusters.
+scale = np.array([10.0, 0.5])
+gm_a = GaussianMixture(3, covariance_type="full", reg_covar=1e-9, random_state=0).fit(X)
+gm_b = GaussianMixture(3, covariance_type="full", reg_covar=1e-9, means_init=gm_a.means_ * scale,
+                       weights_init=gm_a.weights_,
+                       precisions_init=np.linalg.inv(gm_a.covariances_ * np.outer(scale, scale))).fit(X * scale)
+assert adjusted_rand_score(gm_a.predict(X), gm_b.predict(X * scale)) > 0.99
+np.testing.assert_allclose(gm_b.score(X * scale) - gm_a.score(X), -np.log(np.prod(scale)), atol=1e-3)
+# Parameters per full-covariance component: d + d(d + 1)/2 + 1 (the +1 is its weight)
+assert GaussianMixture(1).fit(X)._n_parameters() == 2 + 3        # K = 1: no free weight
+```
+
+## How it compares {#sec-clustering-em-compare}
+
+| | k-means | Gaussian mixture (EM) | Agglomerative | DBSCAN / HDBSCAN |
+|---|---|---|---|---|
+| A cluster is | points near a center | a Gaussian blob, with its own shape | a branch of a merge tree | a dense, connected region |
+| Cluster shapes | round, similar sizes | ellipses of any size and weight | compact (Ward, complete) or chains (single) | any shape |
+| Choose $K$? | yes | yes (BIC helps) | no: cut the tree | no |
+| Assignments | hard | soft probabilities | hard | hard, plus noise |
+| Outliers | pull the centers | can grab a component | single linkage chains through them | labeled as noise |
+| Cost | $O(nKd)$ per iteration | $O(nKd^2)$ per iteration | $O(n^2)$ memory | near $O(n \log n)$ with an index and small `eps`; $O(n^2)$ worst |
+| Same result every run? | no (starting centers) | no (starting point) | yes | yes, apart from border ties |
+| Prefer when | lots of data, round clusters, you want prototypes | overlapping or stretched clusters, you want probabilities or a density | small data, you want a hierarchy | odd shapes, noise, unknown $K$ |
+
+```{python}
+#| include: false
+# DBSCAN gives the same clusters on reordered data (up to label names).
+perm = np.random.default_rng(0).permutation(len(X_mn))
+db_perm = DBSCAN(eps=0.2, min_samples=5).fit_predict(X_mn[perm])
+inv = np.argsort(perm)
+assert adjusted_rand_score(fits_mn["DBSCAN"], db_perm[inv]) > 0.99
+```
+
+## Interview questions {#sec-clustering-em-questions}
+
+::: {.callout-tip title="Q1 (easy). Walk me through k-means. What does it minimize?" collapse="true"}
+**Answer.** You choose the number of clusters, $K$, and $K$ starting centers, ideally with k-means++. Then you repeat two steps: assign every point to its nearest center, and move every center to the mean of the points assigned to it. You stop when no assignment changes. It minimizes the within-cluster sum of squares, $J = \sum_i \lVert \mathbf{x}^{(i)} - \boldsymbol\mu_{c^{(i)}} \rVert^2$, which scikit-learn calls inertia. The assignment step minimizes $J$ over the assignments with the centers fixed, and the update step minimizes it over the centers with the assignments fixed, because the mean is the point with the smallest total squared distance to a group. Each iteration costs $O(nKd)$. The trade-off: it's fast and simple, but you have to pick $K$, it assumes round clusters of similar size, and it's sensitive to feature scales and to where it starts.
+
+**Likely follow-up.** *Why the mean and not the median?* Because the objective uses squared distances, and the mean minimizes the sum of squared distances. With absolute differences per coordinate, the $\ell_1$ distance, the best center is the coordinate-wise median, which gives k-medians, a variant that's more robust to outliers. With plain Euclidean distances, not squared, it's the geometric median, which has no closed form.
+:::
+
+::: {.callout-tip title="Q2 (easy). How do you choose the number of clusters?" collapse="true"}
+**Answer.** Not by the lowest distortion, because $J$ always falls as $K$ grows and reaches zero at one cluster per point. I'd look at several kinds of evidence: the elbow of the curve of $J$ against $K$; the average silhouette score, which I'd maximize; the gap statistic, which can also tell me there are no real clusters at all; and for a Gaussian mixture, BIC or the log-likelihood on held-out data. I'd also check stability, whether the clusters come back when I change the seed or resample the data. Most of all, $K$ depends on what the clusters are for. The number of T-shirt sizes is a business decision, and the number of centers in a vector-search index is a memory budget. If the scores disagree, I'd look at the clusters for a few values of $K$ and pick the most useful.
+
+**Likely follow-up.** *What's a silhouette score?* For each point, $a$ is its average distance to its own cluster and $b$ its average distance to the nearest other cluster, and $s = (b - a)/\max(a, b)$. It's near 1 for a well-placed point, near 0 on a border, and negative for a point that probably belongs elsewhere. The score is the average over all points.
+
+**Red flag.** Picking the $K$ with the lowest inertia.
+:::
+
+::: {.callout-tip title="Q3 (easy). What's the difference between k-means and a Gaussian mixture model?" collapse="true"}
+**Answer.** k-means gives each point to exactly one cluster and describes a cluster only by its center, so it implicitly assumes round clusters of similar size. A Gaussian mixture gives each point a probability for every cluster, and gives each cluster its own mean, covariance and weight, so clusters can be stretched, tilted, wide or tight, common or rare. It's fitted by maximum likelihood with EM. Because it's a probability model, it also gives a density, which you can use to spot unusual points, and a likelihood, which you can use to choose $K$ with BIC. The costs: it has more parameters, it's slower, about $O(nKd^2)$ per iteration with full covariances, and its likelihood can blow up if a component collapses onto a point, so it needs regularization. k-means is in fact the limit of EM for round, equal-sized clusters as their variance shrinks to zero.
+
+**Likely follow-up.** *When would you still choose k-means?* With lots of data or many dimensions, when I need centers as prototypes or for compression, or as the starting point for a GMM, which is how scikit-learn initializes one.
+:::
+
+::: {.callout-tip title="Q4 (easy). Do you need to scale features before clustering?" collapse="true"}
+**Answer.** Usually, yes. k-means, hierarchical clustering and DBSCAN all add up differences across features to get distances, so a feature with a large numeric range dominates. If income is in dollars and age in years, k-means will cluster on income alone. So I'd standardize the features, unless their units are already comparable, such as coordinates on a map, where standardizing would distort the geometry. I'd also drop features that are irrelevant to the grouping, since they add noise to every distance, and reduce the dimension with PCA if there are many features. One exception: a GMM with full covariances adapts to each cluster's scale and orientation, so linear rescaling doesn't change its fitted clusters in theory, though its k-means initialization and its covariance ridge still care.
+
+**Likely follow-up.** *What about categorical features?* k-means needs numeric data and means, and one-hot encoding with Euclidean distance is crude. I'd use a distance designed for mixed data with a method that accepts any distance, such as k-medoids or hierarchical clustering, or turn the categories into embeddings first.
+:::
+
+::: {.callout-tip title="Q5 (medium). Prove that k-means converges. Does it find the best clustering?" collapse="true"}
+**Answer.** The distortion $J$ is never negative, and neither step can increase it. The assignment step gives every point its nearest center, which minimizes each point's term, and the update step puts every center at its cluster's mean, which minimizes each cluster's sum of squares. That's coordinate descent. If a point switches only when another center is strictly closer, any change of assignment lowers $J$ strictly. Each way of splitting the points fixes the centers and so fixes $J$, so no split can repeat, and there are finitely many splits, at most $K^n$. So k-means stops. But $J$ isn't convex, and k-means stops at a local optimum. Four corners of a $4 \times 1$ rectangle, started from the two left corners, give a top-and-bottom split with $J = 16$, while the best split, left and right, has $J = 1$. Finding the global optimum is NP-hard, so in practice you use k-means++ and several restarts and keep the lowest $J$.
+
+**Likely follow-up.** *How many iterations does it take?* Usually a few dozen at most. In the worst case it can take exponentially many, even in the plane, but those inputs are fragile. Libraries cap the iterations, at 300 in scikit-learn, and stop early once the centers barely move.
+
+**Red flag.** Claiming that k-means finds the best clustering, or that it might never stop.
+:::
+
+::: {.callout-tip title="Q6 (medium). How does k-means++ work, and why does it sample by squared distance?" collapse="true"}
+**Answer.** It picks the first center uniformly at random from the data. Then it repeatedly computes each point's distance $D(\mathbf{x})$ to its nearest chosen center, and picks the next center at random with probability $D(\mathbf{x})^2 / \sum D^2$, until there are $K$ centers. Then ordinary k-means takes over. $D(\mathbf{x})^2$ is exactly the point's contribution to $J$ under the current centers, so the rule puts new centers where the error is. And because it's random rather than "take the farthest point", a single outlier rarely wins: a far-away group of many points carries more total weight than one far-away point. Arthur and Vassilvitskii proved the starting centers alone have an expected $J$ within a factor of $8(\log K + 2)$ of the optimum. It costs $K$ passes over the data, which is small next to k-means itself. It's scikit-learn's default, in a greedy version that tries several candidates per step.
+
+**Likely follow-up.** *What about data spread over a cluster of machines?* k-means++ needs $K$ passes, one per center, which is slow at scale. *k-means||* [@bahmani2012scalable] samples many candidate centers per pass, needs only a few passes, and then reduces the candidates to $K$. Spark's MLlib uses it for its k-means.
+
+**Red flag.** Saying k-means++ picks the farthest point, or samples in proportion to the distance rather than its square.
+:::
+
+::: {.callout-tip title="Q7 (medium). Write down the E-step and M-step for a Gaussian mixture." collapse="true"}
+**Answer.** The E-step computes each point's responsibilities by Bayes' rule: $w_j^{(i)} = \phi_j\, \mathcal{N}(\mathbf{x}^{(i)};\, \boldsymbol\mu_j, \boldsymbol\Sigma_j) \big/ \sum_l \phi_l\, \mathcal{N}(\mathbf{x}^{(i)};\, \boldsymbol\mu_l, \boldsymbol\Sigma_l)$, the posterior probability that cluster $j$ produced point $i$. The M-step refits with soft counts $n_j = \sum_i w_j^{(i)}$: $\phi_j = n_j/n$, $\boldsymbol\mu_j = \sum_i w_j^{(i)}\mathbf{x}^{(i)}/n_j$, and $\boldsymbol\Sigma_j = \sum_i w_j^{(i)} (\mathbf{x}^{(i)} - \boldsymbol\mu_j)(\mathbf{x}^{(i)} - \boldsymbol\mu_j)^\top / n_j$. Those are the maximum-likelihood formulas for labeled data, as in GDA, with fractional labels. You repeat until the log-likelihood stops improving. In practice, I'd compute the E-step in log space with log-sum-exp, add a small ridge to the covariances, initialize from k-means, and run a few restarts.
+
+**Likely follow-up.** *Where does $\phi_j = n_j/n$ come from?* From maximizing $\sum_j n_j \log \phi_j$ subject to $\sum_j \phi_j = 1$. With a Lagrange multiplier $\beta$, $\phi_j = -n_j/\beta$, and summing over $j$ gives $\beta = -n$.
+:::
+
+::: {.callout-tip title="Q8 (medium). How would you evaluate a clustering, with and without ground-truth labels?" collapse="true"}
+**Answer.** Without labels, I'd use internal scores, such as the silhouette, Davies–Bouldin or Calinski–Harabasz indices, and for a GMM the BIC or held-out log-likelihood. I'd keep in mind that they reward compact, round clusters, so they're good for tuning one method and poor for choosing between methods with different ideas of a cluster. I'd also check stability across seeds and bootstrap samples, and above all whether the clusters are useful for the task. With labels, I'd use the adjusted Rand index or adjusted mutual information. Both compare groupings rather than cluster IDs, so they don't care how the clusters are numbered, and both are corrected for chance, scoring about 0 for random clusters and 1 for a perfect match.
+
+**Likely follow-up.** *Why not plain accuracy?* Cluster numbers are arbitrary, so you'd first have to find the best one-to-one matching of clusters to classes, and the number of clusters may differ from the number of classes. Purity, the share of each cluster's majority class, is worse: it rises with $K$ and reaches 1 with one cluster per point.
+:::
+
+::: {.callout-tip title="Q9 (medium). When would you choose DBSCAN or hierarchical clustering over k-means?" collapse="true"}
+**Answer.** DBSCAN when the clusters may have odd shapes, the number of clusters is unknown, and there's noise that I want flagged rather than forced into a cluster, in low to moderate dimensions. It assumes the clusters have similar density; if they don't, I'd use HDBSCAN. Hierarchical clustering when the data are small to medium-sized, because it needs $O(n^2)$ memory, and when I want the hierarchy itself, need a custom distance, or don't want to fix $K$ in advance: one dendrogram gives every $K$. I'd stay with k-means for large datasets with roughly round clusters, or when I need centers as prototypes or for compression.
+
+**Likely follow-up.** *How do you choose DBSCAN's parameters?* A common rule of thumb starts `min_samples` at about twice the number of features, higher for noisy data. Then sort every point's distance to its `min_samples`-th nearest neighbor, plot the sorted distances, and set `eps` near the bend, where they start rising steeply. Both are heuristics, and @schubert2017dbscan discuss them and their limits.
+:::
+
+::: {.callout-tip title="Q10 (hard). Derive the EM algorithm. Why does the likelihood never decrease?" collapse="true"}
+**Answer.** For one observation, $\log p(\mathbf{x};\, \boldsymbol\theta) = \log \sum_z p(\mathbf{x}, z;\, \boldsymbol\theta)$. Multiply and divide by any distribution $Q(z)$, which makes it the log of an expectation under $Q$. Since the log is concave, Jensen's inequality gives $\log p(\mathbf{x};\, \boldsymbol\theta) \geq \sum_z Q(z) \log \frac{p(\mathbf{x}, z;\, \boldsymbol\theta)}{Q(z)}$, the ELBO. Jensen is tight when the ratio is constant in $z$, which forces $Q(z) = p(z \mid \mathbf{x};\, \boldsymbol\theta)$. Equivalently, $\log p = \text{ELBO} + D_{\mathrm{KL}}(Q \,\|\, p(z \mid \mathbf{x}))$. So the E-step sets each $Q_i$ to the posterior under the current $\boldsymbol\theta^{(t)}$, which makes the summed bound touch $\log L$ there. The M-step maximizes the bound over $\boldsymbol\theta$, which amounts to maximizing the expected complete-data log-likelihood. Then $\log L(\boldsymbol\theta^{(t+1)}) \geq B_t(\boldsymbol\theta^{(t+1)}) \geq B_t(\boldsymbol\theta^{(t)}) = \log L(\boldsymbol\theta^{(t)})$: lower bound, then maximization, then tightness. EM is coordinate ascent on the ELBO. Its limit points are stationary points of $\log L$, usually local maxima, not necessarily the global one.
+
+**Likely follow-up.** *What if the posterior has no closed form?* Restrict $Q$ to a family you can handle and maximize the ELBO over both $Q$ and $\boldsymbol\theta$. That's variational inference. Variational autoencoders learn an encoder network that outputs $Q$ for each input.
+
+**Red flag.** Saying EM finds the global maximum, or that the E-step picks the most likely label for each point.
+:::
+
+::: {.callout-tip title="Q11 (hard). Show that k-means is a special case of EM." collapse="true"}
+**Answer.** Take a GMM whose components all have covariance $\sigma^2\mathbf{I}$, with $\sigma^2$ fixed, and equal weights $1/K$. Then each responsibility is proportional to $\exp\left(-\lVert \mathbf{x} - \boldsymbol\mu_j \rVert^2 / 2\sigma^2\right)$, normalized so that they add up to 1. As $\sigma^2 \to 0$, the nearest center's responsibility goes to 1 and the others go to 0, which is k-means' assignment step; that limit holds for any positive weights. With 0/1 responsibilities, the M-step's mean update is exactly k-means' update step. Another way to see it: with hard assignments, the complete-data log-likelihood of this model is $-J/2\sigma^2$ plus a constant, so maximizing it over the assignments and the means is minimizing $J$. Hard EM for round, equal, equally likely Gaussians is k-means. That makes k-means' hidden assumptions explicit: round clusters, equal sizes, equal weights, and certainty about every assignment.
+
+**Likely follow-up.** *What do you gain by going soft?* Honest uncertainty for points in overlapping regions, clusters with different shapes and sizes, a likelihood for choosing $K$, and a density for spotting outliers. The price is more parameters, slower iterations, and possible degenerate solutions. Hard assignments also bias the estimates when clusters overlap, because they cut each cluster's tail off at the boundary [@bryant1978asymptotic]. For two equal one-dimensional Gaussians with means $\pm 1$ and variance 1, k-means puts its centers at about $\pm$`{python} f"{km_center_hb:.2f}"` and finds within-cluster variances near `{python} f"{km_var_hb:.2f}"`, while EM for the mixture gets close to $\pm 1$ and 1.
+:::
+
+::: {.callout-tip title="Q12 (hard). Your GMM's log-likelihood shoots up while one component's variance collapses toward zero. What's going on, and what do you do?" collapse="true"}
+**Answer.** It's a degenerate solution. A component has centered itself on a single point, or on a few identical points, and as its variance shrinks, its density there grows without limit, so the likelihood goes to infinity while the other components cover the rest of the data. The GMM likelihood is unbounded, so the maximum-likelihood estimate doesn't exist as a proper solution, and EM can chase this one. It's common with duplicated points, with too many components, and in high dimensions with few points per component, where covariance matrices become singular. Note that `diag` or `spherical` covariances don't prevent it: a component can still shrink onto one point; they only cut the number of parameters and avoid singular matrices. The fixes: put a floor under the covariances (scikit-learn adds `reg_covar` to their diagonals), share one covariance across components (`tied`), which can't collapse onto one point because it has to fit every cluster, use fewer components, remove duplicates, add priors, as `BayesianGaussianMixture` does, or restart any component that collapses. Choosing $K$ on held-out likelihood also catches it, because a collapsed component explains only one training point.
+
+**Likely follow-up.** *Why doesn't k-means have this problem?* Its objective has no variances. $J$ is bounded below by zero, and a center sitting on a single point only lowers that point's cost to zero, a perfectly finite value.
+:::
+
+## Common mistakes {#sec-clustering-em-mistakes}
+
+I made each of these mistakes in my own notes while preparing for interviews. Some are slips of the pen that are easy to make at a whiteboard; others are misunderstandings that many people share. Each comes with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: slips in the k-means and mixture formulas"}
+At a whiteboard, three slips come easily.
+
+- Writing the assignment step as $c^{(i)} = \arg\min_j \lVert \boldsymbol\mu_j - c^{(i)} \rVert^2$, because $c^{(i)}$ is what you're computing. It can't appear on both sides: the step compares the point $\mathbf{x}^{(i)}$ with every center (@eq-clustering-em-assign).
+- Writing the distortion as $\sum_i \lVert \mathbf{x}^{(i)} - \boldsymbol\mu_j \rVert^2$, with $j$ left free. Each point is measured against its own center, $\boldsymbol\mu_{c^{(i)}}$ (@eq-clustering-em-distortion).
+- Using the number of clusters as an index, as in $\sum_{k=1}^{j} \phi_k = 1$ or a denominator summed "from $z = 1$ to $j$". Keep one letter for each job: $j$ for a cluster, $l$ for the cluster being summed over, and $K$ for how many there are (@eq-clustering-em-responsibility).
+:::
+
+::: {.callout-warning title="Mistake: saying k-means might not converge, or that it finds the best clustering"}
+"Unsupervised algorithms come with no guarantees" makes both sound plausible. k-means always stops, because $J$ never increases and there are finitely many ways to split the points. But it stops at a local optimum, and finding the global one is NP-hard (@sec-clustering-em-kmeans-convergence).
+:::
+
+::: {.callout-warning title="Mistake: sampling k-means++ centers in proportion to the distance"}
+$D(\mathbf{x}) / \sum D$ looks like the natural way to favor far points. The rule squares the distance, $D(\mathbf{x})^2 / \sum D^2$, which matches the squared-distance objective and is what the $O(\log K)$ guarantee is proved for (@eq-clustering-em-kmeanspp).
+:::
+
+::: {.callout-warning title="Mistake: thinking k-means++ picks the farthest point"}
+"Spread the centers out" suggests taking the farthest point each time. k-means++ picks the next center at random: far points are only more likely. Taking the farthest point is a different, deterministic method that loves outliers. Also, only the first center is chosen uniformly; every later center comes from $D^2$ sampling. k-means++ spreads the centers across the data rather than pushing them to its edges.
+:::
+
+::: {.callout-warning title="Mistake: treating the E-step as a guess of each label"}
+"Guess the latent values" is a natural summary, but the E-step computes a whole probability distribution over the labels for each point: the responsibilities. Picking the single most likely label instead gives *hard* EM, which for round, equal clusters is k-means (@sec-clustering-em-hard-em).
+:::
+
+::: {.callout-warning title="Mistake: dropping the minus sign or the right normalizer in the Gaussian"}
+Written from memory, the exponent easily loses its minus sign, and the normalizer easily becomes $2\pi\lvert\boldsymbol\Sigma\rvert^{1/2}$. Without the minus sign the "density" grows away from the mean, and the normalizer is $(2\pi)^{d/2}\lvert\boldsymbol\Sigma\rvert^{1/2}$; $2\pi$ is right only in two dimensions. The normalizer doesn't change the mean and weight updates, but it matters for the likelihood and, through $\lvert\boldsymbol\Sigma\rvert$, for the covariance update (@eq-clustering-em-gaussian).
+:::
+
+::: {.callout-warning title="Mistake: calling EM's lower bound a convex surrogate"}
+"Surrogate" is usually said together with "convex", because we usually minimize. EM maximizes, so its bound must be concave, or at least easy to maximize, like the arches in @fig-clustering-em-bounds. For the same reason, the log-likelihood isn't a loss: we maximize it, and the loss would be its negative.
+:::
+
+::: {.callout-warning title="Mistake: mixing up the convexity vocabulary"}
+The words invite three slips. A function with $f'' > 0$ everywhere is *strictly* convex; *strongly* convex needs $f'' \geq m$ for a constant $m > 0$, so $e^x$ is strictly but not strongly convex. A function is convex when its *epigraph*, the region on and above its graph, is a convex set; the graph itself is a curve. And Jensen's inequality for concave functions isn't the "opposite" of Jensen: it's the same theorem applied to $-f$ (@sec-clustering-em-jensen).
+:::
+
+::: {.callout-warning title="Mistake: evaluating the E-step's posterior at the wrong parameters"}
+Writing $Q_i(z) = p(z \mid \mathbf{x}^{(i)};\, \boldsymbol\theta)$ with a bare $\boldsymbol\theta$ makes the E-step look like it depends on the parameter the M-step is changing. It uses the current $\boldsymbol\theta^{(t)}$, and stays fixed during the M-step. That's why the bound touches $\log L$ at $\boldsymbol\theta^{(t)}$ and nowhere else (@eq-clustering-em-estep).
+:::
+
+::: {.callout-warning title="Mistake: saying EM terminates at the global maximum"}
+The monotonicity proof makes EM sound like it must arrive somewhere good. It only shows that $\log L$ never decreases. Its limit points are stationary points, usually local maxima, sometimes saddles. It doesn't stop by itself, so you stop it at a tolerance. And for a GMM the likelihood can be unbounded, so "converging" can mean chasing a collapsing component (Q12).
+:::
+
+::: {.callout-warning title="Mistake: garbling the names"}
+In an interview, the names signal that you know the material. EM is *expectation–maximization*, after its two steps, not "expected maximization". The ELBO is the *evidence lower bound*, a lower bound on the log of the evidence $p(\mathbf{x})$, not an "evidence-based" bound. Call the model a Gaussian mixture with latent component labels, not an "unknown mixture". And the distribution of one cluster label is *categorical*, a multinomial with a single draw.
+:::
+
+## Cheat sheet {#sec-clustering-em-cheatsheet}
+
+| Concept | Formula or fact |
+|----------|------------------------------------------|
+| k-means | assign: $c^{(i)} = \arg\min_j \lVert \mathbf{x}^{(i)} - \boldsymbol\mu_j \rVert^2$; update: $\boldsymbol\mu_j$ = mean of cluster $j$; $O(nKd)$ per iteration |
+| Distortion | $J = \sum_i \lVert \mathbf{x}^{(i)} - \boldsymbol\mu_{c^{(i)}} \rVert^2$ (inertia); coordinate descent, never increases, stops at a local optimum; global optimum NP-hard |
+| k-means++ | first center uniform, then $P(\mathbf{x}) = D(\mathbf{x})^2 / \sum D^2$; $\mathbb{E}[J] \leq 8(\log K + 2)\, J_{\text{best}}$ |
+| Choosing $K$ | $J$ always falls with $K$; elbow; silhouette $s = (b - a)/\max(a, b)$; gap statistic; BIC for GMMs; the use case |
+| GMM | $z \sim \text{Categorical}(\phi)$, $\mathbf{x} \mid z = j \sim \mathcal{N}(\boldsymbol\mu_j, \boldsymbol\Sigma_j)$; $p(\mathbf{x}) = \sum_j \phi_j\, \mathcal{N}(\mathbf{x};\, \boldsymbol\mu_j, \boldsymbol\Sigma_j)$ |
+| E-step | $w_j^{(i)} = \phi_j \mathcal{N}_j(\mathbf{x}^{(i)}) / \sum_l \phi_l \mathcal{N}_l(\mathbf{x}^{(i)})$; compute in log space |
+| M-step | $n_j = \sum_i w_j^{(i)}$; $\phi_j = n_j/n$; $\boldsymbol\mu_j = \sum_i w_j^{(i)}\mathbf{x}^{(i)}/n_j$; $\boldsymbol\Sigma_j = \sum_i w_j^{(i)}(\mathbf{x}^{(i)} - \boldsymbol\mu_j)(\cdot)^\top/n_j$ |
+| Jensen | convex $f$: $\mathbb{E}[f(X)] \geq f(\mathbb{E}[X])$; concave: reversed; equality only if $X$ is constant (strict $f$) |
+| ELBO | $\sum_z Q(z) \log \frac{p(\mathbf{x}, z)}{Q(z)}$; $\log p(\mathbf{x}) = \text{ELBO} + D_{\mathrm{KL}}(Q \,\|\, p(z \mid \mathbf{x}))$; tight exactly when $Q$ is the posterior |
+| EM | E: $Q_i = p(z \mid \mathbf{x}^{(i)};\, \boldsymbol\theta^{(t)})$; M: maximize $\sum_i \mathbb{E}_{Q_i}[\log p(\mathbf{x}^{(i)}, z;\, \boldsymbol\theta)]$; $\log L$ never decreases; stationary point |
+| k-means and EM | k-means = hard EM for round, equal, equally likely Gaussians; also the $\sigma^2 \to 0$ limit of EM (any weights) |
+| Other methods | agglomerative: linkages, dendrogram, $O(n^2)$ memory; DBSCAN: `eps`, `min_samples`, core/border/noise; HDBSCAN: varying densities |
+| Evaluation | internal: silhouette, Davies–Bouldin, Calinski–Harabasz (favor round clusters); external: ARI, AMI (ignore cluster IDs, chance-corrected) |
+| Five things to remember | k-means is coordinate descent on $J$; start with k-means++ and restart; GMM = soft k-means with shapes and weights; EM climbs a lower bound built with Jensen; compare clusterings with ARI, never by cluster ID |
+
+## Further reading {#sec-clustering-em-reading}
+
+- The CS229 lecture notes [@ma-ng-cs229-2026] cover k-means as coordinate descent, mixtures of Gaussians, Jensen's inequality and the general EM algorithm with the ELBO. This chapter's derivation follows their structure.
+- @bishop2006prml, Chapter 9, treats k-means, Gaussian mixtures and EM, including the KL decomposition and the small-variance limit. @hastie2009esl, Sections 8.5 and 14.3, cover EM and clustering, and @murphy2022pml1, Chapter 21, surveys clustering methods.
+- @dempster1977em introduced EM in general, @wu1983convergence corrected and completed its convergence argument, and @neal1998view explained it as coordinate ascent on one function, which justifies partial and incremental variants.
+- @arthur2007kmeanspp introduce k-means++ and prove its guarantee. @lloyd1982least is the original k-means algorithm.
+- @ester1996density introduce DBSCAN, @schubert2017dbscan give practical advice on using it, and @campello2013density introduce HDBSCAN.
+- @jain2010data is a readable survey of the whole field, fifty years after k-means.
+

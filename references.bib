@@ -239,6 +239,17 @@
   doi       = {10.7551/mitpress/4175.001.0001}
 }
 
+% Clustering (chapter clustering-em); checked 2026-10-28 against Crossref.
+
+@book{kaufman1990finding,
+  author    = {Kaufman, Leonard and Rousseeuw, Peter J.},
+  title     = {Finding Groups in Data: An Introduction to Cluster Analysis},
+  series    = {Wiley Series in Probability and Statistics},
+  publisher = {Wiley},
+  year      = {1990},
+  doi       = {10.1002/9780470316801}
+}
+
 % ---------------------------------------------------------------- probability, statistics, sampling
 
 @article{tversky1974judgment,
@@ -904,6 +915,30 @@
   doi     = {10.1016/0022-247X(71)90184-3}
 }
 
+% Model selection and EM convergence (chapter clustering-em); checked 2026-10-28 against Crossref.
+
+@article{schwarz1978estimating,
+  author  = {Schwarz, Gideon},
+  title   = {Estimating the Dimension of a Model},
+  journal = {The Annals of Statistics},
+  volume  = {6},
+  number  = {2},
+  pages   = {461--464},
+  year    = {1978},
+  doi     = {10.1214/aos/1176344136}
+}
+
+@article{wu1983convergence,
+  author  = {Wu, C. F. Jeff},
+  title   = {On the Convergence Properties of the {EM} Algorithm},
+  journal = {The Annals of Statistics},
+  volume  = {11},
+  number  = {1},
+  pages   = {95--103},
+  year    = {1983},
+  doi     = {10.1214/aos/1176346060}
+}
+
 % ---------------------------------------------------------------- classical ML
 
 @article{dempster1977em,
@@ -912,15 +947,291 @@
   journal = {Journal of the Royal Statistical Society: Series B},
   volume  = {39},
   number  = {1},
-  pages   = {1--38},
-  year    = {1977}
+  pages   = {1--22},
+  year    = {1977},
+  doi     = {10.1111/j.2517-6161.1977.tb01600.x}
 }
 
 @inproceedings{arthur2007kmeanspp,
   author    = {Arthur, David and Vassilvitskii, Sergei},
   title     = {k-means++: The Advantages of Careful Seeding},
-  booktitle = {Proceedings of the ACM-SIAM Symposium on Discrete Algorithms (SODA)},
+  booktitle = {Proceedings of the Eighteenth Annual ACM-SIAM Symposium on Discrete Algorithms (SODA)},
+  pages     = {1027--1035},
+  publisher = {Society for Industrial and Applied Mathematics},
   year      = {2007}
+}
+
+% Clustering, mixture models and EM (chapter clustering-em); checked 2026-10-28 against Crossref,
+% the publisher's page (JMLR) or library records (MacQueen 1967, Ester et al. 1996). dempster1977em
+% and arthur2007kmeanspp above were completed at the same time.
+
+@article{lloyd1982least,
+  author  = {Lloyd, Stuart P.},
+  title   = {Least Squares Quantization in {PCM}},
+  journal = {IEEE Transactions on Information Theory},
+  volume  = {28},
+  number  = {2},
+  pages   = {129--137},
+  year    = {1982},
+  doi     = {10.1109/TIT.1982.1056489}
+}
+
+@inproceedings{macqueen1967some,
+  author    = {MacQueen, James},
+  title     = {Some Methods for Classification and Analysis of Multivariate Observations},
+  booktitle = {Proceedings of the Fifth Berkeley Symposium on Mathematical Statistics and Probability},
+  editor    = {Le Cam, Lucien M. and Neyman, Jerzy},
+  volume    = {1},
+  pages     = {281--297},
+  publisher = {University of California Press},
+  year      = {1967}
+}
+
+@article{aloise2009np,
+  author  = {Aloise, Daniel and Deshpande, Amit and Hansen, Pierre and Popat, Preyas},
+  title   = {{NP}-Hardness of {Euclidean} Sum-of-Squares Clustering},
+  journal = {Machine Learning},
+  volume  = {75},
+  number  = {2},
+  pages   = {245--248},
+  year    = {2009},
+  doi     = {10.1007/s10994-009-5103-0}
+}
+
+@article{mahajan2012planar,
+  author  = {Mahajan, Meena and Nimbhorkar, Prajakta and Varadarajan, Kasturi},
+  title   = {The Planar k-means Problem is {NP}-Hard},
+  journal = {Theoretical Computer Science},
+  volume  = {442},
+  pages   = {13--21},
+  year    = {2012},
+  doi     = {10.1016/j.tcs.2010.05.034}
+}
+
+@article{vattani2011kmeans,
+  author  = {Vattani, Andrea},
+  title   = {k-means Requires Exponentially Many Iterations Even in the Plane},
+  journal = {Discrete \& Computational Geometry},
+  volume  = {45},
+  number  = {4},
+  pages   = {596--616},
+  year    = {2011},
+  doi     = {10.1007/s00454-011-9340-1}
+}
+
+@article{arthur2011smoothed,
+  author  = {Arthur, David and Manthey, Bodo and R{\"o}glin, Heiko},
+  title   = {Smoothed Analysis of the k-Means Method},
+  journal = {Journal of the ACM},
+  volume  = {58},
+  number  = {5},
+  pages   = {1--31},
+  year    = {2011},
+  doi     = {10.1145/2027216.2027217}
+}
+
+@article{bahmani2012scalable,
+  author  = {Bahmani, Bahman and Moseley, Benjamin and Vattani, Andrea and Kumar, Ravi and Vassilvitskii, Sergei},
+  title   = {Scalable k-means++},
+  journal = {Proceedings of the VLDB Endowment},
+  volume  = {5},
+  number  = {7},
+  pages   = {622--633},
+  year    = {2012},
+  doi     = {10.14778/2180912.2180915}
+}
+
+@inproceedings{sculley2010web,
+  author    = {Sculley, D.},
+  title     = {Web-Scale k-Means Clustering},
+  booktitle = {Proceedings of the 19th International Conference on World Wide Web (WWW)},
+  pages     = {1177--1178},
+  publisher = {ACM},
+  year      = {2010},
+  doi       = {10.1145/1772690.1772862}
+}
+
+@article{rousseeuw1987silhouettes,
+  author  = {Rousseeuw, Peter J.},
+  title   = {Silhouettes: A Graphical Aid to the Interpretation and Validation of Cluster Analysis},
+  journal = {Journal of Computational and Applied Mathematics},
+  volume  = {20},
+  pages   = {53--65},
+  year    = {1987},
+  doi     = {10.1016/0377-0427(87)90125-7}
+}
+
+@article{tibshirani2001estimating,
+  author  = {Tibshirani, Robert and Walther, Guenther and Hastie, Trevor},
+  title   = {Estimating the Number of Clusters in a Data Set via the Gap Statistic},
+  journal = {Journal of the Royal Statistical Society: Series B},
+  volume  = {63},
+  number  = {2},
+  pages   = {411--423},
+  year    = {2001},
+  doi     = {10.1111/1467-9868.00293}
+}
+
+@article{davies1979cluster,
+  author  = {Davies, David L. and Bouldin, Donald W.},
+  title   = {A Cluster Separation Measure},
+  journal = {IEEE Transactions on Pattern Analysis and Machine Intelligence},
+  volume  = {PAMI-1},
+  number  = {2},
+  pages   = {224--227},
+  year    = {1979},
+  doi     = {10.1109/TPAMI.1979.4766909}
+}
+
+@article{calinski1974dendrite,
+  author  = {Cali{\'n}ski, T. and Harabasz, J.},
+  title   = {A Dendrite Method for Cluster Analysis},
+  journal = {Communications in Statistics},
+  volume  = {3},
+  number  = {1},
+  pages   = {1--27},
+  year    = {1974},
+  doi     = {10.1080/03610927408827101}
+}
+
+@article{hubert1985comparing,
+  author  = {Hubert, Lawrence and Arabie, Phipps},
+  title   = {Comparing Partitions},
+  journal = {Journal of Classification},
+  volume  = {2},
+  number  = {1},
+  pages   = {193--218},
+  year    = {1985},
+  doi     = {10.1007/BF01908075}
+}
+
+@article{vinh2010information,
+  author  = {Vinh, Nguyen Xuan and Epps, Julien and Bailey, James},
+  title   = {Information Theoretic Measures for Clusterings Comparison: Variants, Properties, Normalization and Correction for Chance},
+  journal = {Journal of Machine Learning Research},
+  volume  = {11},
+  number  = {95},
+  pages   = {2837--2854},
+  year    = {2010}
+}
+
+@article{ward1963hierarchical,
+  author  = {Ward, Joe H.},
+  title   = {Hierarchical Grouping to Optimize an Objective Function},
+  journal = {Journal of the American Statistical Association},
+  volume  = {58},
+  number  = {301},
+  pages   = {236--244},
+  year    = {1963},
+  doi     = {10.1080/01621459.1963.10500845}
+}
+
+@inproceedings{ester1996density,
+  author    = {Ester, Martin and Kriegel, Hans-Peter and Sander, J{\"o}rg and Xu, Xiaowei},
+  title     = {A Density-Based Algorithm for Discovering Clusters in Large Spatial Databases with Noise},
+  booktitle = {Proceedings of the Second International Conference on Knowledge Discovery and Data Mining (KDD)},
+  pages     = {226--231},
+  publisher = {AAAI Press},
+  year      = {1996}
+}
+
+@inproceedings{campello2013density,
+  author    = {Campello, Ricardo J. G. B. and Moulavi, Davoud and Sander, J{\"o}rg},
+  title     = {Density-Based Clustering Based on Hierarchical Density Estimates},
+  booktitle = {Advances in Knowledge Discovery and Data Mining (PAKDD 2013)},
+  series    = {Lecture Notes in Computer Science},
+  pages     = {160--172},
+  publisher = {Springer},
+  year      = {2013},
+  doi       = {10.1007/978-3-642-37456-2_14}
+}
+
+@article{schubert2017dbscan,
+  author  = {Schubert, Erich and Sander, J{\"o}rg and Ester, Martin and Kriegel, Hans-Peter and Xu, Xiaowei},
+  title   = {{DBSCAN} Revisited, Revisited: Why and How You Should (Still) Use {DBSCAN}},
+  journal = {ACM Transactions on Database Systems},
+  volume  = {42},
+  number  = {3},
+  pages   = {1--21},
+  year    = {2017},
+  doi     = {10.1145/3068335}
+}
+
+@incollection{neal1998view,
+  author    = {Neal, Radford M. and Hinton, Geoffrey E.},
+  title     = {A View of the {EM} Algorithm that Justifies Incremental, Sparse, and Other Variants},
+  booktitle = {Learning in Graphical Models},
+  editor    = {Jordan, Michael I.},
+  pages     = {355--368},
+  publisher = {Springer Netherlands},
+  year      = {1998},
+  doi       = {10.1007/978-94-011-5014-9_12}
+}
+
+@article{hartigan1979algorithm,
+  author  = {Hartigan, J. A. and Wong, M. A.},
+  title   = {Algorithm {AS} 136: A K-Means Clustering Algorithm},
+  journal = {Journal of the Royal Statistical Society: Series C (Applied Statistics)},
+  volume  = {28},
+  number  = {1},
+  pages   = {100--108},
+  year    = {1979},
+  doi     = {10.2307/2346830}
+}
+
+@article{bryant1978asymptotic,
+  author  = {Bryant, P. and Williamson, J. A.},
+  title   = {Asymptotic Behaviour of Classification Maximum Likelihood Estimates},
+  journal = {Biometrika},
+  volume  = {65},
+  number  = {2},
+  pages   = {273--281},
+  year    = {1978},
+  doi     = {10.1093/biomet/65.2.273}
+}
+
+@article{vonluxburg2007tutorial,
+  author  = {{von Luxburg}, Ulrike},
+  title   = {A Tutorial on Spectral Clustering},
+  journal = {Statistics and Computing},
+  volume  = {17},
+  number  = {4},
+  pages   = {395--416},
+  year    = {2007},
+  doi     = {10.1007/s11222-007-9033-z}
+}
+
+@article{shi2000normalized,
+  author  = {Shi, Jianbo and Malik, Jitendra},
+  title   = {Normalized Cuts and Image Segmentation},
+  journal = {IEEE Transactions on Pattern Analysis and Machine Intelligence},
+  volume  = {22},
+  number  = {8},
+  pages   = {888--905},
+  year    = {2000},
+  doi     = {10.1109/34.868688}
+}
+
+@article{dhillon2001concept,
+  author  = {Dhillon, Inderjit S. and Modha, Dharmendra S.},
+  title   = {Concept Decompositions for Large Sparse Text Data Using Clustering},
+  journal = {Machine Learning},
+  volume  = {42},
+  number  = {1--2},
+  pages   = {143--175},
+  year    = {2001},
+  doi     = {10.1023/A:1007612920971}
+}
+
+@article{jain2010data,
+  author  = {Jain, Anil K.},
+  title   = {Data Clustering: 50 Years beyond {K}-means},
+  journal = {Pattern Recognition Letters},
+  volume  = {31},
+  number  = {8},
+  pages   = {651--666},
+  year    = {2010},
+  doi     = {10.1016/j.patrec.2009.09.011}
 }
 
 @article{belkin2019reconciling,
@@ -2676,7 +2987,8 @@
   volume  = {33},
   number  = {1},
   pages   = {117--128},
-  year    = {2011}
+  year    = {2011},
+  doi     = {10.1109/TPAMI.2010.57}
 }
 
 @article{malkov2020hnsw,
@@ -2696,7 +3008,8 @@
   volume  = {7},
   number  = {3},
   pages   = {535--547},
-  year    = {2021}
+  year    = {2021},
+  doi     = {10.1109/TBDATA.2019.2921572}
 }
 
 @article{bloom1970,
