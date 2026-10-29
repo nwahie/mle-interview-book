@@ -18,7 +18,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 9 | Metrics & imbalanced data (`metrics-imbalance`) | 7 | 9 | Claude | 2026-10-28 | approved and merged 28 Oct 2026; 80 printed pages; regression metrics and the calibration-slope box added as asked, verified and technically reviewed |
 | 10 | Feature engineering & feature selection (`features`) | 13 | 9 | Claude | 2026-10-28 | approved and merged 28 Oct 2026; 69 printed pages; 2 open questions in review.md |
 | 11 | Linear models: least squares, logistic & softmax regression, GLMs (`linear-models`) | 15 | 9 | Claude | 2026-10-28 | approved and merged 28 Oct 2026; 69 printed pages; 3 open questions in review.md |
-| 12 | Generative classifiers: GDA & Naive Bayes (`generative-classifiers`) | 15 | 0 |  | 2026-10-24 |  |
+| 12 | Generative classifiers: GDA & Naive Bayes (`generative-classifiers`) | 15 | 8 | Claude | 2026-10-28 | verified, test-read and technically reviewed; awaiting your review; 63 printed pages; open questions in review.md |
 | 13 | Kernel methods & SVMs (`kernels-svm`) | 9 | 0 |  | 2026-10-24 |  |
 | 14 | Decision trees (`decision-trees`) | 10 | 8 | Claude | 2026-10-26 | **pilot**: rewritten in the new voice with commented code; verified, test-read and technically reviewed; awaiting your review |
 | 15 | Ensembles: bagging, random forests, boosting & stacking (`ensembles`) | 16 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 66 printed pages; 2 open questions in review.md |

@@ -1,9 +1,2081 @@
 # Generative classifiers: GDA & Naive Bayes {#sec-generative-classifiers}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** generative vs discriminative, GDA set-up; GDA MLE, boundary, GDA vs LR, Naive Bayes, Laplace smoothing.
+```{python}
+#| include: false
+import warnings
+from fractions import Fraction as Fr
 
-**Source notes:** c077–c079, c083–c094 (classical notebook).
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.colors import ListedColormap
+from matplotlib.patches import Ellipse
+from scipy import stats
+from scipy.special import expit, logsumexp
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377"]   # Paul Tol "bright"
+LIGHT2 = ListedColormap(["#C6D7EB", "#F8D0D6"])                                # matching region shades
+
+# Scores of fitted models are printed in the text from the run itself, with these helpers.
+# The hidden checks test only the claims the text makes, with margins.
+pct = lambda v, d=1: f"{100 * v:.{d}f}%".replace("100.0%", "100%")   # 0.96 -> "96.0%"
+num = lambda v, d=3: f"{v:.{d}f}"                                   # 0.9612 -> "0.961"
+
+# Running example for GDA: six points, three per class. Class 1 is class 0 moved by (3, 2).
+X6_0 = np.array([[1.0, 1.0], [2.0, 3.0], [3.0, 2.0]])
+X6_1 = X6_0 + np.array([3.0, 2.0])
+X6 = np.r_[X6_0, X6_1]
+Y6 = np.r_[np.zeros(3), np.ones(3)]
+
+
+def ellipse(ax, mean, cov, k=1.0, **kw):
+    """Draw the k-standard-deviation contour of a 2-D Gaussian."""
+    vals, vecs = np.linalg.eigh(cov)
+    angle = np.degrees(np.arctan2(vecs[1, 1], vecs[0, 1]))
+    ax.add_patch(Ellipse(mean, 2 * k * np.sqrt(vals[1]), 2 * k * np.sqrt(vals[0]),
+                         angle=angle, fill=False, **kw))
+```
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** Naive Bayes is the classic first model for text, and "generative or discriminative?" is a standard breadth question. A few questions show whether you can turn Bayes' rule into a classifier, fit it by counting, and say what a modeling assumption buys you and what it costs.\
+**You should be able to:** explain the difference between generative and discriminative classifiers, with examples; fit Gaussian discriminant analysis by hand and show that its posterior is a logistic function; say when LDA, QDA or logistic regression is the better choice; use LDA to project data onto the directions that separate the classes; build a Naive Bayes spam filter with Laplace smoothing and compute its predictions in log space; explain why Naive Bayes classifies well but gives overconfident probabilities.\
+**Prerequisites:** Bayes' rule (@sec-prob-bayes), the multivariate Gaussian (@sec-linalg-mvn), and logistic regression and maximum likelihood (@sec-linear-models)\
+**How often it comes up:** in most ML breadth rounds, and in any round about text classification · **Reading time:** about 110 minutes
 :::
+
+## The 60-second answer {#sec-generative-classifiers-short}
+
+There are two ways to build a classifier. A *discriminative* model, like logistic regression, learns the probability of each class given the features, $P(y \mid \mathbf{x})$, directly. It goes straight for the boundary between the classes. A *generative* model learns what each class looks like, the distribution of the features within each class, $P(\mathbf{x} \mid y)$, and how common each class is, $P(y)$. To classify a new example, it uses Bayes' rule to turn those around into $P(y \mid \mathbf{x})$. It's called generative because it describes how the data are produced, so you could use it to generate new examples.
+
+Gaussian discriminant analysis (GDA) assumes the features of each class follow a multivariate Gaussian, and that the classes share one covariance matrix. (Statisticians call the same model linear discriminant analysis, LDA.) Fitting it takes one pass over the data: count the classes, average each class's examples, and average the spread around those averages. The boundary between two classes is a straight line, and $P(y = 1 \mid \mathbf{x})$ turns out to be exactly a logistic function of $\mathbf{x}$. Logistic regression assumes only that logistic form, so it assumes less. When GDA's assumptions hold, GDA needs less data. When they don't, logistic regression is more robust and usually wins once there's enough data. Give each class its own covariance, and you get quadratic discriminant analysis (QDA), whose boundary curves.
+
+Naive Bayes handles many features, such as the words in an email, by assuming they're independent once you know the class. Then $P(\mathbf{x} \mid y)$ is a product of one-feature terms, and training is counting. Laplace smoothing adds one to every count, so a word never seen with a class can't wipe out the whole product. The independence assumption is almost never true, yet Naive Bayes often classifies well, because all it needs is for the right class to come out on top. Its probabilities are another story: correlated features get counted more than once, which pushes the probabilities toward 0 and 1.
+
+## Intuition {#sec-generative-classifiers-intuition}
+
+Suppose you're building a spam filter. There are two ways to go about it.
+
+The first is to learn a rule that maps an email's features straight to "spam" or "not spam". Logistic regression works this way. It learns how much each feature shifts the odds of spam, and it never asks what spam looks like overall. All it learns is where the line between the two kinds of email falls.
+
+The second is to study each kind of email on its own. Learn what spam tends to look like: which words it uses, how many links it has. Learn the same for legitimate email. Note how common each kind is. Then, when a new email arrives, ask: which kind of email would be more likely to produce this one? That's a *generative* classifier.
+
+Let's try the second way with numbers. Say 40% of your email is spam. You look at one feature: does the email contain two or more links? You know that 80% of spam does, and 30% of legitimate email does. A new email arrives with three links. Is it spam?
+
+Picture 1,000 emails. 400 are spam, and 80% of those, 320, have two or more links. 600 are legitimate, and 30% of those, 180, have two or more links:
+
+| | Spam | Legitimate | Total |
+|---|---|---|---|
+| Two or more links | 320 | 180 | 500 |
+| Fewer links | 80 | 420 | 500 |
+| Total | 400 | 600 | 1,000 |
+
+Our email is one of the 500 in the first row. 320 of those are spam, so the chance it's spam is $320 / 500 = 64\%$.
+
+Notice what happened. Before we looked at the email, spam was the less likely class, at 40%. The links tipped the balance. A spam email is $0.8 / 0.3 = 2.7$ times as likely as a legitimate one to have that many links, and that was enough to overcome spam being the rarer class.
+
+That calculation is Bayes' rule. Every generative classifier works the same way. It learns two things from the training data, how common each class is and what each class's examples look like, and Bayes' rule combines them into a prediction.
+
+The same idea works for a feature that's a number. In @fig-generative-classifiers-bayes-1d, the feature of class 0 follows a bell curve centered at 2, and the feature of class 1 follows one centered at 5, with the same spread. Class 1 is the rarer class, 40% of the examples. The top panel shows each class's bell curve, scaled by how common the class is. The bottom panel shows the probability of class 1 that Bayes' rule computes from them.
+
+```{python}
+#| label: fig-generative-classifiers-bayes-1d
+#| echo: false
+#| fig-cap: "A generative classifier in one dimension. Top: the bell curve of each class, scaled by how common the class is, $(1 - \\phi)\\, p(x \\mid y = 0)$ and $\\phi\\, p(x \\mid y = 1)$ with $\\phi = 0.4$. The ticks along the bottom are 40 examples drawn from this model. Bottom: the probability of class 1 that Bayes' rule computes from the two curves. It's an S-shaped logistic curve, and it crosses one half where the two scaled curves cross (after @ma-ng-cs229-2026)."
+#| fig-alt: "Two panels that share an x axis from minus 1.5 to 8.5. Top: two bell curves, a taller one centered at 2 for class 0 and a lower one centered at 5 for class 1, crossing at about 3.7, with tick marks of sampled points of each class along the bottom. Bottom: an S-shaped curve that rises from 0 to 1 and crosses one half at the same x of about 3.7, marked by a vertical dashed line through both panels."
+mu0_1d, mu1_1d, sd_1d, phi_1d = 2.0, 5.0, 1.2, 0.4
+xs_1d = np.linspace(-1.5, 8.5, 500)
+scaled0 = (1 - phi_1d) * stats.norm.pdf(xs_1d, mu0_1d, sd_1d)
+scaled1 = phi_1d * stats.norm.pdf(xs_1d, mu1_1d, sd_1d)
+posterior_1d = scaled1 / (scaled0 + scaled1)
+# The log-odds is linear here: slope (mu1 - mu0) / sd^2, zero at the crossing point.
+slope_1d = (mu1_1d - mu0_1d) / sd_1d**2
+cross_1d = ((mu0_1d + mu1_1d) / 2 - np.log(phi_1d / (1 - phi_1d)) / slope_1d)
+rng_1d = np.random.default_rng(3)
+y_s = (rng_1d.uniform(size=40) < phi_1d).astype(int)          # draw a class, then a feature
+x_s = rng_1d.normal(np.where(y_s == 1, mu1_1d, mu0_1d), sd_1d)
+
+fig, (ax_top, ax_bot) = plt.subplots(2, 1, figsize=(4.8, 3.6), sharex=True, height_ratios=[1.2, 1])
+ax_top.plot(xs_1d, scaled0, color=COLORS[0], label="class 0, scaled by $1 - \\phi$")
+ax_top.plot(xs_1d, scaled1, color=COLORS[1], label="class 1, scaled by $\\phi$")
+for k, marker_y in [(0, -0.012), (1, -0.024)]:
+    ax_top.plot(x_s[y_s == k], np.full((y_s == k).sum(), marker_y), "|", ms=6, color=COLORS[k])
+ax_top.set(ylabel="scaled density", yticks=[0, 0.1, 0.2])
+ax_top.legend(frameon=False, fontsize=7, loc="upper right")
+ax_bot.plot(xs_1d, posterior_1d, color="black")
+ax_bot.axhline(0.5, color="grey", lw=0.6, ls=":")
+ax_bot.set(xlabel="feature $x$", ylabel="$P(y = 1 \\mid x)$", yticks=[0, 0.5, 1])
+for ax in (ax_top, ax_bot):
+    ax.axvline(cross_1d, color="grey", lw=0.8, ls="--")
+plt.show()
+```
+
+```{python}
+#| include: false
+# The spam table and its posterior
+assert (400 * 0.8, 600 * 0.3, 400 * 0.8 + 600 * 0.3) == (320, 180, 500)
+assert np.isclose(0.3 * 0.6 + 0.8 * 0.4, 0.5) and np.isclose(0.8 * 0.4 / 0.5, 0.64)
+assert round(0.8 / 0.3, 1) == 2.7
+# The posterior in the figure is exactly logistic, and crosses one half where the curves cross.
+np.testing.assert_allclose(posterior_1d, expit(slope_1d * (xs_1d - cross_1d)), atol=1e-12)
+i_cross = np.argmin(np.abs(scaled0 - scaled1)[200:400]) + 200
+assert abs(xs_1d[i_cross] - cross_1d) < 0.03 and round(cross_1d, 1) == 3.7
+```
+
+Look at the bottom panel. Where the two scaled curves cross, both classes explain $x$ equally well, and the probability of class 1 is one half. To the right of the crossing, class 1's curve towers more and more over class 0's, and the probability climbs toward 1. The result is an S-shaped curve: the logistic curve that logistic regression fits directly. That's not a coincidence. It's the central result of this chapter, and we'll prove it in @sec-generative-classifiers-boundary.
+
+Notice also that the crossing isn't halfway between the two centers, at 3.5. It sits at about 3.7, a little closer to class 1. Class 1 is the rarer class, so it needs stronger evidence, and its region is a little smaller. The ticks along the bottom of the top panel are a reminder of what "generative" means: they're examples drawn from the model itself, by first picking a class and then drawing a feature from that class's curve.
+
+## How it works {#sec-generative-classifiers-how}
+
+Here's the plan. We'll start with the two families of classifiers and Bayes' rule. Then we'll build GDA in five steps: the multivariate Gaussian it rests on, the model, how to fit it, its decision boundary, and how it compares with logistic regression. Two relatives follow, QDA and LDA as a projection. Finally we come back to the spam filter for Naive Bayes.
+
+### Generative and discriminative models {#sec-generative-classifiers-two-ways}
+
+Let's name the two approaches properly.
+
+**Discriminative models** learn the mapping from the features $\mathbf{x}$ to the label $y$ directly. They come in two kinds:
+
+- Some model the conditional distribution $P(y \mid \mathbf{x})$. Logistic and softmax regression do this (@sec-linear-models): the label is a coin flip whose log-odds are a weighted sum of the features, $\boldsymbol{\theta}^\top \mathbf{x}$. A neural network with a softmax output does it too, but its log-odds come from a nonlinear function of $\mathbf{x}$.
+- Others learn a decision rule and give no probabilities at all. The perceptron and the support vector machine (@sec-kernels-svm) output a score whose sign is the prediction.
+
+They're called discriminative because all they learn is how to tell the classes apart, how to *discriminate* between them.
+
+**Generative models** learn the *joint* distribution of the features and the label. They split it into two pieces:
+
+$$
+P(\mathbf{x}, y) = P(\mathbf{x} \mid y)\, P(y) .
+$$ {#eq-generative-classifiers-joint}
+
+- $P(y)$ is the **class prior**: how common each class is, before we look at any features.
+- $P(\mathbf{x} \mid y)$ is the **class-conditional distribution**: what the features look like within class $y$. For the spam filter, it says how likely a spam email is to have two or more links, and how likely a legitimate one is.
+
+At prediction time we still want $P(y \mid \mathbf{x})$, just like a discriminative model. Bayes' rule turns the two pieces around:
+
+$$
+P(y \mid \mathbf{x}) = \frac{P(\mathbf{x} \mid y)\, P(y)}{P(\mathbf{x})} .
+$$ {#eq-generative-classifiers-bayes}
+
+Each piece has a name. $P(y \mid \mathbf{x})$ on the left is the **posterior**, the probability of the class after seeing the features. On the right, $P(\mathbf{x} \mid y)$ is the **likelihood** of the features under class $y$, $P(y)$ is the **prior**, and $P(\mathbf{x})$ is the **evidence**.
+
+#### The evidence
+
+The evidence is the probability of seeing these features at all, whatever the class. To get it, add up the joint probability over every class $y'$ the example could belong to. That's the *law of total probability*:
+
+$$
+P(\mathbf{x}) = \sum_{y'} P(\mathbf{x} \mid y')\, P(y') .
+$$ {#eq-generative-classifiers-evidence}
+
+We write $y'$ for the class being summed over, to keep it apart from the $y$ on the left, and it appears in both factors. With two classes, $P(\mathbf{x}) = P(\mathbf{x} \mid y = 0)P(y = 0) + P(\mathbf{x} \mid y = 1)P(y = 1)$. For the spam filter, that's $0.3 \times 0.6 + 0.8 \times 0.4 = 0.18 + 0.32 = 0.5$: half of all emails have two or more links, the 500 out of 1,000 in our table.
+
+Do we need the evidence? To pick the most likely class, no. $P(\mathbf{x})$ is the same number for every class, so the class with the largest posterior is the class with the largest numerator:
+
+$$
+\arg\max_y P(y \mid \mathbf{x}) = \arg\max_y P(\mathbf{x} \mid y)\, P(y) .
+$$
+
+For the spam filter, the numerators are $0.32$ for spam and $0.18$ for legitimate, so spam wins without any division. But those two numbers aren't probabilities: they add up to $0.5$, not 1. To get the 64%, we divide by the evidence. You need real probabilities whenever you'll compare them with a threshold other than one half, weigh them against the costs of mistakes, or show them to a person (@sec-metrics-imbalance).
+
+#### The log-odds form
+
+With two classes there's a neat way to skip the evidence and still get probabilities. Divide the posterior of class 1 by the posterior of class 0. The evidence appears in both and cancels. Taking logs:
+
+$$
+\underbrace{\log \frac{P(y = 1 \mid \mathbf{x})}{P(y = 0 \mid \mathbf{x})}}_{\text{posterior log-odds}}
+= \underbrace{\log \frac{P(\mathbf{x} \mid y = 1)}{P(\mathbf{x} \mid y = 0)}}_{\text{log-likelihood ratio}}
++ \underbrace{\log \frac{P(y = 1)}{P(y = 0)}}_{\text{prior log-odds}} .
+$$ {#eq-generative-classifiers-log-odds}
+
+In words: what you believe after seeing the features equals what you believed before, plus what the features tell you. Call the left-hand side $a(\mathbf{x})$, and write $p = P(y = 1 \mid \mathbf{x})$. The two posteriors add up to 1, so the left-hand side is $\log \frac{p}{1 - p} = a$. Solve for $p$: $\frac{p}{1 - p} = e^{a}$, so $p = \frac{e^{a}}{1 + e^{a}} = \frac{1}{1 + e^{-a}} = \sigma(a)$, the sigmoid from logistic regression. (Logs are natural logs, as everywhere in this book.)
+
+For the spam filter: $\log(0.8 / 0.3) + \log(0.4 / 0.6) = 0.981 - 0.405 = 0.575$, and $\sigma(0.575) = 0.64$, the same 64% as before. Without the logs, the same calculation works with odds. The prior odds of spam are $0.4 / 0.6 = 2/3$. The links multiply them by the likelihood ratio, $0.8 / 0.3 = 8/3$, so the posterior odds are $16/9$. Odds of $o$ mean a probability of $o / (1 + o)$, here $16/25 = 64\%$. Keep @eq-generative-classifiers-log-odds in mind. It's where the logistic function in GDA will come from.
+
+```{python}
+#| include: false
+a_spam = np.log(0.8 / 0.3) + np.log(0.4 / 0.6)
+np.testing.assert_allclose([np.log(0.8 / 0.3), np.log(0.4 / 0.6), a_spam], [0.981, -0.405, 0.575], atol=5e-4)
+assert np.isclose(expit(a_spam), 0.64)
+assert Fr(4, 10) / Fr(6, 10) * Fr(8, 3) == Fr(16, 9) and Fr(16, 9) / (1 + Fr(16, 9)) == Fr(16, 25)
+```
+
+#### Why "generative"?
+
+A generative model describes how the data could have been produced: pick a class with probability $P(y)$, then draw the features from $P(\mathbf{x} \mid y)$. Run that recipe and you get new, synthetic examples, as the ticks in @fig-generative-classifiers-bayes-1d showed. A discriminative model can't do that. It knows how the label depends on the features, but nothing about how the features themselves are spread out. Knowing $P(\mathbf{x})$ also lets a generative model flag unusual inputs: an example with a tiny probability under every class looks like nothing in the training data, whatever class it gets assigned. The generative models behind today's image and text generators (@sec-autoencoders-vae, @sec-gans, @sec-pretrained-lms) follow the same recipe with far richer models of $P(\mathbf{x})$.
+
+One warning about names. *Gaussian discriminant analysis* sounds discriminative, but it's a generative model: it learns $P(\mathbf{x} \mid y)$ and $P(y)$. The name goes back to *Fisher's linear discriminant*, the weighted sum of four measurements that Fisher used in 1936 to tell iris species apart [@fisher1936use]. That's the same iris dataset you met in @sec-decision-trees.
+
+::: {.callout-tip title="Interview tip: generative versus discriminative in one breath"}
+"A generative classifier models how each class produces its features, $P(\mathbf{x} \mid y)$, and how common each class is, $P(y)$, then uses Bayes' rule to get $P(y \mid \mathbf{x})$. A discriminative classifier models $P(y \mid \mathbf{x})$ directly, or just the decision boundary. GDA and Naive Bayes are generative; logistic regression, SVMs and most neural networks are discriminative." Then mention the trade-off: the generative model makes more assumptions, which helps when they're right and the data are scarce, and hurts when they're wrong.
+:::
+
+### A refresher on the multivariate Gaussian {#sec-generative-classifiers-mvn}
+
+A generative classifier needs a model of $P(\mathbf{x} \mid y)$, and the right model depends on the features:
+
+- **continuous features**, such as measurements, are often modeled with a Gaussian. That gives Gaussian discriminant analysis;
+- **discrete features**, such as which words an email contains, are modeled with coin flips or dice. That gives Naive Bayes, the model behind the classic spam filters.
+
+GDA comes first. It uses the multivariate Gaussian, which @sec-linalg-mvn covers in depth. Here's what we need from it.
+
+#### The covariance matrix
+
+With one feature, a Gaussian has a mean $\mu$ and a variance $\sigma^2$, and we write $\mathcal{N}(\mu, \sigma^2)$. With $d$ features, one variance isn't enough. We need the variance of each feature, and also how each pair of features moves together: their *covariance*. The **covariance matrix** $\boldsymbol{\Sigma}$ collects all of them. For two features:
+
+$$
+\boldsymbol{\Sigma} = \begin{bmatrix} \operatorname{Var}(x_1) & \operatorname{Cov}(x_1, x_2) \\ \operatorname{Cov}(x_1, x_2) & \operatorname{Var}(x_2) \end{bmatrix} ,
+\qquad
+\operatorname{Cov}(x_1, x_2) = \mathbb{E}\big[(x_1 - \mu_1)(x_2 - \mu_2)\big] .
+$$
+
+The variances sit on the diagonal, and the covariances off it. The matrix is symmetric, because $\operatorname{Cov}(x_1, x_2) = \operatorname{Cov}(x_2, x_1)$. With 3 features it's $3 \times 3$, and with 100 features it's $100 \times 100$: 100 variances and 4,950 distinct covariances.
+
+What does a covariance look like? Take four points: $(-2, 1)$, $(0, 1)$, $(2, -1)$ and $(0, -1)$. Both coordinates average to 0, so the covariance is the average of the products $x_1 x_2$:
+
+$$
+\operatorname{Cov}(x_1, x_2) = \tfrac{1}{4}\big((-2)(1) + (0)(1) + (2)(-1) + (0)(-1)\big) = \tfrac{1}{4}(-4) = -1 .
+$$
+
+It's negative because when $x_1$ is above its average, $x_2$ tends to be below its own, so the cloud of points tilts downward. Move the points to $(0, 1)$, $(2, 1)$, $(-2, -1)$ and $(0, -1)$, and the products become $0, 2, 2, 0$: the covariance is $+1$ and the cloud tilts upward. When there's no such tendency either way, as for the points $(-1, 0)$, $(1, 0)$, $(0, 1)$ and $(0, -1)$, the covariance is 0 and the cloud doesn't tilt at all. (Zero covariance isn't the same as independence, though: in these four points, knowing $x_2$ still tells you a lot about $x_1$. Covariance only measures a straight-line tendency.) @fig-generative-classifiers-covariance shows all three.
+
+```{python}
+#| label: fig-generative-classifiers-covariance
+#| echo: false
+#| fig-cap: "Covariance in pictures. Each panel shows four points and an ellipse of the Gaussian with the points' covariance matrix (dividing by $n = 4$). The ellipse passes through all four points, which sit at the same Mahalanobis distance, $\\sqrt{2}$, from their mean. A negative covariance tilts the cloud down (left), a positive one tilts it up (middle), and zero covariance with equal variances gives a circle (right)."
+#| fig-alt: "Three square panels with axes from minus 3 to 3. Left: four points with an ellipse tilted from upper left to lower right, labeled Cov equals minus 1. Middle: four points with an ellipse tilted from lower left to upper right, labeled Cov equals plus 1. Right: four points on a small circle centered at the origin, labeled Cov equals 0."
+cov_sets = {"Cov = $-1$": np.array([[-2, 1], [0, 1], [2, -1], [0, -1]], float),
+            "Cov = $+1$": np.array([[0, 1], [2, 1], [-2, -1], [0, -1]], float),
+            "Cov = 0": np.array([[-1, 0], [1, 0], [0, 1], [0, -1]], float)}
+fig, axes = plt.subplots(1, 3, figsize=(6.6, 2.4))
+for ax, (title, pts) in zip(axes, cov_sets.items()):
+    cov_pts = np.cov(pts.T, bias=True)                       # divide by n
+    ellipse(ax, pts.mean(0), cov_pts, k=np.sqrt(2), color=COLORS[1], lw=1.2)
+    ax.scatter(*pts.T, s=14, color=COLORS[0], zorder=3)
+    ax.axhline(0, color="0.85", lw=0.6, zorder=0)
+    ax.axvline(0, color="0.85", lw=0.6, zorder=0)
+    ax.set(title=title, xlim=(-3, 3), ylim=(-3, 3), aspect="equal", xticks=[-2, 0, 2], yticks=[-2, 0, 2],
+           xlabel="$x_1$")
+axes[0].set_ylabel("$x_2$")
+plt.tight_layout()
+plt.show()
+```
+
+We divided by $n = 4$, the number of points. Dividing by $n - 1 = 3$ gives $-4/3$ instead, the *unbiased* estimate most statistics software reports. Maximum likelihood divides by $n$, and so will GDA. Because a covariance depends on the units of the features, people often rescale it into a **correlation**, $\rho = \operatorname{Cov}(x_1, x_2) / (\sigma_1 \sigma_2)$, which always lies between $-1$ and $1$. For the first four points it's $-1/(\sqrt{2} \cdot 1) = -0.71$.
+
+#### The density
+
+Here's the density of the multivariate Gaussian $\mathcal{N}(\boldsymbol{\mu}, \boldsymbol{\Sigma})$, the formula GDA is built on:
+
+$$
+p(\mathbf{x}; \boldsymbol{\mu}, \boldsymbol{\Sigma}) = \frac{1}{(2\pi)^{d/2}\, \lvert \boldsymbol{\Sigma} \rvert^{1/2}}
+\exp\!\Big(-\tfrac{1}{2} (\mathbf{x} - \boldsymbol{\mu})^\top \boldsymbol{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu})\Big) .
+$$ {#eq-generative-classifiers-mvn}
+
+Let's read it from the inside out.
+
+- $\mathbf{x} - \boldsymbol{\mu}$ is how far the point is from the center, as a vector.
+- $(\mathbf{x} - \boldsymbol{\mu})^\top \boldsymbol{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu})$ turns that vector into one number, the squared **Mahalanobis distance**. It's a distance that measures each direction in units of the cloud's spread in that direction. With one feature, it's $\big((x - \mu)/\sigma\big)^2$, the familiar z-score, squared. With $\boldsymbol{\Sigma} = \sigma^2 \mathbf{I}$, it's the ordinary squared distance divided by $\sigma^2$.
+- The density falls off exponentially in that distance, so points of equal density lie at equal Mahalanobis distance from the center. Those contours are ellipses (ellipsoids in more dimensions), like the ones in @fig-generative-classifiers-covariance.
+- In front, $\lvert \boldsymbol{\Sigma} \rvert$ is the determinant of the covariance matrix, and $(2\pi)^{d/2} \lvert \boldsymbol{\Sigma} \rvert^{1/2}$ is a normalizing constant that makes the density integrate to 1. A more spread-out cloud has a larger determinant and so a lower peak.
+
+Let's plug in numbers, with the first four points' covariance, $\boldsymbol{\Sigma} = \begin{bmatrix} 2 & -1 \\ -1 & 1 \end{bmatrix}$, and mean $\mathbf{0}$. Its determinant is $2 \cdot 1 - (-1)(-1) = 1$. To invert a $2 \times 2$ matrix, swap the two diagonal entries, flip the signs of the other two, and divide by the determinant:
+
+$$
+\begin{bmatrix} a & b \\ c & d \end{bmatrix}^{-1} = \frac{1}{ad - bc} \begin{bmatrix} d & -b \\ -c & a \end{bmatrix} ,
+\qquad \text{so} \qquad
+\boldsymbol{\Sigma}^{-1} = \begin{bmatrix} 1 & 1 \\ 1 & 2 \end{bmatrix} .
+$$
+
+One more tool. For a symmetric $2 \times 2$ matrix $\mathbf{A}$, the quadratic form $\mathbf{v}^\top \mathbf{A} \mathbf{v}$ multiplies out to $a_{11} v_1^2 + 2 a_{12} v_1 v_2 + a_{22} v_2^2$. Now compare two points that are both $\sqrt{2}$ from the center in plain distance:
+
+- $\mathbf{x} = (1, -1)$ lies along the cloud's downward tilt. Its squared Mahalanobis distance is $1 \cdot 1^2 + 2 \cdot 1 \cdot (1)(-1) + 2 \cdot (-1)^2 = 1 - 2 + 2 = 1$.
+- $\mathbf{x} = (1, 1)$ cuts across the tilt. Its squared Mahalanobis distance is $1 + 2 + 2 = 5$.
+
+With $d = 2$, the normalizing constant is $2\pi \cdot 1$, so the densities are $e^{-1/2} / (2\pi) = 0.097$ and $e^{-5/2} / (2\pi) = 0.013$. Same plain distance, but the point along the tilt is $e^2 = 7.4$ times more likely. Keep this in mind: in GDA, which class an example looks like depends on Mahalanobis distance, not plain distance.
+
+```{python}
+#| include: false
+pts_a = cov_sets["Cov = $-1$"]
+S_a = np.cov(pts_a.T, bias=True)
+np.testing.assert_allclose(S_a, [[2, -1], [-1, 1]])
+np.testing.assert_allclose(np.cov(pts_a.T)[0, 1], -4 / 3)                # dividing by n - 1
+np.testing.assert_allclose(np.cov(cov_sets["Cov = $+1$"].T, bias=True), [[2, 1], [1, 1]])
+np.testing.assert_allclose(np.cov(cov_sets["Cov = 0"].T, bias=True), 0.5 * np.eye(2))
+for pts_c in cov_sets.values():                        # the ellipse passes through all four
+    S_c = np.cov(pts_c.T, bias=True)
+    np.testing.assert_allclose([v @ np.linalg.solve(S_c, v) for v in pts_c - pts_c.mean(0)], 2.0)
+assert np.isclose(np.corrcoef(pts_a.T)[0, 1], -1 / np.sqrt(2)) and round(-1 / np.sqrt(2), 2) == -0.71
+np.testing.assert_allclose(np.linalg.inv(S_a), [[1, 1], [1, 2]], atol=1e-12)
+assert np.isclose(np.linalg.det(S_a), 1)
+maha2 = lambda x: x @ np.linalg.inv(S_a) @ x
+assert np.isclose(maha2(np.array([1.0, -1.0])), 1) and np.isclose(maha2(np.array([1.0, 1.0])), 5)
+dens = stats.multivariate_normal([0, 0], S_a).pdf([[1, -1], [1, 1]])
+np.testing.assert_allclose(dens, [0.097, 0.013], atol=5e-4)
+assert round(dens[0] / dens[1], 1) == 7.4
+assert 100 * 99 // 2 == 4950
+```
+
+#### Simpler shapes
+
+Three special covariance matrices come up again and again:
+
+- $\boldsymbol{\Sigma} = \mathbf{I}$, the identity: every feature has variance 1 and no two features are correlated. The contours are circles.
+- $\boldsymbol{\Sigma} = \sigma^2 \mathbf{I}$, called *isotropic* or *spherical*: every feature has the same variance $\sigma^2$, not necessarily 1, and there are no correlations. The contours are still circles. The identity is the special case for features standardized to variance 1.
+- A **diagonal** $\boldsymbol{\Sigma}$: each feature has its own variance, but there are no correlations. The contours are ellipses lined up with the axes. Remember this one: it's what Gaussian Naive Bayes assumes.
+
+Each simplification cuts the number of covariance parameters to estimate, from $d(d + 1)/2$ for a full matrix to $d$ for a diagonal one and 1 for an isotropic one, and makes $\boldsymbol{\Sigma}$ easy to invert (for a diagonal matrix, take 1 over each diagonal entry). That's a form of regularization, and it helps when there are many features and few examples. But it's a strong assumption: forcing $\boldsymbol{\Sigma} = \mathbf{I}$ throws away everything the data say about spread and correlation. A gentler fix, *shrinkage*, blends the estimated matrix with a simple one instead of replacing it. We'll meet it in @sec-generative-classifiers-practical.
+
+#### Estimating a covariance matrix from data
+
+Given $n$ points $\mathbf{x}^{(1)}, \dots, \mathbf{x}^{(n)}$ with average $\bar{\mathbf{x}}$, the covariance matrix is estimated by averaging *outer products*:
+
+$$
+\hat{\boldsymbol{\Sigma}} = \frac{1}{n} \sum_{i=1}^{n} \big(\mathbf{x}^{(i)} - \bar{\mathbf{x}}\big)\big(\mathbf{x}^{(i)} - \bar{\mathbf{x}}\big)^\top .
+$$ {#eq-generative-classifiers-sample-cov}
+
+Each term multiplies a $d \times 1$ column by a $1 \times d$ row, which gives a $d \times d$ matrix. Its entry $(j, k)$ is the product of point $i$'s deviations on features $j$ and $k$, and averaging those products over the points gives the covariance of features $j$ and $k$. Each outer product is one point's contribution to the average, not a covariance matrix of its own. For our first four points, the outer products are $\begin{bmatrix} 4 & -2 \\ -2 & 1 \end{bmatrix}$ twice and $\begin{bmatrix} 0 & 0 \\ 0 & 1 \end{bmatrix}$ twice. They add up to $\begin{bmatrix} 8 & -4 \\ -4 & 4 \end{bmatrix}$, and dividing by 4 gives the $\boldsymbol{\Sigma}$ we used above. Dividing by $n - 1$ instead gives the unbiased estimate.
+
+```{python}
+#| include: false
+devs = pts_a - pts_a.mean(0)
+outer = [np.outer(v, v) for v in devs]
+np.testing.assert_allclose(outer[0], [[4, -2], [-2, 1]]) ; np.testing.assert_allclose(outer[2], [[4, -2], [-2, 1]])
+np.testing.assert_allclose(outer[1], [[0, 0], [0, 1]]) ; np.testing.assert_allclose(outer[3], [[0, 0], [0, 1]])
+np.testing.assert_allclose(sum(outer), [[8, -4], [-4, 4]])
+```
+
+### Gaussian discriminant analysis: the model {#sec-generative-classifiers-gda}
+
+GDA is a classifier for a label with a few discrete values. Here we'll take two classes, $y \in \{0, 1\}$, and features that are real numbers, $\mathbf{x} \in \mathbb{R}^d$. (If the label were itself a real number, we'd be doing regression instead.) The model makes three assumptions:
+
+$$
+\begin{aligned}
+y &\sim \operatorname{Bernoulli}(\phi), \\
+\mathbf{x} \mid y = 0 &\sim \mathcal{N}(\boldsymbol{\mu}_0, \boldsymbol{\Sigma}), \\
+\mathbf{x} \mid y = 1 &\sim \mathcal{N}(\boldsymbol{\mu}_1, \boldsymbol{\Sigma}) .
+\end{aligned}
+$$ {#eq-generative-classifiers-gda-model}
+
+In words: flip a biased coin that lands heads with probability $\phi$ to choose the class. Then draw the features from that class's Gaussian. The two Gaussians have different centers, $\boldsymbol{\mu}_0$ and $\boldsymbol{\mu}_1$, one per class. That's what makes classification possible: with one shared mean, $P(\mathbf{x} \mid y)$ wouldn't depend on $y$ at all. But the two Gaussians share one covariance matrix $\boldsymbol{\Sigma}$, so their clouds have the same size, shape and tilt, centered in different places.
+
+Written out, the prior is $P(y) = \phi^{y} (1 - \phi)^{1 - y}$, which is $\phi$ when $y = 1$ and $1 - \phi$ when $y = 0$, and each class-conditional density is @eq-generative-classifiers-mvn with that class's mean.
+
+The parameters to learn are $\phi$ (one number), $\boldsymbol{\mu}_0$ and $\boldsymbol{\mu}_1$ ($d$ numbers each) and $\boldsymbol{\Sigma}$ ($d(d + 1)/2$ distinct numbers, since it's symmetric). That's $1 + 2d + d(d + 1)/2$ in all: 8 for two features, 5,251 for a hundred.
+
+Why share the covariance? It isn't only to save parameters. Sharing it is what makes the boundary between the classes a straight line, and the probability of class 1 exactly the logistic function of logistic regression, as we'll see in @sec-generative-classifiers-boundary. Giving each class its own covariance is a different model, QDA, with curved boundaries (@sec-generative-classifiers-qda).
+
+A word on names, because books disagree. In this chapter, *GDA* means exactly this model: Gaussian classes that share one covariance matrix. Statisticians call the same model *linear discriminant analysis* (LDA), especially with more than two classes, and that's the name of scikit-learn's class for it, `LinearDiscriminantAnalysis`. Some books use "Gaussian discriminant analysis" more broadly, for QDA as well. And LDA is also the acronym of *latent Dirichlet allocation*, a topic model that has nothing to do with this one.
+
+We'll use a running example small enough to do by hand: six points with two features, three per class.
+
+| Point | $x_1$ | $x_2$ | $y$ |
+|---|---|---|---|
+| A | 1 | 1 | 0 |
+| B | 2 | 3 | 0 |
+| C | 3 | 2 | 0 |
+| D | 4 | 3 | 1 |
+| E | 5 | 5 | 1 |
+| F | 6 | 4 | 1 |
+
+(Class 1's points are class 0's, moved 3 to the right and 2 up, which keeps the arithmetic small.)
+
+### Fitting GDA: counting and averaging {#sec-generative-classifiers-mle}
+
+We fit GDA by maximum likelihood: we choose the parameters under which the training data are as probable as possible. The *likelihood* is the probability of the whole training set, all $n$ pairs of features and labels, as a function of the parameters. If the examples are independent, as we assumed for logistic regression in @sec-linear-models, that probability is a product over examples:
+
+$$
+L(\phi, \boldsymbol{\mu}_0, \boldsymbol{\mu}_1, \boldsymbol{\Sigma})
+= \prod_{i=1}^{n} p\big(\mathbf{x}^{(i)}, y^{(i)}\big)
+= \prod_{i=1}^{n} p\big(\mathbf{x}^{(i)} \mid y^{(i)}\big)\, P\big(y^{(i)}\big) .
+$$ {#eq-generative-classifiers-gda-likelihood}
+
+The second step splits each joint probability with @eq-generative-classifiers-joint. The means and the covariance live in the first factor, and $\phi$ lives in the second.
+
+Notice what's being maximized. This is the **joint likelihood** of the features and the labels. Logistic regression maximizes the **conditional likelihood**, $\prod_i P(y^{(i)} \mid \mathbf{x}^{(i)})$: it never models the features at all. That difference will matter in @sec-generative-classifiers-vs-logistic.
+
+As usual, we maximize the log of the likelihood instead, which turns the product into a sum:
+
+$$
+\log L = \sum_{i=1}^{n} \Big[\log p\big(\mathbf{x}^{(i)} \mid y^{(i)}\big) + \log P\big(y^{(i)}\big)\Big] .
+$$ {#eq-generative-classifiers-gda-loglik}
+
+To find the maximum, set the derivative with respect to each parameter to zero: $\phi$, $\boldsymbol{\mu}_0$, $\boldsymbol{\mu}_1$ and $\boldsymbol{\Sigma}$. That's four equations, though three of them are about vectors and matrices. Each one has a closed-form solution, because the log-likelihood comes apart into separate pieces. The labels alone determine $\phi$. Each class's points determine its own mean. And the covariance pools the spread of both classes. Write $n_1$ for the number of examples with $y = 1$ and $n_0$ for the number with $y = 0$, so $n_0 + n_1 = n$. The answers are:
+
+$$
+\phi = \frac{1}{n} \sum_{i=1}^{n} \mathbb{1}\{y^{(i)} = 1\} = \frac{n_1}{n} ,
+$$ {#eq-generative-classifiers-gda-phi}
+
+$$
+\boldsymbol{\mu}_0 = \frac{\sum_{i=1}^{n} \mathbb{1}\{y^{(i)} = 0\}\, \mathbf{x}^{(i)}}{\sum_{i=1}^{n} \mathbb{1}\{y^{(i)} = 0\}} ,
+\qquad
+\boldsymbol{\mu}_1 = \frac{\sum_{i=1}^{n} \mathbb{1}\{y^{(i)} = 1\}\, \mathbf{x}^{(i)}}{\sum_{i=1}^{n} \mathbb{1}\{y^{(i)} = 1\}} ,
+$$ {#eq-generative-classifiers-gda-means}
+
+$$
+\boldsymbol{\Sigma} = \frac{1}{n} \sum_{i=1}^{n} \big(\mathbf{x}^{(i)} - \boldsymbol{\mu}_{y^{(i)}}\big)\big(\mathbf{x}^{(i)} - \boldsymbol{\mu}_{y^{(i)}}\big)^\top .
+$$ {#eq-generative-classifiers-gda-sigma}
+
+The indicator $\mathbb{1}\{\cdot\}$ is 1 when the condition inside holds and 0 otherwise. So $\sum_i \mathbb{1}\{y^{(i)} = 1\}$ counts the class-1 examples, and $\sum_i \mathbb{1}\{y^{(i)} = 1\}\, \mathbf{x}^{(i)}$ adds them up. In plain words:
+
+- $\phi$ is the fraction of training examples in class 1;
+- $\boldsymbol{\mu}_0$ is the average of the class-0 examples, and $\boldsymbol{\mu}_1$ the average of the class-1 examples;
+- $\boldsymbol{\Sigma}$ is the **pooled within-class covariance**. Subtract from each example the mean of its *own* class, written $\boldsymbol{\mu}_{y^{(i)}}$, then average the outer products over all $n$ examples, as in @eq-generative-classifiers-sample-cov.
+
+The covariance divides by $n$, because that's what maximum likelihood gives. Like the variance of a sample, it runs slightly small: the unbiased version divides by $n - 2$, since two means were estimated from the same data ($n - K$ for $K$ classes). With a few hundred examples, the difference hardly matters.
+
+::: {.callout-note title="Derivation: the maximum-likelihood estimates" collapse="true"}
+**The prior.** Only $\log P(y^{(i)}) = y^{(i)} \log \phi + (1 - y^{(i)}) \log(1 - \phi)$ involves $\phi$. Summed over the examples, that's $n_1 \log \phi + n_0 \log(1 - \phi)$. Its derivative is $n_1 / \phi - n_0 / (1 - \phi)$, which is zero when $n_1 (1 - \phi) = n_0 \phi$, so $\phi = n_1 / (n_0 + n_1) = n_1 / n$. It's the estimate you'd make for a biased coin: the fraction of heads.
+
+**The means.** Only the class-1 examples involve $\boldsymbol{\mu}_1$, through $-\tfrac{1}{2} (\mathbf{x}^{(i)} - \boldsymbol{\mu}_1)^\top \boldsymbol{\Sigma}^{-1} (\mathbf{x}^{(i)} - \boldsymbol{\mu}_1)$ in each log-density. For a symmetric matrix $\mathbf{A}$, the gradient of $\mathbf{v}^\top \mathbf{A} \mathbf{v}$ with respect to $\mathbf{v}$ is $2 \mathbf{A} \mathbf{v}$, so the gradient with respect to $\boldsymbol{\mu}_1$ is $\sum_{i : y^{(i)} = 1} \boldsymbol{\Sigma}^{-1} (\mathbf{x}^{(i)} - \boldsymbol{\mu}_1)$. Setting it to zero and multiplying by $\boldsymbol{\Sigma}$ gives $\sum_{i : y^{(i)} = 1} (\mathbf{x}^{(i)} - \boldsymbol{\mu}_1) = \mathbf{0}$: $\boldsymbol{\mu}_1$ is the average of the class-1 examples. The same holds for $\boldsymbol{\mu}_0$. Notice that the answer doesn't depend on $\boldsymbol{\Sigma}$, so we can find the means first.
+
+**The covariance.** It's easiest to work with the inverse, $\boldsymbol{\Lambda} = \boldsymbol{\Sigma}^{-1}$, called the *precision matrix*. Write $\mathbf{r}_i = \mathbf{x}^{(i)} - \boldsymbol{\mu}_{y^{(i)}}$ for each example's deviation from its class mean. The terms of $\log L$ that involve the covariance are
+
+$$
+\sum_{i=1}^{n} \Big[-\tfrac{1}{2} \log \lvert \boldsymbol{\Sigma} \rvert - \tfrac{1}{2} \mathbf{r}_i^\top \boldsymbol{\Sigma}^{-1} \mathbf{r}_i\Big]
+= \frac{n}{2} \log \lvert \boldsymbol{\Lambda} \rvert - \frac{1}{2} \operatorname{tr}\big(\boldsymbol{\Lambda} \mathbf{S}\big),
+\qquad \mathbf{S} = \sum_{i=1}^{n} \mathbf{r}_i \mathbf{r}_i^\top .
+$$
+
+Two facts did the rewriting: $\log \lvert \boldsymbol{\Sigma}^{-1} \rvert = -\log \lvert \boldsymbol{\Sigma} \rvert$, and a number equals its own trace, so $\mathbf{r}^\top \boldsymbol{\Lambda} \mathbf{r} = \operatorname{tr}(\boldsymbol{\Lambda} \mathbf{r} \mathbf{r}^\top)$, because the trace doesn't change when you rotate the order of a product. Now use two matrix derivatives: the gradient of $\log \lvert \boldsymbol{\Lambda} \rvert$ is $\boldsymbol{\Lambda}^{-1}$, and the gradient of $\operatorname{tr}(\boldsymbol{\Lambda} \mathbf{S})$ is $\mathbf{S}$ (for symmetric matrices). Setting the gradient to zero gives $\tfrac{n}{2} \boldsymbol{\Lambda}^{-1} - \tfrac{1}{2} \mathbf{S} = \mathbf{0}$, so $\boldsymbol{\Sigma} = \boldsymbol{\Lambda}^{-1} = \mathbf{S} / n$, which is @eq-generative-classifiers-gda-sigma. It's a maximum, not a minimum: $\log \lvert \boldsymbol{\Lambda} \rvert$ is concave and the trace is linear, so the expression is concave in $\boldsymbol{\Lambda}$.
+:::
+
+Let's fit the six points by hand.
+
+- **The prior:** three of the six points are in class 1, so $\phi = 3/6 = 1/2$.
+- **The means:** $\boldsymbol{\mu}_0 = \big(\tfrac{1 + 2 + 3}{3}, \tfrac{1 + 3 + 2}{3}\big) = (2, 2)$, and $\boldsymbol{\mu}_1 = \big(\tfrac{4 + 5 + 6}{3}, \tfrac{3 + 5 + 4}{3}\big) = (5, 4)$.
+- **The covariance:** subtract each point's own class mean. Class 0 gives the deviations $(-1, -1)$, $(0, 1)$ and $(1, 0)$, and class 1 gives the same three. Their outer products are $\begin{bmatrix} 1 & 1 \\ 1 & 1 \end{bmatrix}$, $\begin{bmatrix} 0 & 0 \\ 0 & 1 \end{bmatrix}$ and $\begin{bmatrix} 1 & 0 \\ 0 & 0 \end{bmatrix}$, which add up to $\begin{bmatrix} 2 & 1 \\ 1 & 2 \end{bmatrix}$ for each class. Both classes together give $\begin{bmatrix} 4 & 2 \\ 2 & 4 \end{bmatrix}$, and dividing by $n = 6$:
+
+$$
+\boldsymbol{\Sigma} = \begin{bmatrix} 2/3 & 1/3 \\ 1/3 & 2/3 \end{bmatrix} .
+$$
+
+The covariance is positive, so both clouds tilt upward, along the diagonal. Their correlation is $(1/3) / (2/3) = 0.5$.
+
+That's the whole training algorithm: count, average, and average again. There's no learning rate and no iterations, just one pass over the data. Logistic regression, by contrast, needs an iterative optimizer (@sec-linear-models).
+
+```{python}
+#| include: false
+phi6 = Y6.mean()
+mu6_0, mu6_1 = X6_0.mean(0), X6_1.mean(0)
+R6 = np.r_[X6_0 - mu6_0, X6_1 - mu6_1]
+S6 = R6.T @ R6 / len(Y6)
+assert phi6 == 0.5
+np.testing.assert_allclose([mu6_0, mu6_1], [[2, 2], [5, 4]])
+np.testing.assert_allclose(X6_0 - mu6_0, [[-1, -1], [0, 1], [1, 0]]) ; np.testing.assert_allclose(X6_1 - mu6_1, X6_0 - mu6_0)
+np.testing.assert_allclose((X6_0 - mu6_0).T @ (X6_0 - mu6_0), [[2, 1], [1, 2]])
+np.testing.assert_allclose(S6, [[2 / 3, 1 / 3], [1 / 3, 2 / 3]])
+assert np.isclose(S6[0, 1] / np.sqrt(S6[0, 0] * S6[1, 1]), 0.5)
+assert [1 + 2 * d + d * (d + 1) // 2 for d in (2, 100)] == [8, 5251]
+assert 2 * (100 * 101 // 2) == 10_100 and 100 * 101 // 2 == 5_050 and 500 * 501 // 2 == 125_250 and 200 - 2 == 198
+assert round(10_002 / 102) == 98
+# The MLE of Sigma: perturbing it in any symmetric direction lowers the log-likelihood.
+def gda_loglik(phi, m0, m1, S):
+    """Joint log-likelihood of the six points under GDA."""
+    ll = np.sum(Y6 * np.log(phi) + (1 - Y6) * np.log(1 - phi))
+    ll += stats.multivariate_normal(m0, S).logpdf(X6_0).sum() + stats.multivariate_normal(m1, S).logpdf(X6_1).sum()
+    return ll
+best = gda_loglik(phi6, mu6_0, mu6_1, S6)
+rng_ll = np.random.default_rng(0)
+for _ in range(50):
+    E = rng_ll.normal(size=(2, 2)) * 0.02
+    E = (E + E.T) / 2
+    assert gda_loglik(phi6, mu6_0, mu6_1, S6 + E) < best
+    assert gda_loglik(phi6, mu6_0 + rng_ll.normal(size=2) * 0.02, mu6_1, S6) < best
+assert gda_loglik(0.45, mu6_0, mu6_1, S6) < best and gda_loglik(0.55, mu6_0, mu6_1, S6) < best
+```
+
+### Predictions and the decision boundary {#sec-generative-classifiers-boundary}
+
+Now that we know the parameters, how do we classify a new example $\mathbf{x}$? Predict the class with the larger posterior:
+
+$$
+\hat{y} = \arg\max_{y} P(y \mid \mathbf{x}) = \arg\max_{y} p(\mathbf{x} \mid y)\, P(y) .
+$$
+
+With two classes, that means predicting class 1 when $P(y = 1 \mid \mathbf{x}) \geq 0.5$, and class 0 otherwise. The **decision boundary** is where the two classes tie, the set of points with $P(y = 1 \mid \mathbf{x}) = 0.5$.
+
+A threshold of one half gives the fewest mistakes, but only if the two kinds of mistake cost the same. A spam filter that sends a real email to the spam folder does more harm than one that lets a spam through, so you'd want to be surer before calling an email spam, say 0.9. @sec-metrics-imbalance shows how to pick the threshold from the costs. That's one advantage of a model that gives probabilities: you can move the threshold without retraining.
+
+#### The posterior is a logistic function
+
+Here's the central result of the chapter. Use the log-odds form of Bayes' rule, @eq-generative-classifiers-log-odds, with GDA's densities plugged in. The derivation takes a few lines, and it's worth following once.
+
+::: {.callout-note title="Derivation: GDA's posterior is logistic"}
+Write $a(\mathbf{x})$ for the posterior log-odds:
+
+$$
+a(\mathbf{x}) = \log \frac{p(\mathbf{x} \mid y = 1)\, \phi}{p(\mathbf{x} \mid y = 0)\, (1 - \phi)} .
+$$
+
+Plug in the two Gaussian densities, @eq-generative-classifiers-mvn. Both have the same normalizing constant, $(2\pi)^{d/2} \lvert \boldsymbol{\Sigma} \rvert^{1/2}$, because they share $\boldsymbol{\Sigma}$, so it cancels in the ratio. The logarithm undoes the exponentials, and we're left with
+
+$$
+a(\mathbf{x}) = -\tfrac{1}{2} (\mathbf{x} - \boldsymbol{\mu}_1)^\top \boldsymbol{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu}_1)
++ \tfrac{1}{2} (\mathbf{x} - \boldsymbol{\mu}_0)^\top \boldsymbol{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu}_0)
++ \log \frac{\phi}{1 - \phi} .
+$$
+
+Now expand each quadratic. Because $\boldsymbol{\Sigma}^{-1}$ is symmetric, $\mathbf{x}^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu} = \boldsymbol{\mu}^\top \boldsymbol{\Sigma}^{-1} \mathbf{x}$, so
+
+$$
+(\mathbf{x} - \boldsymbol{\mu})^\top \boldsymbol{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu})
+= \mathbf{x}^\top \boldsymbol{\Sigma}^{-1} \mathbf{x} - 2 \boldsymbol{\mu}^\top \boldsymbol{\Sigma}^{-1} \mathbf{x} + \boldsymbol{\mu}^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu} .
+$$
+
+The term $\mathbf{x}^\top \boldsymbol{\Sigma}^{-1} \mathbf{x}$ is the same in both quadratics, and it enters $a(\mathbf{x})$ once with a minus sign and once with a plus sign. It cancels. This is the step where sharing $\boldsymbol{\Sigma}$ matters: with two different covariances, it wouldn't. What's left is linear in $\mathbf{x}$:
+
+$$
+a(\mathbf{x}) = (\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)^\top \boldsymbol{\Sigma}^{-1} \mathbf{x}
+- \tfrac{1}{2} \boldsymbol{\mu}_1^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_1
++ \tfrac{1}{2} \boldsymbol{\mu}_0^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_0
++ \log \frac{\phi}{1 - \phi}
+= \boldsymbol{\theta}^\top \mathbf{x} + \theta_0 .
+$$
+
+Finally, with two classes $P(y = 0 \mid \mathbf{x}) = 1 - P(y = 1 \mid \mathbf{x})$, so the log-odds $a$ determines the probability: $P(y = 1 \mid \mathbf{x}) = 1 / (1 + e^{-a}) = \sigma(a)$.
+:::
+
+So GDA's posterior is
+
+$$
+P(y = 1 \mid \mathbf{x}) = \sigma\big(\boldsymbol{\theta}^\top \mathbf{x} + \theta_0\big) = \frac{1}{1 + \exp\big(-(\boldsymbol{\theta}^\top \mathbf{x} + \theta_0)\big)} ,
+$$ {#eq-generative-classifiers-gda-posterior}
+
+with weights and intercept computed from the fitted parameters:
+
+$$
+\boldsymbol{\theta} = \boldsymbol{\Sigma}^{-1} (\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0) ,
+\qquad
+\theta_0 = -\tfrac{1}{2} \boldsymbol{\mu}_1^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_1 + \tfrac{1}{2} \boldsymbol{\mu}_0^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_0 + \log \frac{\phi}{1 - \phi} .
+$$ {#eq-generative-classifiers-gda-theta}
+
+Mind the parentheses: the minus sign in the exponent applies to the whole score $\boldsymbol{\theta}^\top \mathbf{x} + \theta_0$, intercept included.
+
+This is exactly the form of logistic regression from @sec-linear-models. GDA never set out to fit a logistic curve. It modeled each class as a Gaussian, and the logistic curve fell out of Bayes' rule.
+
+The decision boundary follows at once. $\sigma(a) = 0.5$ exactly when $e^{-a} = 1$, that is, when $a = 0$:
+
+$$
+\boldsymbol{\theta}^\top \mathbf{x} + \theta_0 = 0 .
+$$
+
+That's a linear equation in $\mathbf{x}$: a straight line with two features, a plane with three, and a *hyperplane* in general. GDA with a shared covariance always has a linear boundary, and it predicts class 1 exactly when $\boldsymbol{\theta}^\top \mathbf{x} + \theta_0 > 0$.
+
+#### What the weights mean
+
+$\boldsymbol{\theta}$ and $\theta_0$ are easy to misread, so let's look at each one.
+
+**$\boldsymbol{\theta}$ is perpendicular to the boundary.** Along the boundary the score $\boldsymbol{\theta}^\top \mathbf{x} + \theta_0$ doesn't change, and moving in the direction of $\boldsymbol{\theta}$ raises it fastest. So $\boldsymbol{\theta}$ is the boundary's *normal*, not a direction along it. And $\boldsymbol{\theta} = \boldsymbol{\Sigma}^{-1}(\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)$ says how to build it: start from the direction pointing from one class mean to the other, then correct it for the shape of the clouds with $\boldsymbol{\Sigma}^{-1}$. If the clouds are round ($\boldsymbol{\Sigma} = \sigma^2 \mathbf{I}$), no correction is needed, and $\boldsymbol{\theta}$ points straight from $\boldsymbol{\mu}_0$ to $\boldsymbol{\mu}_1$. If the clouds are stretched in some direction, differences along that direction are mostly noise, and $\boldsymbol{\Sigma}^{-1}$ turns $\boldsymbol{\theta}$ away from it.
+
+**$\theta_0$ places the boundary between the means, then shifts it by the prior.** The two quadratic terms in $\theta_0$ combine into one:
+
+$$
+-\tfrac{1}{2}\boldsymbol{\mu}_1^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_1 + \tfrac{1}{2}\boldsymbol{\mu}_0^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_0
+= -\tfrac{1}{2}(\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)^\top \boldsymbol{\Sigma}^{-1} (\boldsymbol{\mu}_1 + \boldsymbol{\mu}_0)
+= -\boldsymbol{\theta}^\top \mathbf{m} ,
+$$
+
+where $\mathbf{m} = (\boldsymbol{\mu}_0 + \boldsymbol{\mu}_1)/2$ is the midpoint of the two means. To check the first step, multiply out the middle expression: its two cross terms, $\boldsymbol{\mu}_1^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_0$ and $-\boldsymbol{\mu}_0^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_1$, cancel, because $\boldsymbol{\Sigma}^{-1}$ is symmetric. So
+
+$$
+a(\mathbf{x}) = \boldsymbol{\theta}^\top (\mathbf{x} - \mathbf{m}) + \log \frac{\phi}{1 - \phi} .
+$$ {#eq-generative-classifiers-midpoint}
+
+With equal priors, the last term is zero and the boundary passes through the midpoint of the two means. When one class is rarer, the log prior odds shifts the boundary toward the rarer class, which shrinks its region: you need stronger evidence to predict a class that seldom occurs. That's what we saw in @fig-generative-classifiers-bayes-1d.
+
+**Mahalanobis distance decides.** Before expanding the quadratics, $a(\mathbf{x})$ was half the difference of two squared Mahalanobis distances, $D_k^2 = (\mathbf{x} - \boldsymbol{\mu}_k)^\top \boldsymbol{\Sigma}^{-1} (\mathbf{x} - \boldsymbol{\mu}_k)$, plus the prior term:
+
+$$
+a(\mathbf{x}) = \tfrac{1}{2}\big(D_0^2 - D_1^2\big) + \log \frac{\phi}{1 - \phi} .
+$$
+
+So GDA assigns an example to the class whose mean is closer in Mahalanobis distance, after adjusting for the prior. If the covariance is the identity and the priors are equal, that's the plain rule "assign each example to the nearest class mean", called the *nearest centroid* classifier.
+
+#### The six points, by hand
+
+Let's finish the running example. We found $\boldsymbol{\Sigma} = \begin{bmatrix} 2/3 & 1/3 \\ 1/3 & 2/3 \end{bmatrix}$. Its determinant is $4/9 - 1/9 = 1/3$, so
+
+$$
+\boldsymbol{\Sigma}^{-1} = 3 \begin{bmatrix} 2/3 & -1/3 \\ -1/3 & 2/3 \end{bmatrix} = \begin{bmatrix} 2 & -1 \\ -1 & 2 \end{bmatrix} .
+$$
+
+The means differ by $\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0 = (3, 2)$, so
+
+$$
+\boldsymbol{\theta} = \begin{bmatrix} 2 & -1 \\ -1 & 2 \end{bmatrix} \begin{bmatrix} 3 \\ 2 \end{bmatrix} = \begin{bmatrix} 4 \\ 1 \end{bmatrix} .
+$$
+
+The midpoint is $\mathbf{m} = (3.5, 3)$, and the priors are equal, so $\theta_0 = -\boldsymbol{\theta}^\top \mathbf{m} = -(4 \times 3.5 + 1 \times 3) = -17$. (The long formula agrees: $\boldsymbol{\Sigma}^{-1}\boldsymbol{\mu}_1 = (6, 3)$, so $\boldsymbol{\mu}_1^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_1 = 42$; $\boldsymbol{\Sigma}^{-1}\boldsymbol{\mu}_0 = (2, 2)$, so $\boldsymbol{\mu}_0^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_0 = 8$; and $-\tfrac{1}{2}(42) + \tfrac{1}{2}(8) = -17$.) The boundary is the line $4 x_1 + x_2 = 17$.
+
+Notice that $\boldsymbol{\theta} = (4, 1)$ doesn't point the same way as the mean difference $(3, 2)$. It's turned toward $x_1$. Here's why. Split the mean difference into a part along the diagonal and a part across it: $(3, 2) = 2.5 \times (1, 1) + 0.5 \times (1, -1)$. The clouds are three times narrower across the diagonal than along it, in variance ($\boldsymbol{\Sigma}$ has variance 1 along $(1, 1)$ and $1/3$ along $(1, -1)$), so a step across the diagonal is much stronger evidence than the same step along it. $\boldsymbol{\Sigma}^{-1}$ weighs each direction by 1 over its variance: it keeps the along part and triples the across part, $2.5 \times (1, 1) + 1.5 \times (1, -1) = (4, 1)$.
+
+Now classify a new point, $\mathbf{x} = (3, 4)$. Its score is $4 \times 3 + 4 - 17 = -1$, so $P(y = 1 \mid \mathbf{x}) = \sigma(-1) = 0.27$, and GDA predicts class 0.
+
+That might surprise you. In plain distance, $(3, 4)$ is closer to class 1: it's $2$ from $\boldsymbol{\mu}_1 = (5, 4)$ and $\sqrt{5} = 2.24$ from $\boldsymbol{\mu}_0 = (2, 2)$. But in Mahalanobis distance the order flips. The point's offsets are $\mathbf{x} - \boldsymbol{\mu}_0 = (1, 2)$ and $\mathbf{x} - \boldsymbol{\mu}_1 = (-2, 0)$, and the quadratic-form rule with $\boldsymbol{\Sigma}^{-1}$ gives $D_0^2 = 2 \cdot 1 + 2 \cdot (-1) \cdot 1 \cdot 2 + 2 \cdot 4 = 6$ and $D_1^2 = 2 \cdot 4 = 8$. So $a = \tfrac{1}{2}(6 - 8) = -1$, as before. Its offset from $\boldsymbol{\mu}_0$ runs mostly along the long axis of the clouds, while its offset from $\boldsymbol{\mu}_1$ has a large part along their narrow direction, which costs three times as much. @fig-generative-classifiers-gda-boundary shows the picture.
+
+```{python}
+#| label: fig-generative-classifiers-gda-boundary
+#| echo: false
+#| fig-cap: "GDA on the six points. Each class's Gaussian is drawn at one (solid) and two (dotted) Mahalanobis units from its mean (crosses). The ellipses have the same shape because the classes share $\\boldsymbol{\\Sigma}$. The solid black line is GDA's boundary, $4 x_1 + x_2 = 17$. Its normal $\\boldsymbol{\\theta} = (4, 1)$ (red arrow) is the mean difference $(3, 2)$ (grey arrow) turned by $\\boldsymbol{\\Sigma}^{-1}$. The dashed line is where the plain distances to the two means are equal. The star at $(3, 4)$ is nearer to $\\boldsymbol{\\mu}_1$ in plain distance, but GDA assigns it to class 0."
+#| fig-alt: "A plot of six points, three blue circles near the lower left and three red squares near the upper right, each group surrounded by two nested ellipses tilted along the diagonal. A solid black line runs steeply from upper left to lower right between the groups, with blue shading on its left and red on its right. A dashed grey line, less steep, runs between the groups too. A grey arrow goes from the blue mean to the red mean, and a red arrow from the midpoint points mostly to the right, perpendicular to the black line. A black star at (3, 4) lies between the two lines, on the blue side of the black line but on the red side of the dashed one."
+theta6 = np.linalg.solve(S6, mu6_1 - mu6_0)
+mid6 = (mu6_0 + mu6_1) / 2
+theta0_6 = -theta6 @ mid6
+fig, ax = plt.subplots(figsize=(4.4, 3.9))
+g1, g2 = np.meshgrid(np.linspace(-0.5, 7.5, 300), np.linspace(-0.5, 7.0, 300))
+ax.contourf(g1, g2, (theta6[0] * g1 + theta6[1] * g2 + theta0_6 > 0).astype(int),
+            levels=[-0.5, 0.5, 1.5], cmap=LIGHT2)
+for k, (pts, mu) in enumerate([(X6_0, mu6_0), (X6_1, mu6_1)]):
+    ellipse(ax, mu, S6, k=1.0, color=COLORS[k], lw=1.0)
+    ellipse(ax, mu, S6, k=2.0, color=COLORS[k], lw=0.8, ls=":")
+    ax.scatter(*pts.T, color=COLORS[k], marker="os"[k], s=26, zorder=3, label=f"class {k}")
+    ax.scatter(*mu, color=COLORS[k], marker="x", s=36, zorder=3)
+xx = np.array([-0.5, 7.5])
+ax.plot(xx, 17 - 4 * xx, color="black", lw=1.2, label="GDA boundary")
+ax.plot(xx, (16.5 - 3 * xx) / 2, "--", color="grey", lw=1, label="equal plain distance")
+ax.annotate("", xy=mu6_1, xytext=mu6_0, arrowprops=dict(arrowstyle="->", color="grey", lw=1.2))
+ax.annotate("", xy=mid6 + 1.4 * theta6 / np.linalg.norm(theta6), xytext=mid6,
+            arrowprops=dict(arrowstyle="->", color=COLORS[1], lw=1.6))
+ax.text(4.95, 3.15, r"$\theta$", color=COLORS[1], fontsize=9, va="center")
+ax.text(2.55, 2.85, r"$\mu_1 - \mu_0$", color="0.35", fontsize=7, rotation=33, ha="center")
+ax.scatter([3], [4], marker="*", s=130, color="black", zorder=4, label="new point $(3, 4)$")
+ax.set(xlim=(-0.5, 7.5), ylim=(-0.5, 7.0), aspect="equal", xlabel="$x_1$", ylabel="$x_2$")
+ax.legend(frameon=False, fontsize=6.5, loc="upper left")
+plt.show()
+```
+
+```{python}
+#| include: false
+Sinv6 = np.linalg.inv(S6)
+np.testing.assert_allclose(Sinv6, [[2, -1], [-1, 2]], atol=1e-12)
+assert np.isclose(np.linalg.det(S6), 1 / 3)
+np.testing.assert_allclose([Sinv6 @ mu6_1, Sinv6 @ mu6_0], [[6, 3], [2, 2]], atol=1e-12)
+assert np.isclose(mu6_1 @ Sinv6 @ mu6_1, 42) and np.isclose(mu6_0 @ Sinv6 @ mu6_0, 8)
+# theta = Sigma^-1 (mu1 - mu0): the along-diagonal part is kept, the across part tripled
+np.testing.assert_allclose(np.linalg.eigh(S6)[0], [1 / 3, 1])
+np.testing.assert_allclose(2.5 * np.array([1, 1]) + 0.5 * np.array([1, -1]), [3, 2])
+np.testing.assert_allclose(Sinv6 @ (0.5 * np.array([1, -1])), 1.5 * np.array([1, -1]))
+np.testing.assert_allclose(Sinv6 @ (2.5 * np.array([1, 1])), 2.5 * np.array([1, 1]))
+np.testing.assert_allclose(theta6, [4, 1], atol=1e-12)
+np.testing.assert_allclose(mid6, [3.5, 3]) ; assert np.isclose(theta0_6, -17)
+# theta0 from the long formula equals -theta^T m + log prior odds
+long_form = -0.5 * mu6_1 @ Sinv6 @ mu6_1 + 0.5 * mu6_0 @ Sinv6 @ mu6_0 + np.log(phi6 / (1 - phi6))
+assert np.isclose(long_form, theta0_6)
+# every class-0 point is below the line and every class-1 point above: separable
+assert np.all(X6_0 @ theta6 + theta0_6 < 0) and np.all(X6_1 @ theta6 + theta0_6 > 0)
+x_new = np.array([3.0, 4.0])
+a_new = theta6 @ x_new + theta0_6
+assert np.isclose(a_new, -1) and round(expit(a_new), 2) == 0.27
+D0, D1 = (x_new - mu6_0) @ Sinv6 @ (x_new - mu6_0), (x_new - mu6_1) @ Sinv6 @ (x_new - mu6_1)
+assert np.isclose(D0, 6) and np.isclose(D1, 8) and np.isclose(0.5 * (D0 - D1), a_new)
+assert np.isclose(np.linalg.norm(x_new - mu6_1), 2) and np.isclose(np.linalg.norm(x_new - mu6_0), np.sqrt(5))
+assert 3 * 3 + 2 * 4 > 16.5                    # nearest-mean rule (dashed line) says class 1
+# Bayes' rule with the two Gaussian densities gives the same posterior
+p1 = stats.multivariate_normal(mu6_1, S6).pdf(x_new) * phi6
+p0 = stats.multivariate_normal(mu6_0, S6).pdf(x_new) * (1 - phi6)
+assert np.isclose(p1 / (p0 + p1), expit(a_new))
+# The prior shift used in the text
+shift = np.log(0.25 / 0.75)
+assert round(shift, 2) == -1.10 and round(17 - shift, 2) == 18.10
+assert np.isclose(theta6 @ [4, 2] + theta0_6, 1) and round(expit(1), 2) == 0.73 and round(1 + shift, 2) == -0.10
+```
+
+What if class 1 were rarer? Say you know that in practice only one example in four belongs to class 1, so $\phi = 0.25$. The log prior odds is $\log(0.25 / 0.75) = -1.10$, and the boundary moves from $4 x_1 + x_2 = 17$ to $4 x_1 + x_2 = 18.10$, deeper into class 1's side. The point $(4, 2)$ had a score of $+1$ and a probability of 0.73 of class 1 under equal priors. With the new prior its score is $1 - 1.10 = -0.10$, and it switches to class 0. The weights $\boldsymbol{\theta}$ didn't change at all: only the intercept moved.
+
+::: {.callout-tip title="Interview tip: write the intercept with the midpoint"}
+When you derive GDA's boundary in an interview, finish by writing $\theta_0 = -\boldsymbol{\theta}^\top \mathbf{m} + \log\big(\phi / (1 - \phi)\big)$, with $\mathbf{m}$ the midpoint of the two means. It shows in one line that the boundary passes through the midpoint when the classes are equally common, and that the prior slides it toward the rarer class without changing its direction.
+:::
+
+#### More than two classes
+
+With $K$ classes, each with prior $\phi_k$ and mean $\boldsymbol{\mu}_k$, and one shared $\boldsymbol{\Sigma}$, we compare the classes by $\log p(\mathbf{x} \mid y = k) + \log \phi_k$. Expand the quadratic as before and drop the terms that are the same for every class: the normalizing constant and $\mathbf{x}^\top \boldsymbol{\Sigma}^{-1} \mathbf{x}$. What's left is one linear function per class:
+
+$$
+\delta_k(\mathbf{x}) = \boldsymbol{\mu}_k^\top \boldsymbol{\Sigma}^{-1} \mathbf{x} - \tfrac{1}{2} \boldsymbol{\mu}_k^\top \boldsymbol{\Sigma}^{-1} \boldsymbol{\mu}_k + \log \phi_k .
+$$ {#eq-generative-classifiers-lda-discriminant}
+
+These are the **linear discriminant functions**. Predict the class with the largest $\delta_k(\mathbf{x})$. The posterior is the softmax of the $\delta_k$, $P(y = k \mid \mathbf{x}) = e^{\delta_k(\mathbf{x})} / \sum_l e^{\delta_l(\mathbf{x})}$, which is exactly the form of softmax regression (@sec-linear-models). The boundary between any two classes, where $\delta_k = \delta_l$, is a hyperplane.
+
+This is linear discriminant analysis in full: Rao extended Fisher's two-class method to many classes [@fisher1936use; @rao1948utilization]. scikit-learn's `LinearDiscriminantAnalysis` handles any number of classes.
+
+```{python}
+#| include: false
+# The K-class discriminant functions reproduce the two-class log-odds, and their softmax is the posterior.
+def lda_delta(x, mus, S, priors):
+    """Linear discriminant function of each class at x."""
+    Si = np.linalg.inv(S)
+    return np.array([m @ Si @ x - 0.5 * m @ Si @ m + np.log(p) for m, p in zip(mus, priors)])
+dl = lda_delta(x_new, [mu6_0, mu6_1], S6, [0.5, 0.5])
+assert np.isclose(dl[1] - dl[0], a_new)
+np.testing.assert_allclose(np.exp(dl - logsumexp(dl))[1], expit(a_new))
+```
+
+### GDA and logistic regression {#sec-generative-classifiers-vs-logistic}
+
+We've just shown that GDA's posterior has exactly the form of logistic regression. So are they the same model? No. They share a form, but they fit it differently and assume different things.
+
+#### Same form, different fits
+
+Both predict $P(y = 1 \mid \mathbf{x}) = \sigma(\boldsymbol{\theta}^\top \mathbf{x} + \theta_0)$. Logistic regression chooses $\boldsymbol{\theta}$ and $\theta_0$ to maximize the conditional likelihood of the labels. GDA chooses $\phi$, the means and the covariance to maximize the joint likelihood of the features and labels, and its $\boldsymbol{\theta}$ and $\theta_0$ follow from them. Different objectives, so on the same data they usually give different boundaries.
+
+The six points show this in an extreme form. They're *linearly separable*: every class-0 point is on one side of the line $4 x_1 + x_2 = 17$ and every class-1 point on the other. On separable data, unregularized logistic regression has no best answer. It can always make its predictions more confident by scaling its weights up, so the weights grow without limit (@sec-linear-models). GDA doesn't care: it averages, and it returns $\boldsymbol{\theta} = (4, 1)$ either way. With weaker and weaker regularization, logistic regression heads for a very different direction, as the code in @sec-generative-classifiers-code shows.
+
+#### The converse fails
+
+GDA's assumptions imply a logistic posterior. Does a logistic posterior imply GDA's assumptions? No, and this is the key to the whole comparison.
+
+Here's a counterexample with counts. Suppose $x$ is the number of times something happens, say the number of links in an email, and within each class it follows a Poisson distribution: $P(x \mid y = k) = \lambda_k^x e^{-\lambda_k} / x!$, with rate $\lambda_1$ for spam and $\lambda_0$ for legitimate email. The posterior log-odds is
+
+$$
+a(x) = \log \frac{\lambda_1^x e^{-\lambda_1} / x!}{\lambda_0^x e^{-\lambda_0} / x!} + \log \frac{\phi}{1 - \phi}
+= x \log \frac{\lambda_1}{\lambda_0} - (\lambda_1 - \lambda_0) + \log \frac{\phi}{1 - \phi} .
+$$
+
+The $x!$ cancels, and the log-odds is linear in $x$, so the posterior is logistic, with weight $\log(\lambda_1 / \lambda_0)$. Logistic regression is the right model for these data. GDA, which would fit bell curves to counts, is the wrong one.
+
+So GDA assumes more than logistic regression does. Logistic regression assumes only that the log-odds is linear in the features. GDA assumes a complete model of the features within each class, a model that happens to imply a linear log-odds. Many other models imply it too.
+
+::: {.callout-note title="Going deeper: every exponential family gives a logistic posterior" collapse="true"}
+The Poisson case is one instance of a general pattern. Suppose both class-conditionals come from the same exponential family (@sec-linear-models), with sufficient statistic $T(\mathbf{x})$ and natural parameters $\boldsymbol{\eta}_0$ and $\boldsymbol{\eta}_1$: $p(\mathbf{x} \mid y = k) = b(\mathbf{x}) \exp\big(\boldsymbol{\eta}_k^\top T(\mathbf{x}) - A(\boldsymbol{\eta}_k)\big)$. The base measure $b(\mathbf{x})$ cancels in the ratio, and
+
+$$
+a(\mathbf{x}) = (\boldsymbol{\eta}_1 - \boldsymbol{\eta}_0)^\top T(\mathbf{x}) - A(\boldsymbol{\eta}_1) + A(\boldsymbol{\eta}_0) + \log \frac{\phi}{1 - \phi},
+$$
+
+which is linear in $T(\mathbf{x})$. For Gaussians with a known, shared covariance, the quadratic term goes into $b(\mathbf{x})$ and $T(\mathbf{x}) = \mathbf{x}$, which gives GDA's linear log-odds. For Gaussians with different covariances, $T(\mathbf{x})$ must include all the products $x_j x_k$, and the log-odds becomes quadratic: that's QDA, below. Bernoulli features give Naive Bayes's linear log-odds (@sec-generative-classifiers-naive-bayes).
+:::
+
+#### What the extra assumption buys: data efficiency
+
+When GDA's assumptions are right, the extra information is real, and GDA uses it. Logistic regression throws it away. GDA is *asymptotically efficient* in that case: with a large training set, no method estimates the posterior more accurately. Efron worked out the cost of ignoring the information [@efron1975efficiency]. When the classes are well separated, with a best possible error of a few percent, logistic regression is only about half to two-thirds as efficient as LDA: it needs roughly 1.5 to 2 times as many examples to get as close to the best possible error. When the classes overlap heavily, the two are nearly equally efficient.
+
+Ng and Jordan found the same pattern for Naive Bayes and logistic regression, with a twist [@ng2001discriminative]. The generative model approaches its best error rate with far fewer examples (in their analysis, a number that grows like $\log d$ in the number of features, against $d$ for logistic regression), but the discriminative model's best error rate is lower. So there are often two regimes as the training set grows: the generative model wins first, and the discriminative model overtakes it later.
+
+#### What it costs: robustness
+
+When GDA's assumptions are wrong, its fit is still the best Gaussian fit to each class, but the boundary that falls out of it can be poor, and more data won't fix that. Logistic regression assumes less, so it keeps improving.
+
+@fig-generative-classifiers-learning-curves shows both cases. The left panel uses data that follow GDA's assumptions exactly: ten features, Gaussian within each class, with a shared covariance. The right panel uses ten skewed features with long right tails, and labels drawn from a logistic model, so only logistic regression's assumption holds. Each point averages 40 random training sets of that size. Because we generated the data, we know the true probability of class 1 at every test point, so the error is computed from those probabilities, free of the luck of the test labels. To match the theory, logistic regression is almost unregularized here.
+
+```{python}
+#| label: fig-generative-classifiers-learning-curves
+#| echo: false
+#| fig-cap: "Expected test error against training-set size for LDA and logistic regression, averaged over 40 training sets per size. Left: Gaussian classes with a shared covariance, GDA's own assumptions. LDA's error falls faster, and the two meet. Right: skewed features with labels from a logistic model. Logistic regression keeps improving toward the best possible error (dotted), while LDA levels off well above it. The idea follows @ng2001discriminative."
+#| fig-alt: "Two line plots of test error against the number of training examples on a log scale from 20 to 2000. Left: two falling curves; the LDA curve is below the logistic regression curve for small training sets, and they meet near the dotted line of the best possible error by a few hundred examples. Right: the logistic regression curve keeps falling toward the dotted line, while the LDA curve flattens at a much higher error."
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+from sklearn.linear_model import LogisticRegression
+
+d_lc, reps_lc = 10, 40
+rng_setup = np.random.default_rng(123)
+M_lc = rng_setup.standard_normal((d_lc, d_lc))
+SIG_lc = M_lc @ M_lc.T / d_lc + 0.5 * np.eye(d_lc)               # a random shared covariance
+A_lc = np.linalg.cholesky(SIG_lc)
+MU_lc = rng_setup.standard_normal(d_lc)
+MU_lc = 3.0 * MU_lc / np.sqrt(MU_lc @ np.linalg.solve(SIG_lc, MU_lc))   # Mahalanobis distance 3
+W_lc = rng_setup.standard_normal(d_lc)
+
+
+THETA_LC = np.linalg.solve(SIG_lc, MU_lc)                              # the true posterior's weights
+
+
+def gaussian_classes(rng, n):
+    """GDA's model: equal priors, two Gaussians with a shared covariance."""
+    y = rng.integers(0, 2, n)
+    X = rng.standard_normal((n, d_lc)) @ A_lc.T + np.outer(y, MU_lc)
+    return X, y, expit(X @ THETA_LC - THETA_LC @ MU_lc / 2)            # and P(y = 1 | x)
+
+
+def skewed_logistic(rng, n):
+    """Skewed, heavy-tailed features; labels from a logistic model."""
+    X = rng.exponential(1.0, (n, d_lc)) ** 2
+    p = expit(0.6 * X @ W_lc - 0.5)
+    return X, (rng.uniform(size=n) < p).astype(int), p
+
+
+def expected_error(model, X, p):
+    """Error rate averaged over the label noise, from the true P(y = 1 | x)."""
+    return np.mean(np.where(model.predict(X) == 1, 1 - p, p))
+
+
+lc_sizes = {"gaussian": [20, 30, 50, 80, 130, 200, 350, 600, 1000],
+            "skewed": [20, 30, 50, 80, 130, 200, 350, 600, 1000, 2000]}
+lc_err, bayes_lc = {}, {}
+small_err = {"LDA with shrinkage": [], "logistic, default C": []}   # for the caveat in the text
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")              # near-separable small samples warn
+    for name, make in [("gaussian", gaussian_classes), ("skewed", skewed_logistic)]:
+        X_big, _, p_big = make(np.random.default_rng(999), 20_000)
+        bayes_lc[name] = np.mean(np.minimum(p_big, 1 - p_big))         # the best possible error
+        errs = {"LDA": [], "logistic": []}
+        for n_tr in lc_sizes[name]:
+            e = {"LDA": [], "logistic": []}
+            for rep in range(reps_lc):
+                X_tr, y_tr, _ = make(np.random.default_rng([rep, n_tr]), n_tr)
+                if len(np.unique(y_tr)) < 2:
+                    continue
+                e["LDA"].append(expected_error(LinearDiscriminantAnalysis().fit(X_tr, y_tr), X_big, p_big))
+                lr_model = LogisticRegression(C=1e4, max_iter=5000).fit(X_tr, y_tr)
+                e["logistic"].append(expected_error(lr_model, X_big, p_big))
+                if name == "gaussian" and n_tr == 20:                  # regularized versions
+                    shrunk = LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto").fit(X_tr, y_tr)
+                    small_err["LDA with shrinkage"].append(expected_error(shrunk, X_big, p_big))
+                    small_err["logistic, default C"].append(expected_error(LogisticRegression().fit(X_tr, y_tr), X_big, p_big))
+            for m in errs:
+                errs[m].append(np.mean(e[m]))
+        lc_err[name] = {m: np.array(v) for m, v in errs.items()}
+
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.8), sharey=False)
+for ax, (name, title) in zip(axes, [("gaussian", "Gaussian classes, shared covariance"),
+                                    ("skewed", "skewed features, logistic labels")]):
+    ax.plot(lc_sizes[name], lc_err[name]["LDA"], "o-", ms=3, color=COLORS[0], label="LDA")
+    ax.plot(lc_sizes[name], lc_err[name]["logistic"], "s-", ms=3, color=COLORS[1], label="logistic regression")
+    ax.axhline(bayes_lc[name], color="grey", lw=0.8, ls=":", label="best possible error")
+    ticks = [t for t in (20, 50, 100, 200, 500, 1000, 2000) if t <= max(lc_sizes[name])]
+    ax.set(xscale="log", title=title, xlabel="training examples", ylabel="expected test error",
+           xticks=ticks, xticklabels=[f"{t:,}" for t in ticks])
+    ax.minorticks_off()
+axes[0].legend(frameon=False, fontsize=7)
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+g_lda, g_lr = lc_err["gaussian"]["LDA"], lc_err["gaussian"]["logistic"]
+s_lda, s_lr = lc_err["skewed"]["LDA"], lc_err["skewed"]["logistic"]
+i50 = lc_sizes["gaussian"].index(50)
+# Left: LDA ahead at small sizes, the two meet at the end
+assert all(g_lda[i] < g_lr[i] - 0.005 for i in range(1, 5))          # 30 to 130 examples
+assert abs(g_lda[-1] - g_lr[-1]) < 0.006 and g_lda[-1] - bayes_lc["gaussian"] < 0.01
+# Right: logistic regression ends far below LDA, close to the best error
+assert s_lr[-1] < s_lda[-1] - 0.04 and s_lr[-1] - bayes_lc["skewed"] < 0.02
+assert s_lda[-1] > s_lda[-4] - 0.01                                   # LDA has leveled off
+```
+
+On the Gaussian data, LDA is ahead while the training set is small: with 50 examples, its test error is `{python} pct(g_lda[i50])` against `{python} pct(g_lr[i50])` for logistic regression. By 1,000 examples the two have met, at `{python} pct(g_lda[-1])` and `{python} pct(g_lr[-1])`, close to the best possible error of `{python} pct(bayes_lc["gaussian"])`. On the skewed data, the picture flips. With 2,000 examples, logistic regression reaches `{python} pct(s_lr[-1])`, near the best possible `{python} pct(bayes_lc["skewed"])`, while LDA is stuck at `{python} pct(s_lda[-1])`. Its Gaussian model is wrong, and no amount of data makes it right. How big that gap is depends on how far the data are from GDA's assumptions; here they're far.
+
+```{python}
+#| include: false
+# The caveat: regularized versions at 20 training examples (fitted in the figure's loop)
+small_lc = {"LDA": g_lda[0], "logistic, unregularized": g_lr[0],
+            **{name: np.mean(v) for name, v in small_err.items()}}
+assert small_lc["logistic, default C"] < small_lc["logistic, unregularized"] - 0.03
+assert small_lc["logistic, default C"] < small_lc["LDA"] - 0.02
+assert small_lc["LDA with shrinkage"] < small_lc["LDA"] - 0.02
+assert abs(small_lc["LDA with shrinkage"] - small_lc["logistic, default C"]) < 0.02
+```
+
+One caveat. These are unregularized fits, as in the theory. Regularization is how a discriminative model buys back data efficiency. With scikit-learn's default regularization, logistic regression's expected error with 20 training examples drops from `{python} pct(small_lc["logistic, unregularized"])` to `{python} pct(small_lc["logistic, default C"])`, better than plain LDA's `{python} pct(small_lc["LDA"])`. Shrinking the covariance does the same for LDA (@sec-generative-classifiers-practical), bringing it to `{python} pct(small_lc["LDA with shrinkage"])`. In practice, compare regularized with regularized.
+
+#### Outliers
+
+There's a second, more practical kind of fragility. GDA estimates the means and the covariance from every point, including points far from the boundary that are easy to classify. A handful of such points can drag a mean and stretch the covariance, and the boundary moves with them. Logistic regression barely notices them: in its gradient (@sec-linear-models), each example counts in proportion to its error, $\sigma(\boldsymbol{\theta}^\top \mathbf{x} + \theta_0) - y$, and an example classified correctly with high confidence has an error close to zero.
+
+@fig-generative-classifiers-outliers shows this. Two Gaussian classes, 100 points each, then 10 extra class-1 points far out on class 1's own side. Every reasonable boundary classifies those 10 points correctly, so they shouldn't change anything.
+
+```{python}
+#| label: fig-generative-classifiers-outliers
+#| echo: false
+#| fig-cap: "Ten far-away points on the correct side (the cluster on the right, all class 1) tilt LDA's boundary (left) but leave logistic regression's unchanged (right). Dashed: fitted without the ten points; solid: fitted with them."
+#| fig-alt: "Two panels with the same scatter: two overlapping clouds of 100 blue and 100 red points on the left side of the plot, and a tight cluster of 10 red points far to the right. Left, LDA: the dashed and solid boundary lines between the clouds have very different tilts. Right, logistic regression: the dashed and solid lines lie on top of each other."
+cov_out = np.array([[1.0, 0.5], [0.5, 1.0]])
+rng_out = np.random.default_rng(0)
+X_out = np.r_[rng_out.multivariate_normal([0, 0], cov_out, 100), rng_out.multivariate_normal([2.5, 1.0], cov_out, 100)]
+y_out = np.r_[np.zeros(100), np.ones(100)]
+far = rng_out.multivariate_normal([12, -2], 0.3 * np.eye(2), 10)
+X_far, y_far = np.r_[X_out, far], np.r_[y_out, np.ones(10)]
+rng_test = np.random.default_rng(99)
+X_clean_te = np.r_[rng_test.multivariate_normal([0, 0], cov_out, 10_000),
+                   rng_test.multivariate_normal([2.5, 1.0], cov_out, 10_000)]
+y_clean_te = np.r_[np.zeros(10_000), np.ones(10_000)]
+fits_out = {}
+for name, make in [("LDA", LinearDiscriminantAnalysis), ("logistic regression", lambda: LogisticRegression(C=1e4, max_iter=5000))]:
+    fits_out[name] = (make().fit(X_out, y_out), make().fit(X_far, y_far))
+
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.7), sharey=True)
+xx_out = np.array([-4.0, 13.5])
+for ax, (name, (m_clean, m_far)) in zip(axes, fits_out.items()):
+    ax.scatter(*X_out[y_out == 0].T, s=4, color=COLORS[0], alpha=0.6)
+    ax.scatter(*X_out[y_out == 1].T, s=4, marker="s", color=COLORS[1], alpha=0.6)
+    ax.scatter(*far.T, s=10, marker="s", color=COLORS[1])
+    for m, ls, lab in [(m_clean, "--", "without the 10"), (m_far, "-", "with the 10")]:
+        w, b = m.coef_[0], m.intercept_[0]
+        ax.plot(xx_out, -(b + w[0] * xx_out) / w[1], ls, color="black", lw=1, label=lab)
+    ax.set(title=name, xlim=(-4, 13.5), ylim=(-4, 4.5), xlabel="$x_1$")
+axes[0].set_ylabel("$x_2$")
+axes[0].legend(frameon=False, fontsize=7, loc="upper right")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+acc_out = {name: (m_c.score(X_clean_te, y_clean_te), m_f.score(X_clean_te, y_clean_te))
+           for name, (m_c, m_f) in fits_out.items()}
+lda_drop = acc_out["LDA"][0] - acc_out["LDA"][1]
+lr_move = abs(acc_out["logistic regression"][0] - acc_out["logistic regression"][1])
+assert lda_drop > 0.03 and lr_move < 0.003
+assert all(m_f.score(far, np.ones(10)) == 1.0 for _, m_f in fits_out.values())   # the 10 are on the right side
+```
+
+On 20,000 fresh test points from the two clouds, LDA's accuracy drops from `{python} pct(acc_out["LDA"][0])` to `{python} pct(acc_out["LDA"][1])` once the ten points are added. Logistic regression's goes from `{python} pct(acc_out["logistic regression"][0])` to `{python} pct(acc_out["logistic regression"][1])`. Both models classify the ten points correctly. Only GDA lets them distort its picture of class 1.
+
+#### Feature types, cost and missing data
+
+**Feature types.** GDA needs every feature to be continuous, and roughly Gaussian within each class. Binary flags, counts and categories break that assumption. You could pick a suitable distribution for each feature, but then you also need a model of how features of different types depend on each other, and that gets complicated fast. Naive Bayes sidesteps the problem by assuming they don't depend on each other at all (@sec-generative-classifiers-naive-bayes). Logistic regression takes any feature you can turn into numbers (@sec-features).
+
+**Cost.** GDA is cheap to fit. One pass over the data gives the means and the covariance, which costs $O(n d^2)$, and solving one $d \times d$ system for $\boldsymbol{\theta}$ costs $O(d^3)$. There are no iterations and no learning rate. Logistic regression needs an iterative optimizer: gradient descent needs many passes over the data at $O(n d)$ each, and Newton's method needs only a handful of steps, but at $O(n d^2 + d^3)$ each (@sec-linear-models). GDA's real trouble with many features is statistical, not computational: $\boldsymbol{\Sigma}$ has $d(d + 1)/2$ entries to estimate, and when $d$ approaches $n$ the estimate becomes unreliable, then singular. @sec-generative-classifiers-practical shows the fix.
+
+::: {.callout-note title="Going deeper: missing features, unlabeled data and mixture models" collapse="true"}
+Because a generative model describes the features, it can cope with gaps in the data that stump a discriminative model.
+
+- **A missing feature at prediction time.** Average it out: compute $p(\mathbf{x}_{\text{observed}} \mid y)$ by integrating the missing feature away. For a Gaussian, that means deleting the missing feature's entry from $\boldsymbol{\mu}_k$ and its row and column from $\boldsymbol{\Sigma}$. A discriminative model has nothing to average over, so it needs the feature imputed first (@sec-features).
+- **Unlabeled examples at training time.** Treat the label as a hidden variable and fit with the EM algorithm, which alternates between estimating each unlabeled example's class probabilities and refitting the GDA parameters as averages weighted by those probabilities. That's one form of *semi-supervised* learning.
+- **No labels at all.** Then the same kind of model is a *Gaussian mixture model*: GDA, or more often QDA, with every label hidden, fitted by EM. It's the subject of @sec-clustering-em.
+:::
+
+Here's the comparison in one table:
+
+| | GDA (LDA) | Logistic regression |
+|-----|--------|--------|
+| Models | $P(\mathbf{x} \mid y)$ and $P(y)$: the joint distribution | $P(y \mid \mathbf{x})$ only |
+| Assumes | Gaussian classes with a shared covariance, which implies a logistic posterior | a logistic posterior only |
+| Small training sets | more efficient, if the assumptions hold | needs more data, or regularization |
+| Large training sets, wrong assumptions | levels off at a higher error | keeps improving |
+| Far-away points on the correct side | pull the boundary | barely matter |
+| Feature types | continuous, roughly Gaussian | anything you can encode as numbers |
+| Fitting | closed form, one pass | iterative optimization |
+| Separable classes | still has a unique answer | weights grow without limit, unless regularized |
+| Missing features, unlabeled data | can average them out or use EM | not directly |
+
+In practice, logistic regression is used far more often, because real features are rarely Gaussian and training sets are often large. GDA earns its place on small datasets with continuous features, as a fast baseline, and in the projection role we'll see in @sec-generative-classifiers-fisher.
+
+### QDA: a covariance for each class {#sec-generative-classifiers-qda}
+
+What if the classes have different shapes? Maybe legitimate emails are all alike, while spam varies wildly. Then give each class its own covariance:
+
+$$
+\mathbf{x} \mid y = k \sim \mathcal{N}(\boldsymbol{\mu}_k, \boldsymbol{\Sigma}_k) .
+$$
+
+This is **quadratic discriminant analysis** (QDA). Fitting it is as easy as fitting GDA. The prior and the means are the same as before, and each class's covariance is the average outer product of that class's own deviations, $\boldsymbol{\Sigma}_k = \frac{1}{n_k} \sum_{i : y^{(i)} = k} (\mathbf{x}^{(i)} - \boldsymbol{\mu}_k)(\mathbf{x}^{(i)} - \boldsymbol{\mu}_k)^\top$, where $n_k$ counts the examples in class $k$.
+
+The difference shows up in the log-odds. Repeat the derivation of @sec-generative-classifiers-boundary with two different covariances. Now the normalizing constants don't cancel, and neither do the quadratic terms:
+
+$$
+a(\mathbf{x}) = -\tfrac{1}{2} (\mathbf{x} - \boldsymbol{\mu}_1)^\top \boldsymbol{\Sigma}_1^{-1} (\mathbf{x} - \boldsymbol{\mu}_1)
++ \tfrac{1}{2} (\mathbf{x} - \boldsymbol{\mu}_0)^\top \boldsymbol{\Sigma}_0^{-1} (\mathbf{x} - \boldsymbol{\mu}_0)
+- \tfrac{1}{2} \log \frac{\lvert \boldsymbol{\Sigma}_1 \rvert}{\lvert \boldsymbol{\Sigma}_0 \rvert}
++ \log \frac{\phi}{1 - \phi} .
+$$ {#eq-generative-classifiers-qda-log-odds}
+
+The term $\tfrac{1}{2} \mathbf{x}^\top (\boldsymbol{\Sigma}_0^{-1} - \boldsymbol{\Sigma}_1^{-1}) \mathbf{x}$ survives, so $a(\mathbf{x})$ is a quadratic function of $\mathbf{x}$. The posterior is still a sigmoid, $\sigma(a(\mathbf{x}))$, but of a quadratic. And the boundary $a(\mathbf{x}) = 0$ is a curve: in two dimensions an ellipse, a parabola, a hyperbola or a pair of lines.
+
+One dimension shows why. If class 1 is more spread out than class 0, then far from the center, on *either* side, class 1's density is the larger one, because the narrow class's density dies off faster. So class 1 wins in both tails, and there are two boundary points instead of one. The left panel of @fig-generative-classifiers-qda shows this with class 0 as $\mathcal{N}(0, 1)$ and class 1 as $\mathcal{N}(1, 2.5^2)$, equally common: class 1 wins below $-1.74$ and above $1.36$. No single straight cut, and so no logistic regression on $x$ alone, could do that.
+
+```{python}
+#| label: fig-generative-classifiers-qda
+#| echo: false
+#| fig-cap: "Separate covariances give curved boundaries. Left: one feature, with class 0 narrow and class 1 wide and equally common. Class 1 (shaded) wins in both tails, so there are two boundary points. Right: two features, with class 0 compact and class 1 spread out. QDA's boundary (black curve and shading) wraps around class 0, while LDA's (dashed line) can only cut straight through."
+#| fig-alt: "Left: two bell curves, a tall narrow one centered at 0 and a low wide one centered at 1; the regions below about minus 1.7 and above about 1.4 are shaded, where the wide curve is higher. Right: a compact cloud of blue points surrounded by a wide cloud of red points; a closed black curve encircles the blue cloud, and a dashed straight line cuts diagonally through both clouds."
+from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
+
+xs_q = np.linspace(-6, 7, 600)
+dens_q0 = 0.5 * stats.norm.pdf(xs_q, 0, 1)
+dens_q1 = 0.5 * stats.norm.pdf(xs_q, 1, 2.5)
+# boundary points: roots of the quadratic log-odds
+qa, qb, qc = 0.5 * (1 - 1 / 2.5**2), 1 / 2.5**2, -0.5 / 2.5**2 - np.log(2.5)
+q_roots = np.sort(np.roots([qa, qb, qc]))
+
+cov_q0, cov_q1 = np.array([[0.6, 0.3], [0.3, 0.6]]), np.array([[4.0, -1.0], [-1.0, 3.0]])
+def qda_data(rng, n):
+    """Class 0 compact, class 1 spread out, n points each."""
+    X = np.r_[rng.multivariate_normal([0, 0], cov_q0, n), rng.multivariate_normal([1.5, 1.0], cov_q1, n)]
+    return X, np.r_[np.zeros(n), np.ones(n)]
+X_q, y_q = qda_data(np.random.default_rng(1), 100)
+X_q_te, y_q_te = qda_data(np.random.default_rng(7), 10_000)
+lda_q = LinearDiscriminantAnalysis().fit(X_q, y_q)
+qda_q = QuadraticDiscriminantAnalysis().fit(X_q, y_q)
+
+fig, (ax_l, ax_r) = plt.subplots(1, 2, figsize=(7.0, 2.9), width_ratios=[1.1, 1])
+ax_l.plot(xs_q, dens_q0, color=COLORS[0], label="class 0: $\\mathcal{N}(0, 1)$")
+ax_l.plot(xs_q, dens_q1, color=COLORS[1], label="class 1: $\\mathcal{N}(1, 2.5^2)$")
+ax_l.fill_between(xs_q, 0, np.maximum(dens_q0, dens_q1), where=dens_q1 > dens_q0, color=COLORS[1], alpha=0.15, lw=0)
+for r in q_roots:
+    ax_l.axvline(r, color="grey", lw=0.8, ls="--")
+ax_l.set(xlabel="$x$", ylabel="density, scaled by prior", yticks=[0, 0.1, 0.2])
+ax_l.legend(frameon=False, fontsize=7, loc="upper right")
+g1, g2 = np.meshgrid(np.linspace(-5, 7, 300), np.linspace(-5, 6.5, 300))
+grid_q = np.c_[g1.ravel(), g2.ravel()]
+ax_r.contourf(g1, g2, qda_q.predict(grid_q).reshape(g1.shape), levels=[-0.5, 0.5, 1.5], cmap=LIGHT2)
+ax_r.contour(g1, g2, qda_q.decision_function(grid_q).reshape(g1.shape), levels=[0], colors="black", linewidths=1.2)
+ax_r.contour(g1, g2, lda_q.decision_function(grid_q).reshape(g1.shape), levels=[0], colors="black",
+             linewidths=1.0, linestyles="--")
+ax_r.scatter(*X_q[y_q == 0].T, s=5, color=COLORS[0])
+ax_r.scatter(*X_q[y_q == 1].T, s=5, marker="s", color=COLORS[1])
+ax_r.set(xlim=(-5, 7), ylim=(-5, 6.5), xlabel="$x_1$", ylabel="$x_2$", aspect="equal")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(q_roots, [-1.742, 1.361], atol=5e-4)
+log_odds_q = lambda x: stats.norm.logpdf(x, 1, 2.5) - stats.norm.logpdf(x, 0, 1)
+np.testing.assert_allclose(log_odds_q(q_roots), 0, atol=1e-9)
+assert log_odds_q(-3) > 0 and log_odds_q(0) < 0 and log_odds_q(3) > 0
+acc_lda_q, acc_qda_q = lda_q.score(X_q_te, y_q_te), qda_q.score(X_q_te, y_q_te)
+assert acc_qda_q > acc_lda_q + 0.06
+```
+
+In the right panel, class 0 is compact and class 1 is spread out around it. QDA's boundary wraps around class 0. LDA's straight line can only cut through both clouds. On 20,000 fresh points from the same two Gaussians, QDA is right `{python} pct(acc_qda_q)` of the time and LDA `{python} pct(acc_lda_q)`.
+
+So why not always use QDA? Because it has many more parameters. Each class now has its own $d(d + 1)/2$ covariance entries, estimated from that class's examples only. With $d = 100$ features and two classes, that's 10,100 covariance entries instead of 5,050. If a class has no more examples than features, its covariance estimate is singular, and QDA can't be fitted at all. LDA versus QDA is a bias–variance trade-off (@sec-generalization): LDA assumes more and has less variance, and QDA is more flexible but needs much more data per class.
+
+Use QDA when the classes differ visibly in spread or orientation and each class has many more examples than features. Otherwise, use LDA, or something in between. *Regularized discriminant analysis* blends each class's covariance with the pooled one, $(1 - \lambda) \boldsymbol{\Sigma}_k + \lambda \boldsymbol{\Sigma}$, so one knob moves smoothly from QDA ($\lambda = 0$) to LDA ($\lambda = 1$). Friedman's full version adds a second knob that also pulls toward a multiple of the identity [@friedman1989regularized]. In scikit-learn, `QuadraticDiscriminantAnalysis` regularizes in two ways. With the default `svd` solver, `reg_param` $r$ blends each class's covariance with the identity, $(1 - r)\boldsymbol{\Sigma}_k + r \mathbf{I}$, but that solver still refuses a class with fewer examples than features. For that case, use `solver="eigen"` and `shrinkage="auto"`, the shrinkage of @sec-generative-classifiers-practical.
+
+One more special case is worth knowing now. If each class's covariance is diagonal, so the features are uncorrelated within each class, QDA becomes Gaussian Naive Bayes. We'll get there in @sec-generative-classifiers-nb-variants.
+
+### LDA as a supervised projection {#sec-generative-classifiers-fisher}
+
+LDA has a second job, and it's the one Fisher had in mind. Suppose you have many features and want to squeeze them into a few new ones, while keeping what separates the classes. The usual tool for squeezing is principal component analysis (PCA, @sec-dim-reduction), which keeps the directions in which the data vary the most. But PCA never looks at the labels, and the direction of greatest variation can be useless for classification.
+
+@fig-generative-classifiers-fisher shows how badly that can go. The two classes are long, thin, parallel clouds. Most of the variation runs along the clouds, so that's the direction PCA picks, and projected onto it, the two classes land on top of each other. The direction that separates them runs across the clouds, where there's little variation at all.
+
+Fisher asked a better question [@fisher1936use]. Project the data onto a direction $\mathbf{w}$, so each example becomes a single number $z = \mathbf{w}^\top \mathbf{x}$. Which $\mathbf{w}$ makes the two classes' projections as far apart as possible, *relative to their spread*? Measure the separation by the squared distance between the projected means, $\big(\mathbf{w}^\top \boldsymbol{\mu}_1 - \mathbf{w}^\top \boldsymbol{\mu}_0\big)^2$, and the spread by the projected within-class variance, $\mathbf{w}^\top \mathbf{S}_W \mathbf{w}$, where $\mathbf{S}_W$ is the pooled within-class covariance, the same matrix as GDA's $\boldsymbol{\Sigma}$. (Why that expression? Projecting a cloud with covariance $\mathbf{S}$ onto $\mathbf{w}$ gives numbers whose variance is the quadratic form $\mathbf{w}^\top \mathbf{S} \mathbf{w}$, the same kind of expression as the Mahalanobis distance in @sec-generative-classifiers-mvn.) Their ratio is **Fisher's criterion**:
+
+$$
+J(\mathbf{w}) = \frac{\big(\mathbf{w}^\top (\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)\big)^2}{\mathbf{w}^\top \mathbf{S}_W \mathbf{w}}
+= \frac{\mathbf{w}^\top \mathbf{S}_B \mathbf{w}}{\mathbf{w}^\top \mathbf{S}_W \mathbf{w}} ,
+\qquad \mathbf{S}_B = (\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)(\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)^\top .
+$$ {#eq-generative-classifiers-fisher}
+
+It's a signal-to-noise ratio: the gap between the class centers, divided by the noise within the classes. $\mathbf{S}_B$ is called the *between-class scatter*. The direction that maximizes $J$ is
+
+$$
+\mathbf{w} \propto \mathbf{S}_W^{-1} (\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0) ,
+$$
+
+which is GDA's $\boldsymbol{\theta}$. The symbol $\propto$ means "is proportional to": stretching $\mathbf{w}$ doesn't change $J$, so only its direction matters. Try it on the six points, where $\mathbf{S}_W$ is the $\boldsymbol{\Sigma}$ we found. The direction $(1, -1)$ scores a poor 1.5: the clouds are narrow that way, but the means barely differ along it. The diagonal $(1, 1)$, along the clouds, scores 12.5, and the mean difference $(3, 2)$ itself 13.3. GDA's $\boldsymbol{\theta} = (4, 1)$ scores 14.0, the highest of any direction. That's a remarkable meeting of two different arguments. Fisher assumed nothing about Gaussians: he only asked for the direction with the best signal-to-noise ratio. GDA assumed Gaussian classes and derived the optimal boundary. Both arrive at the same direction, which is part of why LDA often works tolerably well on data that are only roughly Gaussian. Only roughly, though: on data far from Gaussian, like the skewed example in @fig-generative-classifiers-learning-curves, it can still fail badly.
+
+::: {.callout-note title="Derivation: the best direction" collapse="true"}
+$J$ doesn't change if you scale $\mathbf{w}$, so only the direction matters. Set its gradient to zero. By the quotient rule, with $N = \mathbf{w}^\top \mathbf{S}_B \mathbf{w}$ and $D = \mathbf{w}^\top \mathbf{S}_W \mathbf{w}$,
+
+$$
+\nabla J = \frac{2 \mathbf{S}_B \mathbf{w}\, D - 2 \mathbf{S}_W \mathbf{w}\, N}{D^2} = \mathbf{0}
+\quad \Longrightarrow \quad
+\mathbf{S}_W \mathbf{w} = \frac{D}{N}\, \mathbf{S}_B \mathbf{w} .
+$$
+
+Now $\mathbf{S}_B \mathbf{w} = (\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)\big((\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)^\top \mathbf{w}\big)$, and the part in the second pair of parentheses is a number. So $\mathbf{S}_B \mathbf{w}$ always points along $\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0$, and so does $\mathbf{S}_W \mathbf{w}$. Multiply by $\mathbf{S}_W^{-1}$: $\mathbf{w} \propto \mathbf{S}_W^{-1}(\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)$.
+:::
+
+```{python}
+#| label: fig-generative-classifiers-fisher
+#| echo: false
+#| fig-cap: "PCA versus LDA as a projection. Left: two long, parallel classes. PCA's first direction (grey arrow) follows the clouds, where the variation is largest; LDA's direction (black arrow) runs across them. Middle and right: the same 400 points projected onto each direction. On PCA's direction the classes overlap completely; on LDA's they're mostly separated."
+#| fig-alt: "Left: two long, thin, parallel clouds of points, blue and red, tilted at 45 degrees and slightly offset from each other, with a grey arrow pointing along the clouds and a black arrow pointing across them. Middle: two histograms on top of each other, labeled PCA direction. Right: two histograms side by side with little overlap, labeled LDA direction."
+from sklearn.decomposition import PCA
+
+cov_f = np.array([[3.0, 2.6], [2.6, 3.0]])
+rng_f = np.random.default_rng(3)
+X_f = np.r_[rng_f.multivariate_normal([0, 0], cov_f, 200), rng_f.multivariate_normal([1.3, -1.3], cov_f, 200)]
+y_f = np.r_[np.zeros(200), np.ones(200)]
+dir_pca = PCA(1).fit(X_f).components_[0]
+dir_lda = LinearDiscriminantAnalysis().fit(X_f, y_f).scalings_[:, 0]
+dir_lda = dir_lda / np.linalg.norm(dir_lda)
+
+
+def fisher_ratio(w):
+    """Squared gap between projected class means over projected within-class variance."""
+    z0, z1 = X_f[y_f == 0] @ w, X_f[y_f == 1] @ w
+    return (z1.mean() - z0.mean()) ** 2 / ((len(z0) * z0.var() + len(z1) * z1.var()) / len(y_f))
+
+
+fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.4), width_ratios=[1.2, 1, 1])
+ax = axes[0]
+ax.scatter(*X_f[y_f == 0].T, s=3, color=COLORS[0])
+ax.scatter(*X_f[y_f == 1].T, s=3, marker="s", color=COLORS[1])
+center = X_f.mean(0)
+for w, col, lab in [(dir_pca, "0.35", "PCA"), (dir_lda, "black", "LDA")]:
+    tip = center + 4.2 * w * np.sign(w[0])
+    ax.annotate("", xy=tip, xytext=center, arrowprops=dict(arrowstyle="-|>", color=col, lw=2.0, mutation_scale=10))
+    ax.text(*(center + 5.2 * w * np.sign(w[0])), lab, color=col, fontsize=7, ha="center", va="center",
+            bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
+ax.set(xlim=(-6, 7), ylim=(-6.5, 6.5), aspect="equal", xlabel="$x_1$", ylabel="$x_2$")
+for ax, w, title in [(axes[1], dir_pca, "onto PCA's direction"), (axes[2], dir_lda, "onto LDA's direction")]:
+    z = X_f @ w
+    bins = np.linspace(z.min(), z.max(), 30)
+    ax.hist(z[y_f == 0], bins=bins, color=COLORS[0], alpha=0.6)
+    ax.hist(z[y_f == 1], bins=bins, color=COLORS[1], alpha=0.6)
+    ax.set(title=title, xlabel="$z = \\mathbf{w}^\\top \\mathbf{x}$", yticks=[])
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+# LDA's direction is S_W^{-1}(mu1 - mu0), and it beats PCA's by a wide margin on Fisher's criterion.
+mf0, mf1 = X_f[y_f == 0].mean(0), X_f[y_f == 1].mean(0)
+SW_f = (np.cov(X_f[y_f == 0].T, bias=True) * 200 + np.cov(X_f[y_f == 1].T, bias=True) * 200) / 400
+w_fisher = np.linalg.solve(SW_f, mf1 - mf0)
+w_fisher = w_fisher / np.linalg.norm(w_fisher)
+assert abs(abs(w_fisher @ dir_lda) - 1) < 1e-9
+# PCA's direction: class means less than 0.4 within-class SDs apart (they overlap almost completely);
+# LDA's: more than 2 SDs apart (mostly separated)
+assert fisher_ratio(dir_pca) < 0.15 and fisher_ratio(dir_lda) > 4
+assert abs(dir_pca @ np.array([1, 1]) / np.sqrt(2)) > 0.98         # PCA follows the clouds
+# Fisher's J on the six points (S_W = the GDA covariance)
+J6 = lambda w: (np.dot(w, mu6_1 - mu6_0)) ** 2 / (w @ S6 @ w)
+np.testing.assert_allclose([J6(np.array(w, float)) for w in [(1, -1), (1, 1), (3, 2), (4, 1)]],
+                           [1.5, 12.5, 13.3, 14.0], atol=0.05)
+assert max(J6(np.array([np.cos(t), np.sin(t)])) for t in np.linspace(0, np.pi, 3601)) <= J6(np.array([4.0, 1.0])) + 1e-9
+# No other direction beats Fisher's
+angles = np.linspace(0, np.pi, 721)
+assert max(fisher_ratio(np.array([np.cos(t), np.sin(t)])) for t in angles) <= fisher_ratio(dir_lda) + 1e-9
+```
+
+**Many classes.** With $K$ classes, the between-class scatter measures how far each class mean is from the overall mean $\bar{\boldsymbol{\mu}}$: $\mathbf{S}_B = \sum_k n_k (\boldsymbol{\mu}_k - \bar{\boldsymbol{\mu}})(\boldsymbol{\mu}_k - \bar{\boldsymbol{\mu}})^\top$. The best directions are then the top eigenvectors of $\mathbf{S}_W^{-1} \mathbf{S}_B$ [@rao1948utilization]. (An eigenvector of a matrix is a direction that the matrix only stretches, without turning it. @sec-linalg-mvn has more.) There's a hard limit on how many directions are useful. Two points always lie on a line, and three on a plane; in general, $K$ class means lie in a flat space of at most $K - 1$ dimensions, and $\mathbf{S}_B$, which is built from them, carries no information outside it. So LDA finds at most $K - 1$ directions: one for two classes, two for the three iris species, nine for the ten handwritten digits that @sec-model-evaluation classified with LDA. With two classes, LDA squeezes any number of features into a single number, the score $\boldsymbol{\theta}^\top \mathbf{x}$.
+
+In scikit-learn, `LinearDiscriminantAnalysis(n_components=2).fit(X, y).transform(X)` returns the projection onto the top two directions, ready to plot or to feed into another model. Two cautions. First, LDA uses the labels, so fit it on the training data only, inside a pipeline, or your validation scores will be inflated (@sec-features). Second, the directions are only as good as the estimates of the class means and $\mathbf{S}_W$, so with many features and few examples, regularize: `solver="eigen", shrinkage="auto"` gives a shrunk projection (@sec-generative-classifiers-practical). The `lsqr` solver, which we'll use for classification, has no `transform`.
+
+That's the end of the Gaussian half of the chapter. If you're reading in one sitting, this is a good place for a break: what's left starts fresh, with the spam filter.
+
+### Naive Bayes {#sec-generative-classifiers-naive-bayes}
+
+Back to spam, now with many discrete features: which words an email contains.
+
+#### Words as features
+
+Fix a vocabulary of $d$ words. Represent each email as a vector $\mathbf{x} \in \{0, 1\}^d$, with $x_j = 1$ if word $j$ appears anywhere in the email and $x_j = 0$ if it doesn't. With the six-word vocabulary (am, awesome, free, i, money, win), the email "I am awesome" becomes $\mathbf{x} = (1, 1, 0, 1, 0, 0)$. This is a *binary bag of words*. It throws away two things: how many times a word appears (a word used twice is still a 1), and the order of the words ("dog bites man" and "man bites dog" look the same). Real vocabularies have tens of thousands of words, so $\mathbf{x}$ is long and almost all zeros.
+
+To build a generative classifier, we need $P(\mathbf{x} \mid y)$ for each class. Here's the problem. A binary vector of length $d$ can take $2^d$ different values, so a full model of $P(\mathbf{x} \mid y)$ needs a probability for each of them: $2^d - 1$ numbers per class, since they must add up to 1. With six words, that's 63 per class. With a vocabulary of 50,000 words, it's $2^{50{,}000} - 1$, a number with over 15,000 digits. We can't store that, let alone estimate it from a few thousand emails.
+
+#### The naive assumption
+
+Naive Bayes gets out of this with one bold assumption: **the features are independent of each other once you know the class**. In symbols: given $y$, each feature $x_j$ is independent of all the others, so knowing them doesn't change $P(x_j \mid y)$. Now take the *chain rule* of probability, which writes any joint distribution as a product of conditionals, one feature at a time: the first feature, then the second given the first, then the third given the first two, and so on. Under the assumption, each of those conditionals forgets everything except $y$:
+
+$$
+P(x_1, \dots, x_d \mid y) = P(x_1 \mid y)\, P(x_2 \mid y, x_1) \cdots P(x_d \mid y, x_1, \dots, x_{d-1}) = \prod_{j=1}^{d} P(x_j \mid y) .
+$$ {#eq-generative-classifiers-nb-assumption}
+
+In words: once you know an email is spam, learning that it contains "free" tells you nothing more about whether it contains "money". That's not the same as saying "free" and "money" are independent. Overall they're not: they often appear together, partly because both are common in spam. The assumption only says that *within* each class, they're independent.
+
+Is that true? Almost never. Words travel in groups: "Hong" and "Kong", "click" and "here", "machine" and "learning" turn up together in spam and in legitimate email alike. That's why the method is called *naive*. Yet it works surprisingly well as a classifier, and @sec-generative-classifiers-nb-why explains why.
+
+Don't confuse this assumption with the one every model in this chapter makes. GDA and Naive Bayes both assume the *examples* are independent: one email doesn't influence another. That's what lets us multiply the likelihood over examples. Naive Bayes *also* assumes that the *features* of each example are independent given its class. GDA doesn't: its covariance matrix $\boldsymbol{\Sigma}$ is there precisely to capture how features move together.
+
+#### Parameters, likelihood and training
+
+Under the assumption, each feature needs only one number per class. Write
+
+$$
+\phi_{j \mid y = 1} = P(x_j = 1 \mid y = 1), \qquad
+\phi_{j \mid y = 0} = P(x_j = 1 \mid y = 0), \qquad
+\phi_y = P(y = 1) .
+$$
+
+So $\phi_{j \mid y = 1}$ is the probability that a spam email contains word $j$, and the probability that it doesn't is $1 - \phi_{j \mid y = 1}$. Each feature is a coin flip, a Bernoulli variable, so this is called the **Bernoulli** model of Naive Bayes, and $P(x_j \mid y) = \phi_{j \mid y}^{x_j} (1 - \phi_{j \mid y})^{1 - x_j}$. That's $2d + 1$ parameters in all, instead of $2(2^d - 1) + 1$: 13 instead of 127 for six words.
+
+The likelihood of the training set is, as for GDA, a product over examples of $P(\mathbf{x}^{(i)} \mid y^{(i)}) P(y^{(i)})$. Under the naive assumption, each $P(\mathbf{x}^{(i)} \mid y^{(i)})$ is itself a product, so we get a double product, over examples and over features:
+
+$$
+L(\phi_y, \phi_{j \mid y = 0}, \phi_{j \mid y = 1}) = \prod_{i=1}^{n} \Big( P\big(y^{(i)}\big) \prod_{j=1}^{d} P\big(x^{(i)}_j \mid y^{(i)}\big) \Big) ,
+$$
+
+$$
+\log L = \sum_{i=1}^{n} \log P\big(y^{(i)}\big) + \sum_{i=1}^{n} \sum_{j=1}^{d} \log P\big(x^{(i)}_j \mid y^{(i)}\big) .
+$$ {#eq-generative-classifiers-nb-loglik}
+
+Setting the derivatives to zero gives the maximum-likelihood estimates. They're counts:
+
+$$
+\begin{aligned}
+\phi_y &= \frac{1}{n} \sum_{i=1}^{n} \mathbb{1}\{y^{(i)} = 1\} , \\
+\phi_{j \mid y = 1} &= \frac{\sum_{i} \mathbb{1}\{x^{(i)}_j = 1 \text{ and } y^{(i)} = 1\}}{\sum_{i} \mathbb{1}\{y^{(i)} = 1\}} , \\
+\phi_{j \mid y = 0} &= \frac{\sum_{i} \mathbb{1}\{x^{(i)}_j = 1 \text{ and } y^{(i)} = 0\}}{\sum_{i} \mathbb{1}\{y^{(i)} = 0\}} .
+\end{aligned}
+$$ {#eq-generative-classifiers-nb-mle}
+
+$\phi_y$ is the fraction of training emails that are spam. $\phi_{j \mid y = 1}$ is the fraction of spam emails that contain word $j$. If it's small, word $j$ rarely appears in spam. Training is one pass over the data, counting, which takes $O(nd)$ time, or time proportional to the number of nonzero entries when $\mathbf{X}$ is stored as a sparse matrix.
+
+::: {.callout-note title="Derivation: why the estimates are counts" collapse="true"}
+Each parameter appears in its own terms of $\log L$ and nowhere else, so we can maximize one at a time. Take $\phi_{j \mid y = 1}$. It appears only in the terms for spam emails, $i$ with $y^{(i)} = 1$, through $\log P(x^{(i)}_j \mid y = 1) = x^{(i)}_j \log \phi_{j \mid y = 1} + (1 - x^{(i)}_j) \log(1 - \phi_{j \mid y = 1})$. If $c$ of the $n_1$ spam emails contain word $j$, those terms add up to $c \log \phi + (n_1 - c) \log(1 - \phi)$, with $\phi = \phi_{j \mid y = 1}$. That's a coin with $c$ heads in $n_1$ flips, and the derivative $c/\phi - (n_1 - c)/(1 - \phi)$ is zero at $\phi = c / n_1$. The same argument gives every other estimate.
+:::
+
+#### Making predictions
+
+To classify a new email, apply Bayes' rule with the naive product:
+
+$$
+P(y = 1 \mid \mathbf{x}) = \frac{\phi_y \prod_{j} P(x_j \mid y = 1)}{\phi_y \prod_{j} P(x_j \mid y = 1) + (1 - \phi_y) \prod_{j} P(x_j \mid y = 0)} .
+$$ {#eq-generative-classifiers-nb-posterior}
+
+In the Bernoulli model, *every* word in the vocabulary contributes a factor: $\phi_{j \mid y}$ if the email contains it, and $1 - \phi_{j \mid y}$ if it doesn't. The absence of a word is evidence too. An email without the word "unsubscribe" is a little less likely to be marketing.
+
+Don't compute these products as written. With a vocabulary of thousands of words, each product multiplies thousands of numbers below 1, and the result underflows: four hundred factors of 0.1 make $10^{-400}$, which is below the smallest number a 64-bit float can hold, so it comes out as exactly 0. Both classes get 0, and the posterior is $0/0$. Work with logarithms instead. Each class gets a score, $s_k = \log P(y = k) + \sum_j \log P(x_j \mid y = k)$, which is a sum of moderate negative numbers (the four hundred factors give $400 \log 0.1 = -921.0$). To turn scores into probabilities, subtract their log-sum-exp, $P(y = k \mid \mathbf{x}) = \exp\big(s_k - \log \sum_l e^{s_l}\big)$, computed stably by subtracting the largest score before exponentiating (@sec-linear-models). Practical implementations, scikit-learn's included, all work this way.
+
+```{python}
+#| include: false
+assert np.prod(np.full(400, 0.1)) == 0.0                      # underflows
+assert round(400 * np.log(0.1), 1) == -921.0
+assert 2 ** 6 - 1 == 63 and 2 * 6 + 1 == 13 and 2 * (2 ** 6 - 1) + 1 == 127
+assert int(50_000 * np.log10(2)) + 1 > 15_000                 # digits of 2^50,000
+# the multinomial example and the weight of 'free'
+assert np.isclose(0.2 * 0.2 * 0.1, 0.004) and np.isclose(0.05 ** 3, 0.000125) and np.isclose(0.004 / 0.000125, 32)
+assert round(np.log(2 / 0.5), 2) == 1.39
+```
+
+#### Naive Bayes is a linear classifier
+
+Look at the two-class log-odds, @eq-generative-classifiers-log-odds, with the naive product plugged in. The log of a product is a sum, one term per word:
+
+$$
+a(\mathbf{x}) = \log \frac{\phi_y}{1 - \phi_y} + \sum_{j=1}^{d} \Big[ x_j \log \frac{\phi_{j \mid y = 1}}{\phi_{j \mid y = 0}} + (1 - x_j) \log \frac{1 - \phi_{j \mid y = 1}}{1 - \phi_{j \mid y = 0}} \Big] .
+$$
+
+Each $x_j$ is 0 or 1, and it appears only to the first power. Collect the terms, and $a(\mathbf{x}) = \mathbf{w}^\top \mathbf{x} + b$, with one weight per word,
+
+$$
+w_j = \log \frac{\phi_{j \mid y = 1} \big(1 - \phi_{j \mid y = 0}\big)}{\phi_{j \mid y = 0} \big(1 - \phi_{j \mid y = 1}\big)} ,
+\qquad
+b = \log \frac{\phi_y}{1 - \phi_y} + \sum_{j=1}^{d} \log \frac{1 - \phi_{j \mid y = 1}}{1 - \phi_{j \mid y = 0}} .
+$$
+
+Each weight compares the evidence of the word being present with the evidence of it being absent. For *free* in the worked example of @sec-generative-classifiers-example, presence multiplies the odds of spam by 2 and absence by $\tfrac{1}{2}$, so $w_{\text{free}} = \log(2 / \tfrac{1}{2}) = \log 4 = 1.39$. So $P(y = 1 \mid \mathbf{x}) = \sigma(\mathbf{w}^\top \mathbf{x} + b)$: once again, the form of logistic regression. Naive Bayes and logistic regression are a matched pair. Both are linear classifiers with a logistic posterior on the same features. Naive Bayes fits the weights generatively, by counting each word in each class separately. Logistic regression fits them discriminatively, all together, by maximizing the conditional likelihood. That's why @sec-linear-models called Naive Bayes the generative cousin of logistic regression, and it's the pair that Ng and Jordan compared [@ng2001discriminative].
+
+There's an even easier way to read the formula, in odds instead of log-odds. Exponentiate @eq-generative-classifiers-log-odds:
+
+$$
+\text{posterior odds} = \text{prior odds} \times \prod_{j=1}^{d} (\text{likelihood ratio of word } j) .
+$$
+
+Each word multiplies the odds of spam by its *likelihood ratio*: $\phi_{j \mid y = 1} / \phi_{j \mid y = 0}$ if the email contains it, and $(1 - \phi_{j \mid y = 1}) / (1 - \phi_{j \mid y = 0})$ if it doesn't. A word three times as common in spam as in legitimate email triples the odds of spam. That's how we'll classify an email by hand in @sec-generative-classifiers-example.
+
+### Laplace smoothing {#sec-generative-classifiers-laplace}
+
+The estimates in @eq-generative-classifiers-nb-mle have a dangerous flaw. A count of zero gives a probability of zero, and a single zero factor makes the whole product zero. It bites in two ways.
+
+**A word that no training email contains.** This can happen when the vocabulary comes from somewhere other than the training data, such as a dictionary, or when a word is added to the vocabulary later. Say the word "cater" is in the vocabulary but in none of the training emails. Then $\phi_{\text{cater} \mid y = 1} = 0/n_1 = 0$ and $\phi_{\text{cater} \mid y = 0} = 0/n_0 = 0$. The first email containing "cater" gets $P(\mathbf{x} \mid y = 1) = 0$ and $P(\mathbf{x} \mid y = 0) = 0$, so the evidence, @eq-generative-classifiers-evidence, is 0 too, and the posterior is $0/0$. The model can't make a prediction at all, and in log space it computes $-\infty - (-\infty)$, which is NaN. (If you build the vocabulary from the training emails themselves, every word appears at least once, so this case can't happen. The next one still can.)
+
+**A word seen in only one class.** Suppose "meeting" appears in some legitimate training emails but in no spam. Then $\phi_{\text{meeting} \mid y = 1} = 0$, and every email that contains "meeting" gets $P(y = 1 \mid \mathbf{x}) = 0$ exactly, however spammy the rest of it is. One word vetoes all the other evidence. This isn't a rare corner case. In text, most words are rare, so most words are missing from one class or the other in any training set.
+
+The root problem is concluding that something is impossible because you haven't seen it yet.
+
+#### The coin
+
+Strip the problem down to one coin. You want its probability of heads, $\phi$. You flip it $n$ times. Each flip is a Bernoulli variable, so the likelihood of the flips is a product like $(1 - \phi)(1 - \phi)\cdots\phi = \phi^{\text{heads}} (1 - \phi)^{\text{tails}}$, and maximizing it gives the fraction of heads:
+
+$$
+\hat{\phi} = \frac{\text{heads}}{\text{heads} + \text{tails}} .
+$$
+
+Flip it three times and get three tails. The estimate is $\hat{\phi} = 0$: this coin can never land heads. After three flips? That's absurdly confident.
+
+**Laplace smoothing** fixes this by pretending you saw one extra head and one extra tail:
+
+$$
+\hat{\phi} = \frac{\text{heads} + 1}{\text{heads} + \text{tails} + 2} .
+$$ {#eq-generative-classifiers-laplace}
+
+Three tails and no heads now give $(0 + 1)/(0 + 3 + 2) = 1/5 = 0.2$. The 2 in the denominator matters: we added one imaginary flip for *each* of the two outcomes, so the estimates of heads and tails still add up to 1, $\tfrac{1}{5} + \tfrac{4}{5} = 1$. With no flips at all, the estimate is $1/2$. With plenty of flips, the extra counts hardly matter: 300 heads in 1,000 flips gives $301/1{,}002 = 0.3004$ instead of $0.3$. So smoothing matters most when there's little data. In text there is always little data, for the rare words, so you always smooth.
+
+The general rule, for a feature with $q$ possible values: add 1 to each value's count, and $q$ to the total, $\hat{P}(\text{value } v) = (\text{count}_v + 1)/(N + q)$. The probabilities still add up to 1, because $\sum_v (\text{count}_v + 1) = N + q$.
+
+For the Bernoulli Naive Bayes model, each feature has two values, so
+
+$$
+\phi_{j \mid y = 1} = \frac{\sum_{i} \mathbb{1}\{x^{(i)}_j = 1 \text{ and } y^{(i)} = 1\} + 1}{\sum_{i} \mathbb{1}\{y^{(i)} = 1\} + 2} ,
+$$ {#eq-generative-classifiers-nb-laplace}
+
+and the same for $\phi_{j \mid y = 0}$. The class prior $\phi_y$ is usually left unsmoothed, because both classes normally have plenty of examples.
+
+Now no estimate is ever exactly 0 or 1, and the two failures go away. The word seen only in legitimate email still pushes toward "legitimate", but it can be outvoted. And the word no training email contains gets $\phi_{j \mid y = 1} = 1/(n_1 + 2)$ and $\phi_{j \mid y = 0} = 1/(n_0 + 2)$. With equally many examples in each class, these are equal, so the word multiplies both classes by the same factor, and it cancels: a word you've never seen carries no evidence either way, which is the right behavior. With unbalanced classes, though, it doesn't cancel. With 100 spam and 10,000 legitimate training emails, a never-seen word multiplies the odds of spam by $10{,}002/102 = 98$, a strong vote for the smaller class based on nothing at all. That's one more reason to build the vocabulary from the training data, which leaves such words out.
+
+A common generalization adds $\alpha$ instead of 1 to each count, and $q\alpha$ to the total. It's called *additive* or *Lidstone* smoothing, and Laplace smoothing is the case $\alpha = 1$. Treat $\alpha$ as a hyperparameter and tune it with cross-validation (@sec-model-evaluation). scikit-learn's Naive Bayes classes call it `alpha` and set it to 1 by default.
+
+```{python}
+#| include: false
+assert Fr(0 + 1, 0 + 3 + 2) == Fr(1, 5) and Fr(1, 5) + Fr(4, 5) == 1
+assert round(301 / 1002, 4) == 0.3004
+# (count + 1) / (N + q) sums to 1 for any counts
+for counts in ([0, 0, 3], [5, 1, 0, 0], [2, 2]):
+    assert sum(Fr(c + 1, sum(counts) + len(counts)) for c in counts) == 1
+```
+
+::: {.callout-note title="Going deeper: smoothing is a prior" collapse="true"}
+My handwritten notes describe the $+1$ as "adding a prior", and that's exactly right. Before flipping the coin, suppose you believe every value of $\phi$ between 0 and 1 is equally likely: a uniform prior, which is the Beta distribution $\operatorname{Beta}(1, 1)$. After $h$ heads and $t$ tails, Bayes' rule gives the posterior $\operatorname{Beta}(h + 1, t + 1)$, whose mean is $(h + 1)/(h + t + 2)$, Laplace's estimate. (Laplace used this *rule of succession* to estimate the chance that the sun rises tomorrow.) The same estimate is also the most probable value, the MAP estimate, under a $\operatorname{Beta}(2, 2)$ prior. Additive smoothing with $\alpha$ is the posterior mean under $\operatorname{Beta}(\alpha, \alpha)$, and for a feature with $q$ values the prior is a Dirichlet distribution. @sec-estimation-optim compares MAP and maximum-likelihood estimates in general.
+:::
+
+### Other kinds of Naive Bayes {#sec-generative-classifiers-nb-variants}
+
+The naive assumption doesn't care what distribution each feature follows. Pick the one that suits the feature, and the rest of the method stays the same.
+
+**Multinomial Naive Bayes for word counts.** The Bernoulli model records only whether a word appears. The *multinomial* model treats an email as a sequence of words, each drawn independently from the class's own distribution over the vocabulary. Its parameters are $\phi_{w \mid y}$, the probability that a word drawn from a class-$y$ email is $w$, and they add up to 1 over the vocabulary.
+
+Here's how the two models read the same email. Say spam's distribution gives *free* a probability of 0.2 and *money* 0.1, and legitimate mail's gives each of them 0.05. Take the email "free free money". The multinomial model multiplies one factor per word *occurrence*: $0.2 \times 0.2 \times 0.1 = 0.004$ for spam and $0.05^3 = 0.000125$ for legitimate mail, a likelihood ratio of 32. The second *free* counts again. The Bernoulli model would see only that *free* and *money* are present. (Strictly, a factor for the number of possible word orders multiplies both likelihoods, but it's the same for both classes and cancels.)
+
+The estimates count words rather than emails: $\phi_{w \mid y}$ is the number of times $w$ appears in all class-$y$ training emails, divided by the total number of words in them. With Laplace smoothing, it's $(\text{count}_w + 1)/(N_y + \lvert V \rvert)$, where $N_y$ is the total word count of class $y$ and $\lvert V \rvert$ is the vocabulary size, the $d$ of the Bernoulli model.
+
+Two things differ from the Bernoulli model. A word that appears three times counts three times. And absent words contribute nothing, so an email's score depends only on the words it contains. On text the multinomial model usually wins, especially with large vocabularies, while the Bernoulli model can do well with small ones [@mccallum1998comparison]. scikit-learn's documentation also suggests trying the Bernoulli model on short documents. It's linear too, with weight $\log(\phi_{w \mid y = 1} / \phi_{w \mid y = 0})$ on each word's count. In scikit-learn, these are `MultinomialNB` and `BernoulliNB`.
+
+**Gaussian Naive Bayes for continuous features.** Give each feature, within each class, its own one-dimensional Gaussian: $x_j \mid y = k \sim \mathcal{N}(\mu_{jk}, \sigma^2_{jk})$. The product of independent Gaussians is a multivariate Gaussian with a *diagonal* covariance, so this is QDA with a diagonal covariance matrix for each class. Each class has its own variances, so the boundary is quadratic in general. It's linear only if the variances are the same in both classes. Gaussian Naive Bayes estimates $2d$ numbers per class instead of QDA's $d + d(d + 1)/2$, so it copes with many features and few examples.
+
+**Categorical and mixed features.** A feature with a few categories, such as the day of the week, gets a categorical distribution per class, with Laplace smoothing as $(\text{count} + 1)/(N + q)$ for $q$ categories (`CategoricalNB`). Because the log-likelihood is a sum over features, you can mix types: Gaussians for the numeric features, coin flips for the binary ones, categorical distributions for the categories. Each feature adds its own term to each class's score. scikit-learn has no single class for this, but you can add up the scores yourself; if they come from separately fitted models, count the log prior only once. Another option is to cut a numeric feature that's far from Gaussian into bins and treat the bin as a category.
+
+::: {.callout-note title="Going deeper: complement Naive Bayes" collapse="true"}
+Multinomial Naive Bayes estimates each class's word distribution from that class's emails alone, so a small class gets noisy estimates. *Complement* Naive Bayes estimates, for each class, the word distribution of all the *other* classes, its complement, which uses more data per estimate. It then assigns a document to the class whose complement fits it worst. Rennie and colleagues proposed it with a few other fixes, such as normalizing the weights, and found it much more competitive on text classification, especially with imbalanced classes [@rennie2003tackling]. scikit-learn implements it as `ComplementNB`.
+:::
+
+### Why Naive Bayes works, and where it fails {#sec-generative-classifiers-nb-why}
+
+If the naive assumption is almost always false, why does Naive Bayes classify so well? Two reasons.
+
+**A classifier only needs the right winner.** To get the class right, the true class's score only has to come out on top. It doesn't have to be the right size. Correlated features distort the scores, but they often distort them in a way that leaves the winner unchanged. Domingos and Pazzani showed that Naive Bayes can be the best possible classifier under the 0-1 loss (the loss that counts each mistake as 1) even in some problems where the independence assumption is badly violated [@domingos1997optimality].
+
+**It has few parameters, so it has low variance.** Each parameter is a simple count, estimated well from little data. That's the generative side of Ng and Jordan's two regimes: on small training sets, Naive Bayes often beats logistic regression [@ng2001discriminative].
+
+Where it fails is the probabilities. When features are correlated, Naive Bayes counts the same evidence more than once. Take an extreme case. Suppose the word "win" multiplies the odds of spam by 4, and you accidentally include it in the features three times. Each copy multiplies the odds by 4, so together they multiply them by 64 instead of 4. Correlated features act like partial copies: "click" and "here" each multiply the odds, though they carry largely the same information. With enough such pairs, the posterior odds become huge or tiny, and the probabilities pile up near 0 and 1. The ranking of the emails may still be good, but a predicted 99.9% doesn't mean 99.9%.
+
+Let's watch it happen on real data. The breast cancer dataset that ships with scikit-learn describes 569 tumors with 30 measurements, and some of them nearly duplicate each other. The radius, perimeter and area of a cell nucleus measure its size three ways, and each comes twice: as the average over the nuclei in the image ("mean") and as the average of the three largest ("worst"). We'll train Gaussian Naive Bayes and logistic regression on one size feature, then three, then all six:
+
+```{python}
+#| label: generative-classifiers-double-counting
+import numpy as np
+from sklearn.datasets import load_breast_cancer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import log_loss
+from sklearn.model_selection import train_test_split
+from sklearn.naive_bayes import GaussianNB
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+data = load_breast_cancer()
+X_bc, y_bc = data.data, data.target
+# Hold out 30% for testing; stratify keeps the same share of
+# malignant tumors in both parts
+X_tr, X_te, y_tr, y_te = train_test_split(
+    X_bc, y_bc, test_size=0.3, random_state=0, stratify=y_bc)
+
+# Columns 0, 2, 3: mean radius, perimeter, area; 20, 22, 23: "worst"
+feature_sets = {"1 size feature": [0], "3 size features": [0, 2, 3],
+                "6 size features": [0, 2, 3, 20, 22, 23]}
+# Fit both models on each feature set and score them on the test
+# set; results keeps the numbers for the discussion below
+results = {}
+for name, cols in feature_sets.items():
+    nb = GaussianNB().fit(X_tr[:, cols], y_tr)
+    # Regularized logistic regression needs comparable scales
+    lr = make_pipeline(StandardScaler(), LogisticRegression())
+    lr.fit(X_tr[:, cols], y_tr)
+    for model_name, model in [("naive Bayes", nb), ("logistic", lr)]:
+        p = model.predict_proba(X_te[:, cols])[:, 1]
+        extreme = np.mean((p < 0.001) | (p > 0.999))  # near 0 or 1
+        acc, ll = np.mean((p > 0.5) == y_te), log_loss(y_te, p)
+        results[name, model_name] = (acc, ll, extreme)
+        print(f"{name:16s} {model_name:12s} accuracy {acc:.3f}  "
+              f"log loss {ll:.3f}  extreme {extreme:.0%}")
+```
+
+```{python}
+#| include: false
+corr_size = np.corrcoef(X_bc[:, [0, 2, 3]].T)
+assert corr_size.min() > 0.98                                          # near-duplicates
+assert X_bc.shape == (569, 30) and len(y_te) == 171
+nb1, nb3, nb6 = (results[k, "naive Bayes"] for k in feature_sets)
+lr1, lr3, lr6 = (results[k, "logistic"] for k in feature_sets)
+assert nb6[1] > nb1[1] + 0.05                                          # NB's log loss climbs, 1 -> 6 features
+assert nb6[2] > nb1[2] + 0.5                                           # most predictions become extreme
+assert abs(nb3[0] - nb1[0]) < 0.035                                    # "barely changes" its accuracy
+assert lr6[1] < nb6[1] / 2 and lr6[1] <= lr1[1]                         # logistic regression doesn't suffer
+assert lr6[2] < nb6[2] / 3
+```
+
+Adding near-copies of the same measurement barely changes Naive Bayes's accuracy: `{python} pct(nb1[0])` with one size feature and `{python} pct(nb3[0])` with three. But its log loss, which punishes confident mistakes (@sec-metrics-imbalance), climbs from `{python} num(nb1[1])` with one size feature to `{python} num(nb6[1])` with all six (`{python} num(nb3[1])` with three). The share of its predictions below 0.1% or above 99.9% grows from `{python} pct(nb1[2], 0)` to `{python} pct(nb6[2], 0)`. (Even with one feature a few predictions are that extreme, and rightly: a very large tumor sits far out in the narrow bell curve of the benign class, so it's almost certainly malignant. And with all six features the accuracy is `{python} pct(nb6[0])`: the "worst" values carry some information of their own, so it isn't pure double counting.) Logistic regression fits its weights jointly, so it can split the credit among redundant features instead of counting them again. With all six size features its log loss is `{python} num(lr6[1])`, and only `{python} pct(lr6[2], 0)` of its predictions are that extreme.
+
+So if you need Naive Bayes's probabilities, and not just its predicted classes, calibrate them on held-out data with Platt scaling or isotonic regression (@sec-metrics-imbalance), or drop redundant features first. One practical catch: with thousands of words, many of Naive Bayes's probabilities come out as exactly 0 or 1 in floating point, and no calibrator can separate tied values. Calibrate its log-odds instead, the difference between the two columns of `predict_joint_log_proba`. Long documents make the problem worse, because in the multinomial model the log-odds grow with the number of words; Rennie and colleagues normalize for document length [@rennie2003tackling]. scikit-learn's own documentation warns against taking Naive Bayes's `predict_proba` outputs too seriously, even though its predicted classes are often good.
+
+## Worked example {#sec-generative-classifiers-example}
+
+Let's build a tiny spam filter by hand. The vocabulary has six words: *free*, *win*, *money*, *meeting*, *lunch* and *prize*. The training set has eight emails, four spam and four legitimate. Each row shows which vocabulary words the email contains:
+
+| # | Email | free | win | money | meeting | lunch | prize | Spam? |
+|---|---|---|---|---|---|---|---|---|
+| 1 | "Win free money!" | 1 | 1 | 1 | 0 | 0 | 0 | yes |
+| 2 | "Free money inside" | 1 | 0 | 1 | 0 | 0 | 0 | yes |
+| 3 | "Win money fast" | 0 | 1 | 1 | 0 | 0 | 0 | yes |
+| 4 | "Win a free cruise" | 1 | 1 | 0 | 0 | 0 | 0 | yes |
+| 5 | "Meeting moved to lunch" | 0 | 0 | 0 | 1 | 1 | 0 | no |
+| 6 | "Meeting about the money" | 0 | 0 | 1 | 1 | 0 | 0 | no |
+| 7 | "Lunch tomorrow?" | 0 | 0 | 0 | 0 | 1 | 0 | no |
+| 8 | "Free for a meeting?" | 1 | 0 | 0 | 1 | 0 | 0 | no |
+
+Words outside the vocabulary, like "inside" and "cruise", are ignored. "Prize" is in the vocabulary, say because it came from a list of known spam words, but no training email contains it.
+
+**Step 1: count.** Half the emails are spam, so $\phi_y = 4/8 = 1/2$. For each word, count the spam and legitimate emails that contain it, then turn the counts into estimates of $\phi_{j \mid \text{spam}}$ and $\phi_{j \mid \text{legit}}$: raw, without smoothing (count out of 4), and with Laplace smoothing ($(\text{count} + 1)/(4 + 2)$):
+
+| Word | Spam emails with it | Legit emails with it | Spam, raw | Legit, raw | Spam, Laplace | Legit, Laplace |
+|------|------|------|-----|-----|-----|-----|
+| free | 3 | 1 | 3/4 | 1/4 | 4/6 | 2/6 |
+| win | 3 | 0 | 3/4 | 0 | 4/6 | 1/6 |
+| money | 3 | 1 | 3/4 | 1/4 | 4/6 | 2/6 |
+| meeting | 0 | 3 | 0 | 3/4 | 1/6 | 4/6 |
+| lunch | 0 | 2 | 0 | 2/4 | 1/6 | 3/6 |
+| prize | 0 | 0 | 0 | 0 | 1/6 | 1/6 |
+
+**Step 2: classify without smoothing.** A new email arrives: "Free money! Book a meeting." It contains *free*, *money* and *meeting*, and not *win*, *lunch* or *prize*. In the Bernoulli model every word contributes a factor, $\phi$ if present and $1 - \phi$ if absent:
+
+$$
+P(\mathbf{x} \mid \text{spam}) = \tfrac{3}{4} \cdot \big(1 - \tfrac{3}{4}\big) \cdot \tfrac{3}{4} \cdot 0 \cdot (1 - 0) \cdot (1 - 0) = 0 ,
+\qquad
+P(\mathbf{x} \mid \text{legit}) = \tfrac{1}{4} \cdot 1 \cdot \tfrac{1}{4} \cdot \tfrac{3}{4} \cdot \big(1 - \tfrac{2}{4}\big) \cdot 1 = \tfrac{3}{128} .
+$$
+
+The word *meeting* never appeared in spam, so the spam likelihood is exactly 0, and the model says $P(\text{spam} \mid \mathbf{x}) = 0$: certainly legitimate. "Free money" counted for nothing. That's the one-word veto from @sec-generative-classifiers-laplace.
+
+**Step 3: classify with smoothing.** Now use the likelihood ratios from @sec-generative-classifiers-naive-bayes. Each word multiplies the odds of spam by its spam factor divided by its legitimate factor:
+
+| Word | In the email? | Spam factor | Legitimate factor | Ratio |
+|---|---|---|---|---|
+| free | yes | 4/6 | 2/6 | 2 |
+| win | no | 2/6 | 5/6 | 2/5 |
+| money | yes | 4/6 | 2/6 | 2 |
+| meeting | yes | 1/6 | 4/6 | 1/4 |
+| lunch | no | 5/6 | 3/6 | 5/3 |
+| prize | no | 5/6 | 5/6 | 1 |
+
+The prior odds are $1$, since the classes are equally common. Multiply everything:
+
+$$
+\text{posterior odds} = 1 \times 2 \times \tfrac{2}{5} \times 2 \times \tfrac{1}{4} \times \tfrac{5}{3} \times 1 = \tfrac{40}{60} = \tfrac{2}{3} ,
+\qquad
+P(\text{spam} \mid \mathbf{x}) = \frac{2/3}{1 + 2/3} = \tfrac{2}{5} = 0.4 ,
+$$
+
+using the rule from @sec-generative-classifiers-two-ways that odds of $o$ mean a probability of $o/(1 + o)$.
+
+The table tells the story. *Free* and *money* each double the odds of spam, and *meeting* divides them by 4. The missing *win*, common in spam, pulls the odds down, and the missing *lunch*, common in legitimate mail, pushes them up. *Prize* has the same factor in both classes, so it doesn't matter. The smoothed model says 40% spam: a mixed email, with no single word holding a veto.
+
+**Step 4: an unseen word.** Try "You win a prize": *win* and *prize* present, the rest absent. Without smoothing, $\phi_{\text{win} \mid \text{legit}} = 0$ makes the legitimate likelihood 0, and $\phi_{\text{prize} \mid \text{spam}} = 0$ makes the spam likelihood 0: the posterior is $0/0$. With smoothing, the ratios are $\tfrac{1}{2}$ (no *free*), 4 (*win*), $\tfrac{1}{2}$ (no *money*), $\tfrac{5}{2}$ (no *meeting*), $\tfrac{5}{3}$ (no *lunch*) and 1 (*prize*). Their product is $\tfrac{25}{6}$, so $P(\text{spam} \mid \mathbf{x}) = \tfrac{25}{6} / \tfrac{31}{6} = \tfrac{25}{31} = 0.81$. The unseen word cancels, and *win* does the work.
+
+Now let's check this with scikit-learn's `BernoulliNB`, whose `alpha=1.0` is Laplace smoothing:
+
+```{python}
+#| label: generative-classifiers-example
+import numpy as np
+from sklearn.naive_bayes import BernoulliNB
+
+vocab = ["free", "win", "money", "meeting", "lunch", "prize"]
+emails = [  # the vocabulary words each training email contains
+    {"free", "win", "money"}, {"free", "money"}, {"win", "money"},
+    {"free", "win"},                                      # 4 spam
+    {"meeting", "lunch"}, {"meeting", "money"}, {"lunch"},
+    {"free", "meeting"},                                  # 4 legitimate
+]
+y_mail = np.array([1, 1, 1, 1, 0, 0, 0, 0])               # 1 = spam
+
+def to_vector(words):
+    """Binary bag of words: 1 where a vocabulary word is present."""
+    return np.array([int(w in words) for w in vocab])
+
+X_mail = np.array([to_vector(e) for e in emails])
+new_mail = np.array([to_vector({"free", "money", "meeting"}),
+                     to_vector({"win", "prize"})])
+
+nb = BernoulliNB(alpha=1.0).fit(X_mail, y_mail)  # Laplace smoothing
+# feature_log_prob_ holds log(phi); row 1 is the spam class
+print("phi given spam: ", np.exp(nb.feature_log_prob_[1]).round(3))
+print("phi given legit:", np.exp(nb.feature_log_prob_[0]).round(3))
+p_spam = nb.predict_proba(new_mail)[:, 1]  # column 1 = class 1, spam
+print("P(spam | new emails):", p_spam.round(3))
+
+# No smoothing at all. errstate silences NumPy's log(0) warnings.
+with np.errstate(divide="ignore"):
+    unsmoothed = BernoulliNB(alpha=0.0).fit(X_mail, y_mail)
+    print("without smoothing:   ",
+          unsmoothed.predict_proba(new_mail)[:, 1])
+```
+
+```{python}
+#| include: false
+assert np.isclose(nb.predict_proba(new_mail)[0, 1], 0.4) and np.isclose(nb.predict_proba(new_mail)[1, 1], 25 / 31)
+assert round(25 / 31, 2) == 0.81
+np.testing.assert_allclose(np.exp(nb.feature_log_prob_[1]), [4 / 6, 4 / 6, 4 / 6, 1 / 6, 1 / 6, 1 / 6])
+np.testing.assert_allclose(np.exp(nb.feature_log_prob_[0]), [2 / 6, 1 / 6, 2 / 6, 4 / 6, 3 / 6, 1 / 6])
+assert np.all(np.isnan(unsmoothed.predict_proba(new_mail)))
+# The hand calculations, exactly
+mle_spam = Fr(3, 4) * Fr(1, 4) * Fr(3, 4) * 0 * 1 * 1
+mle_legit = Fr(1, 4) * 1 * Fr(1, 4) * Fr(3, 4) * Fr(1, 2) * 1
+assert mle_spam == 0 and mle_legit == Fr(3, 128)
+odds_a = Fr(1) * 2 * Fr(2, 5) * 2 * Fr(1, 4) * Fr(5, 3) * 1
+assert odds_a == Fr(2, 3) and odds_a / (1 + odds_a) == Fr(2, 5)
+odds_b = Fr(1, 2) * 4 * Fr(1, 2) * Fr(5, 2) * Fr(5, 3) * 1
+assert odds_b == Fr(25, 6) and odds_b / (1 + odds_b) == Fr(25, 31)
+# The ratio table: present words use phi, absent words 1 - phi
+s, l = [Fr(4, 6), Fr(4, 6), Fr(4, 6), Fr(1, 6), Fr(1, 6), Fr(1, 6)], [Fr(2, 6), Fr(1, 6), Fr(2, 6), Fr(4, 6), Fr(3, 6), Fr(1, 6)]
+present = [1, 0, 1, 1, 0, 0]
+ratios = [(s[j] if present[j] else 1 - s[j]) / (l[j] if present[j] else 1 - l[j]) for j in range(6)]
+assert ratios == [2, Fr(2, 5), 2, Fr(1, 4), Fr(5, 3), 1]
+```
+
+scikit-learn agrees: 0.4 and 0.806. Without smoothing, it returns NaN for both emails, even the first, where our hand calculation gave an exact 0. Its fast formula multiplies each absent word's count of zero by the log of a zero probability, $0 \times (-\infty)$, which is NaN in floating point. Either way, the unsmoothed model is unusable.
+
+## In code {#sec-generative-classifiers-code}
+
+### GDA from scratch
+
+Here's GDA as you might write it in an interview: fit by counting and averaging, then turn the parameters into the logistic weights of @eq-generative-classifiers-gda-theta. We'll run it on the six points and classify $(3, 4)$:
+
+```{python}
+#| label: generative-classifiers-gda-scratch
+import numpy as np
+from scipy.special import expit       # the sigmoid, 1 / (1 + e^-z)
+
+def fit_gda(X, y):
+    """Fit GDA by maximum likelihood: return phi, mu0, mu1, Sigma."""
+    phi = np.mean(y == 1)                   # fraction of class 1
+    mu0 = X[y == 0].mean(axis=0)            # average of each class
+    mu1 = X[y == 1].mean(axis=0)
+    # Subtract from each example the mean of its own class.
+    # y[:, None] turns y into a column, so each row picks a mean.
+    R = X - np.where(y[:, None] == 1, mu1, mu0)
+    # R.T @ R adds up the outer products of the rows of R
+    Sigma = R.T @ R / len(y)                # pooled covariance, / n
+    return phi, mu0, mu1, Sigma
+
+def gda_weights(phi, mu0, mu1, Sigma):
+    """The logistic weights theta and intercept theta0 GDA implies."""
+    # Solving Sigma theta = mu1 - mu0 is faster and more accurate
+    # than computing the inverse of Sigma
+    theta = np.linalg.solve(Sigma, mu1 - mu0)
+    midpoint = (mu0 + mu1) / 2
+    theta0 = -theta @ midpoint + np.log(phi / (1 - phi))
+    return theta, theta0
+
+X6 = np.array([[1, 1], [2, 3], [3, 2], [4, 3], [5, 5], [6, 4]], float)
+y6 = np.array([0, 0, 0, 1, 1, 1])
+phi, mu0, mu1, Sigma = fit_gda(X6, y6)
+theta, theta0 = gda_weights(phi, mu0, mu1, Sigma)
+print("Sigma =", Sigma.round(3).tolist())
+print("theta =", theta.round(3), " theta0 =", round(theta0, 3))
+x_new = np.array([3.0, 4.0])
+print("P(y = 1 | (3, 4)) =", expit(theta @ x_new + theta0).round(3))
+```
+
+It reproduces the hand calculation: $\boldsymbol{\theta} = (4, 1)$, $\theta_0 = -17$, and a probability of 0.269 for $(3, 4)$.
+
+### With scikit-learn
+
+scikit-learn's `LinearDiscriminantAnalysis` fits the same model. For two classes its `coef_` and `intercept_` are $\boldsymbol{\theta}$ and $\theta_0$, and `decision_function` returns the log-odds. Let's compare it with logistic regression on the same six points:
+
+```{python}
+#| label: generative-classifiers-gda-sklearn
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+from sklearn.linear_model import LogisticRegression
+
+lda = LinearDiscriminantAnalysis().fit(X6, y6)
+print("LDA:", lda.coef_[0].round(3), lda.intercept_.round(3),
+      lda.predict_proba([[3.0, 4.0]])[0, 1].round(3))
+
+from sklearn.svm import SVC
+
+def angle(v):
+    """Direction of a 2-D vector, in degrees from the x1 axis."""
+    return np.degrees(np.arctan2(v[1], v[0]))
+
+# The six points are separable, so logistic regression's weights
+# keep growing as regularization weakens (larger C)
+for C in [1.0, 100.0, 10_000.0]:
+    lr = LogisticRegression(C=C, max_iter=100_000).fit(X6, y6)
+    w = lr.coef_[0]
+    print(f"logistic, C = {C:>6,.0f}: weights {w.round(2)}, "
+          f"angle {angle(w):.1f} degrees")
+# A linear SVM with a huge C finds the maximum-margin line
+svm = SVC(kernel="linear", C=1e6).fit(X6, y6)
+print(f"SVM angle {angle(svm.coef_[0]):.1f}, "
+      f"GDA angle {angle(theta):.1f} degrees")
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(Sigma, S6) ; np.testing.assert_allclose(theta, [4, 1], atol=1e-12) ; assert np.isclose(theta0, -17)
+np.testing.assert_allclose(lda.coef_[0], [4, 1], atol=1e-9) ; assert np.isclose(lda.intercept_[0], -17)
+assert np.isclose(lda.predict_proba([[3.0, 4.0]])[0, 1], expit(-1))
+assert np.isclose(lda.decision_function([[3.0, 4.0]])[0], -1)
+lr_angles, lr_norms = [], []
+for C in [1.0, 100.0, 10_000.0]:
+    w_c = LogisticRegression(C=C, max_iter=100_000).fit(X6, y6).coef_[0]
+    lr_angles.append(angle(w_c)) ; lr_norms.append(np.linalg.norm(w_c))
+assert all(a < b for a, b in zip(lr_norms, lr_norms[1:]))           # weights keep growing
+assert all(a < b for a, b in zip(lr_angles, lr_angles[1:]))         # and keep turning ...
+assert 25 < lr_angles[0] < 35 and 33 < lr_angles[-1] < 45            # from about 30 toward 45 degrees
+assert abs(angle(svm.coef_[0]) - 45) < 0.01 and round(angle(theta)) == 14
+```
+
+LDA matches our code exactly. Logistic regression is a different story. As $C$ grows and the regularization fades, its weights keep growing, because on separable data every increase makes its predictions more confident. Its direction keeps turning too, from about 30 degrees at $C = 1$ toward 45 degrees, the direction of the maximum-margin line that a support vector machine draws (@sec-kernels-svm). GDA's $\boldsymbol{\theta}$ sits at 14 degrees. Both models separate the six points perfectly, but they disagree about where the boundary should go, because they optimize different things.
+
+### Naive Bayes from scratch, in log space
+
+This is the Bernoulli model with additive smoothing, written the way a real implementation works: every probability is stored as a log, and the scores are normalized with log-sum-exp.
+
+```{python}
+#| label: generative-classifiers-nb-scratch
+from scipy.special import logsumexp
+
+def fit_bernoulli_nb(X, y, alpha=1.0):
+    """Count words per class, with additive smoothing; return logs."""
+    classes = np.unique(y)
+    log_prior = np.log([np.mean(y == k) for k in classes])
+    # phi[k, j] = P(x_j = 1 | y = k) = (count + alpha) / (n_k + 2 alpha)
+    phi = np.array([(X[y == k].sum(axis=0) + alpha)
+                    / (np.sum(y == k) + 2 * alpha) for k in classes])
+    # log1p(-phi) is log(1 - phi), computed accurately
+    return classes, log_prior, np.log(phi), np.log1p(-phi)
+
+def predict_proba_nb(X, model):
+    """Posterior probability of each class, for each row of X."""
+    _, log_prior, log_phi, log_not_phi = model
+    # Score of class k: log prior + sum over all words of
+    # log phi (word present) or log(1 - phi) (word absent).
+    # Shapes: (n, d) @ (d, K) -> (n, K), one score per row and class
+    scores = log_prior + X @ log_phi.T + (1 - X) @ log_not_phi.T
+    # Subtracting each row's log-sum-exp turns scores into
+    # probabilities without exponentiating a huge negative number;
+    # keepdims keeps the result a column, so it broadcasts by row
+    return np.exp(scores - logsumexp(scores, axis=1, keepdims=True))
+
+model = fit_bernoulli_nb(X_mail, y_mail)
+print(predict_proba_nb(new_mail, model)[:, 1].round(3))
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(predict_proba_nb(new_mail, model), nb.predict_proba(new_mail), atol=1e-12)
+# On a bigger random binary dataset, with several alphas and three classes, it matches scikit-learn too
+rng_nb = np.random.default_rng(0)
+X_rb = (rng_nb.uniform(size=(300, 40)) < rng_nb.uniform(0.02, 0.5, 40)).astype(float)
+y_rb = rng_nb.integers(0, 3, 300)
+for alpha in (0.1, 0.5, 1.0, 2.0):
+    ours = predict_proba_nb(X_rb, fit_bernoulli_nb(X_rb, y_rb, alpha))
+    theirs = BernoulliNB(alpha=alpha).fit(X_rb, y_rb).predict_proba(X_rb)
+    np.testing.assert_allclose(ours, theirs, atol=1e-10)
+```
+
+It matches `BernoulliNB`. (We also checked it off the page, on a larger random dataset with three classes and several values of `alpha`.)
+
+### A text classifier with scikit-learn
+
+In practice you don't build the word vectors by hand. `CountVectorizer` splits each text into words, builds the vocabulary from the training texts, and counts each word. `MultinomialNB` then fits the multinomial model of @sec-generative-classifiers-nb-variants on the counts. A pipeline chains the two:
+
+```{python}
+#| label: generative-classifiers-text
+from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.naive_bayes import MultinomialNB
+from sklearn.pipeline import make_pipeline
+
+spam = ["win a free prize now", "free money, click here to claim",
+        "claim your free cruise today",
+        "you won cash, click to claim your prize",
+        "cheap loans, free quote, act now",
+        "win money fast with this limited offer"]
+legit = ["are we still meeting for lunch today",
+         "here are the notes from the meeting",
+         "can you review my code before lunch",
+         "the build failed again, can you take a look",
+         "money for the team lunch is in the shared drive",
+         "let's move the meeting to friday"]
+texts, labels = spam + legit, [1] * len(spam) + [0] * len(legit)
+
+# CountVectorizer lowercases the texts, splits them into words
+# (dropping punctuation) and counts each word
+spam_filter = make_pipeline(CountVectorizer(), MultinomialNB())
+spam_filter.fit(texts, labels)
+
+new_texts = ["free lunch at the meeting", "claim your cash prize now"]
+p_new = spam_filter.predict_proba(new_texts)[:, 1]
+for text, p in zip(new_texts, p_new):
+    print(f"P(spam) = {p:.3f}   {text!r}")
+
+# Each word's weight: log P(word | spam) - log P(word | legit).
+# make_pipeline names each step after its class, in lowercase.
+vectorizer = spam_filter.named_steps["countvectorizer"]
+mnb = spam_filter.named_steps["multinomialnb"]
+weights = mnb.feature_log_prob_[1] - mnb.feature_log_prob_[0]
+words = vectorizer.get_feature_names_out()
+order = np.argsort(weights)      # word indices, smallest weight first
+# order[-5:][::-1] is the five largest, biggest first
+print("most spammy:", ", ".join(words[order[-5:][::-1]]))
+print("most legit: ", ", ".join(words[order[:5]]))
+```
+
+```{python}
+#| include: false
+p_texts = spam_filter.predict_proba(new_texts)[:, 1]
+assert p_texts[0] < 0.2 and p_texts[1] > 0.9
+assert "free" in words[order[-5:]] and "meeting" in words[order[:5]] and "the" in words[order[:5]]
+assert "at" not in words                                   # unseen at training time: no column
+```
+
+"Free lunch at the meeting" contains the spammiest word, *free*, yet the filter calls it legitimate, because *lunch*, *the* and *meeting* point the other way. Notice that the word *at* never appeared in training, so the vectorizer has no column for it and drops it. So building the vocabulary from the training data is another way to avoid the $0/0$ problem. You still need smoothing for words seen in only one class. Notice also that *the* comes out as one of the most "legitimate" words. In this tiny training set it happens to appear only in legitimate messages, and Naive Bayes trusts every count. On real data you'd have thousands of examples, and you might drop such *stop words* or let cross-validation tune `alpha`.
+
+## Practical notes {#sec-generative-classifiers-practical}
+
+### Many features, few examples: shrink the covariance
+
+With $d$ features, $\boldsymbol{\Sigma}$ has $d(d + 1)/2$ entries to estimate, and with few examples that goes wrong in a specific way. Picture 3 training points in 10 dimensions: they all lie in a flat plane, so in the directions out of that plane, the training data don't vary at all. The estimated variance in those directions is 0, and inverting $\boldsymbol{\Sigma}$ means dividing by it. Even with somewhat more examples than features, the estimated variance in some directions comes out far too small, and dividing by it blows up whatever noise lies in those directions, so LDA overfits.
+
+In the language of linear algebra: the pooled covariance is built from $n$ deviations that satisfy two constraints (each class's deviations add up to zero), so its *rank*, the number of independent directions it covers, is at most $n - 2$. Once $d$ exceeds $n - 2$, it's *singular*, and $\boldsymbol{\Sigma}^{-1}$ doesn't exist. Before that point, its largest eigenvalues (variances along its main axes) come out too large and its smallest too small [@ledoit2004well].
+
+The fix is **shrinkage**. Blend the estimate with a simple matrix that has no such problems, a multiple of the identity:
+
+$$
+\boldsymbol{\Sigma}_\lambda = (1 - \lambda)\, \hat{\boldsymbol{\Sigma}} + \lambda\, \nu \mathbf{I}, \qquad \nu = \frac{\operatorname{tr}(\hat{\boldsymbol{\Sigma}})}{d} .
+$$
+
+Here $\nu$ is the average variance of the features, and $\lambda$ between 0 and 1 says how far to move toward the simple target. With $\lambda = 0$ you get plain LDA. With $\lambda = 1$ you get the isotropic covariance, and LDA becomes a nearest-centroid classifier. In between, the small eigenvalues are pulled up and the large ones down. On the six points, $\nu = (2/3 + 2/3)/2 = 2/3$, and $\lambda = 0.5$ gives $\boldsymbol{\Sigma}_{0.5} = \begin{bmatrix} 2/3 & 1/6 \\ 1/6 & 2/3 \end{bmatrix}$: the variances stay put, and the covariance, along with the correlation, is halved, from 0.5 to 0.25. Ledoit and Wolf derived a formula, computed from the data in closed form, for the $\lambda$ that makes the covariance estimate itself as accurate as possible on average [@ledoit2004well]. It isn't tuned for classification, but it's a good default that needs no cross-validation. In scikit-learn, that's `LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")`. Its target differs slightly from the formula above: it standardizes the features first, so in effect it shrinks toward each feature's own variance rather than the average one. The default `svd` solver doesn't support shrinkage.
+
+@fig-generative-classifiers-shrinkage shows the difference it makes. Each training set has 50 examples, and we add more and more features, all correlated with each other, and only the first five differ in mean between the classes.
+
+```{python}
+#| label: fig-generative-classifiers-shrinkage
+#| echo: false
+#| fig-cap: "Expected accuracy against the number of features, with 50 training examples (averaged over 20 training sets). Plain LDA collapses as the number of features approaches the number of examples; with Ledoit–Wolf shrinkage it degrades gently, level with regularized logistic regression. The dotted line is the best possible accuracy."
+#| fig-alt: "Line plot of accuracy from about 0.6 to 0.9 against the number of features on a log scale from 5 to 160. A dotted line near 0.89 marks the best possible accuracy. The plain LDA curve starts near 0.88 and falls steeply to about 0.6. The shrinkage LDA curve and the logistic regression curve fall slowly and stay above 0.7."
+rng_sh_test = np.random.default_rng(99)
+d_values, n_sh, reps_sh, rho_sh, delta_sh = [5, 10, 20, 40, 80, 160], 50, 20, 0.3, 2.5
+acc_sh = {"plain LDA": [], "LDA with shrinkage": [], "logistic regression": []}
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    for d_sh in d_values:
+        SIG_sh = (1 - rho_sh) * np.eye(d_sh) + rho_sh * np.ones((d_sh, d_sh))     # equally correlated features
+        A_sh = np.linalg.cholesky(SIG_sh)
+        mu_sh = np.zeros(d_sh)
+        mu_sh[:5] = 1.0                                                          # signal in the first five
+        mu_sh = delta_sh * mu_sh / np.sqrt(mu_sh @ np.linalg.solve(SIG_sh, mu_sh))   # Mahalanobis distance 2.5
+        theta_sh = np.linalg.solve(SIG_sh, mu_sh)
+
+        def make_sh(rng, n):
+            """Two equally common Gaussian classes; returns X, y and the true P(y = 1 | x)."""
+            y = np.r_[np.zeros(n // 2), np.ones(n - n // 2)].astype(int)
+            X = rng.standard_normal((n, d_sh)) @ A_sh.T + np.outer(y, mu_sh)
+            return X, y, expit(X @ theta_sh - theta_sh @ mu_sh / 2)
+
+        X_sh_te, _, p_sh_te = make_sh(rng_sh_test, 10_000)
+        scores = {name: [] for name in acc_sh}
+        for rep in range(reps_sh):
+            X_sh, y_sh, _ = make_sh(np.random.default_rng([rep, d_sh]), n_sh)
+            for name, model in [("plain LDA", LinearDiscriminantAnalysis()),
+                                ("LDA with shrinkage", LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")),
+                                ("logistic regression", LogisticRegression(max_iter=5000))]:
+                scores[name].append(1 - expected_error(model.fit(X_sh, y_sh), X_sh_te, p_sh_te))
+        for name in acc_sh:
+            acc_sh[name].append(np.mean(scores[name]))
+acc_sh = {name: np.array(v) for name, v in acc_sh.items()}
+best_sh = stats.norm.cdf(delta_sh / 2)
+
+fig, ax = plt.subplots(figsize=(4.8, 2.8))
+for (name, accs), color, marker in zip(acc_sh.items(), COLORS, "osD"):
+    ax.plot(d_values, accs, marker=marker, ms=3, color=color, label=name)
+ax.axhline(best_sh, color="grey", lw=0.8, ls=":", label="best possible")
+ax.axvline(n_sh, color="0.85", lw=0.8, zorder=0)
+ax.text(n_sh * 1.05, 0.62, "$d = n$", fontsize=7, color="0.45")
+ax.set(xscale="log", xticks=d_values, xticklabels=[str(v) for v in d_values],
+       xlabel="number of features $d$", ylabel="expected accuracy")
+ax.legend(frameon=False, fontsize=7, loc="lower left")
+plt.show()
+```
+
+```{python}
+#| include: false
+plain_sh, shrunk_sh, lr_sh = acc_sh["plain LDA"], acc_sh["LDA with shrinkage"], acc_sh["logistic regression"]
+i40 = d_values.index(40)
+assert plain_sh[0] > 0.85 and plain_sh[-1] < 0.66                       # plain LDA collapses
+assert all(shrunk_sh[i] > plain_sh[i] + 0.08 for i in range(i40, len(d_values)))
+assert shrunk_sh[-1] > 0.68 and abs(shrunk_sh[-1] - lr_sh[-1]) < 0.04
+assert abs(shrunk_sh[0] - plain_sh[0]) < 0.03                           # no harm with few features
+# The rank of the pooled covariance is at most n - 2
+X_rank, y_rank, _ = make_sh(np.random.default_rng(5), n_sh)
+R_rank = X_rank - np.where(y_rank[:, None] == 1, X_rank[y_rank == 1].mean(0), X_rank[y_rank == 0].mean(0))
+assert np.linalg.matrix_rank(R_rank.T @ R_rank) == n_sh - 2
+# scikit-learn's two shrinkage targets (the footnote)
+from sklearn.covariance import empirical_covariance, shrunk_covariance
+Z_t = np.random.default_rng(0).standard_normal((60, 3)) * [1.0, 3.0, 10.0]
+S_t = empirical_covariance(Z_t)
+np.testing.assert_allclose(shrunk_covariance(S_t, 1.0), np.trace(S_t) / 3 * np.eye(3))
+lda_full = LinearDiscriminantAnalysis(solver="lsqr", shrinkage=1.0).fit(Z_t, np.r_[np.zeros(30), np.ones(30)])
+cov_parts = [empirical_covariance(Z_t[:30]), empirical_covariance(Z_t[30:])]
+np.testing.assert_allclose(lda_full.covariance_, sum(0.5 * np.trace(c) / 3 * np.eye(3) for c in cov_parts))
+```
+
+With five features, all three methods are close to the best possible accuracy. As the number of features approaches the 50 examples, plain LDA falls apart. (Past 48 features its covariance is singular, yet it still runs: scikit-learn's default solver quietly drops the directions in which the training data don't vary.) With 160 features its expected accuracy is `{python} pct(plain_sh[-1])`, not far above the 50% you'd get by guessing. With shrinkage, LDA degrades gently, to `{python} pct(shrunk_sh[-1])`, level with logistic regression's `{python} pct(lr_sh[-1])`. With few features, shrinkage costs nothing. So when the number of features isn't much smaller than the number of examples, turn it on.
+
+Two other ways to tame the covariance are worth knowing. You can ignore the correlations entirely and use one diagonal covariance shared by the classes, a Gaussian version of Naive Bayes sometimes called *diagonal LDA*: when there are far more features than examples, that crude choice can beat plain LDA [@bickel2004some]. (scikit-learn's `GaussianNB` is close, but gives each class its own variances.) Or you can reduce the number of features first, for example with PCA (@sec-dim-reduction), and run LDA on the result.
+
+### Scaling and transforming features
+
+**You don't need to standardize features for LDA.** Rescale a feature, say from meters to centimeters, and the class means and covariances rescale along with it, so the predictions come out exactly the same. Regularized logistic regression and nearest neighbors, by contrast, do care about units (@sec-features). Two exceptions: shrinkage by a fixed amount, which pulls toward a target that treats all features alike, so their units matter (`shrinkage="auto"` standardizes for you), and scikit-learn's QDA, which checks each class's covariance against a fixed tolerance. Standardize the features for those. The box below has the details. Gaussian Naive Bayes is essentially unaffected by rescaling each feature, since each feature gets its own mean and variance.
+
+**Make the features look more Gaussian.** GDA works best when each class's features are roughly bell-shaped. A log or Box–Cox transform of skewed features, such as incomes or counts, often helps (@sec-features). Outliers deserve a look first, given how far they can drag the boundary (@fig-generative-classifiers-outliers).
+
+**Multinomial Naive Bayes needs nonnegative features.** It's built for counts, and TF-IDF weights also work well in practice. Gaussian Naive Bayes takes any real numbers.
+
+```{python}
+#| include: false
+# Rescaling the features doesn't change LDA's predictions.
+rng_inv = np.random.default_rng(4)
+scale_nb = rng_inv.uniform(0.1, 10, 30)
+lda_raw = LinearDiscriminantAnalysis().fit(X_tr, y_tr)
+lda_scaled = LinearDiscriminantAnalysis().fit(X_tr * scale_nb, y_tr)
+assert np.array_equal(lda_raw.predict(X_te), lda_scaled.predict(X_te * scale_nb))
+np.testing.assert_allclose(lda_raw.predict_proba(X_te), lda_scaled.predict_proba(X_te * scale_nb), atol=1e-9)
+# The footnote: mixing the features changes the default solver's answer, but not with tol=0.
+T_inv = rng_inv.normal(size=(30, 30)) + 3 * np.eye(30)
+p_raw0 = LinearDiscriminantAnalysis(tol=0).fit(X_tr, y_tr).predict_proba(X_te)
+p_mix = LinearDiscriminantAnalysis().fit(X_tr @ T_inv, y_tr).predict_proba(X_te @ T_inv)
+p_mix0 = LinearDiscriminantAnalysis(tol=0).fit(X_tr @ T_inv, y_tr).predict_proba(X_te @ T_inv)
+inv_gap = np.abs(lda_raw.predict_proba(X_te) - p_mix).max()
+assert inv_gap > 0.1 and np.abs(p_raw0 - p_mix0).max() < 1e-6
+np.testing.assert_allclose(p_raw0, lda_raw.predict_proba(X_te), atol=1e-6)   # tol=0 changes nothing unmixed
+# scikit-learn's QDA: iris in decimeters trips the fixed tol; a smaller tol fits and agrees.
+from sklearn.datasets import load_iris
+X_ir, y_ir = load_iris(return_X_y=True)
+qda_cm = QuadraticDiscriminantAnalysis().fit(X_ir, y_ir)
+try:
+    QuadraticDiscriminantAnalysis().fit(X_ir / 10, y_ir)
+    raise AssertionError("QDA was expected to refuse decimeters")
+except np.linalg.LinAlgError:
+    pass
+qda_dm = QuadraticDiscriminantAnalysis(tol=1e-8).fit(X_ir / 10, y_ir)
+assert np.array_equal(qda_cm.predict(X_ir), qda_dm.predict(X_ir / 10))
+# QDA with fewer examples per class than features: svd refuses even with reg_param; eigen + shrinkage fits.
+X_wide = np.random.default_rng(0).standard_normal((200, 500)) ; y_wide = np.r_[np.zeros(100), np.ones(100)]
+for r in (0.5, 0.9):
+    try:
+        QuadraticDiscriminantAnalysis(reg_param=r).fit(X_wide, y_wide)
+        raise AssertionError("QDA svd was expected to refuse n_k < d")
+    except np.linalg.LinAlgError:
+        pass
+QuadraticDiscriminantAnalysis(solver="eigen", shrinkage="auto").fit(X_wide, y_wide)
+# LDA: lsqr has no transform; eigen with shrinkage gives a shrunk projection
+X_three, y_three = X_wide[:150, :40], np.repeat([0, 1, 2], 50)
+assert LinearDiscriminantAnalysis(solver="eigen", shrinkage="auto").fit(X_three, y_three).transform(X_three).shape == (150, 2)
+try:
+    LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto").fit(X_three, y_three).transform(X_three)
+    raise AssertionError("lsqr was expected to have no transform")
+except NotImplementedError:
+    pass
+# Gaussian NB doesn't care about rescaling each feature
+nb_raw, nb_scaled = GaussianNB(var_smoothing=0).fit(X_tr, y_tr), GaussianNB(var_smoothing=0).fit(X_tr * scale_nb, y_tr)
+np.testing.assert_allclose(nb_raw.predict_proba(X_te), nb_scaled.predict_proba(X_te * scale_nb), atol=1e-8)
+```
+
+::: {.callout-note title="Going deeper: scikit-learn's discriminant analysis and Gaussian Naive Bayes, in detail" collapse="true"}
+These are the details behind the advice above, checked in scikit-learn 1.9.
+
+- **Units and the `svd` solver.** In exact arithmetic, LDA's predictions don't change under *any* invertible linear transformation of the features, not only rescaling. In floating point, the default `svd` solver treats directions in which the classes have almost no spread as noise and drops them (its `tol` argument). Rescaling never triggers this, because the solver standardizes each feature first. But a transformation that mixes features of very different scales can, and then the predictions change: on the breast cancer data, mixing the 30 features at random moves LDA's probabilities by up to `{python} num(inv_gap, 2)`, while `tol=0` keeps them within $10^{-6}$.
+- **QDA's tolerance.** `QuadraticDiscriminantAnalysis` refuses to fit when any eigenvalue of a class's covariance falls below `tol` ($10^{-4}$), an absolute threshold. The iris flowers measured in decimeters instead of centimeters are enough to trigger it. Standardize, or lower `tol`. Its `reg_param` blends toward the identity, so it depends on units too.
+- **Two shrinkage targets.** With a number between 0 and 1, `shrinkage` blends toward the average variance times the identity, as in the formula above, so it depends on units. With `shrinkage="auto"`, LDA first standardizes each feature, shrinks with the Ledoit–Wolf $\lambda$, and scales back, so in effect it shrinks toward the diagonal matrix of each feature's own variances.
+- **Priors and pooling.** The `lsqr` and `eigen` solvers of `LinearDiscriminantAnalysis` use the priors as the weights when they pool the classes' covariances, so passing `priors` changes $\boldsymbol{\theta}$ slightly as well. The default `svd` solver pools by class size and changes only the intercept.
+- **`GaussianNB` and `var_smoothing`.** It adds a tiny amount to every variance, $10^{-9}$ times the largest feature variance by default, so that a feature with no spread in some class can't cause a division by zero. That's why rescaling features leaves it *essentially*, not exactly, unchanged. It isn't unaffected by rotations, which create correlations it can't see.
+:::
+
+### When the class balance changes
+
+A generative model keeps the prior $P(y)$ separate from the class-conditional distributions. That's handy when the class balance at prediction time differs from the training data, say a fraud model trained on a sample enriched with fraud, then deployed where fraud is rare. Swap in the new prior. That's valid as long as only the class balance changed, and not what each class looks like, a situation called *label shift*. In GDA, the weights $\boldsymbol{\theta}$ stay the same, and the intercept $\theta_0$ moves by the change in the log prior odds, as we did by hand in @sec-generative-classifiers-boundary. scikit-learn's discriminant analysis classes and `GaussianNB` take a `priors` argument, and `MultinomialNB` and `BernoulliNB` take `class_prior`. Logistic regression's intercept can be corrected the same way (@sec-metrics-imbalance), but the generative model makes the idea explicit.
+
+```{python}
+#| include: false
+# Changing the prior moves only the intercept (svd solver), by the change in log prior odds.
+X_pr = np.r_[X6, [[5.5, 4.5]]] ; y_pr = np.r_[Y6, 1]
+for solver in ("svd", "lsqr"):
+    base = LinearDiscriminantAnalysis(solver=solver).fit(X_pr, y_pr)
+    moved = LinearDiscriminantAnalysis(solver=solver, priors=[0.75, 0.25]).fit(X_pr, y_pr)
+    same_w = np.allclose(base.coef_, moved.coef_)
+    assert same_w == (solver == "svd")                       # the footnote's wrinkle
+    if solver == "svd":
+        expected = np.log(0.25 / 0.75) - np.log((4 / 7) / (3 / 7))
+        assert np.isclose(moved.intercept_[0] - base.intercept_[0], expected)
+```
+
+### Naive Bayes in practice
+
+- **Build the vocabulary from the training data**, and drop words that appear in only one or two documents (`min_df` in `CountVectorizer`). Merging a fixed phrase such as "Hong Kong" into a single token, in place of its two words, removes one source of double counting. Adding pairs of neighboring words, *bigrams*, alongside the single words, as `CountVectorizer(ngram_range=(1, 2))` does, can help accuracy, but it adds to the double counting: `hong`, `kong` and `hong kong` all count.
+- **Tune the smoothing.** `alpha` is the main hyperparameter, and values below 1 sometimes work better for text. Choose it with cross-validation.
+- **Update online.** Training is counting, and counts add up, so a Naive Bayes model can absorb new labeled data without retraining from scratch: `partial_fit` in scikit-learn. For the same reason it's easy to train on many machines at once: count separately, then add the counts. It's also what lets a spam filter learn from every message a user marks as spam.
+- **Calibrate the probabilities** before using them as probabilities (@sec-generative-classifiers-nb-why).
+
+### What it costs
+
+| | Training | Predicting one example | Parameters (two classes) |
+|---|---|---|---|
+| LDA | $O(n d^2 + d^3)$ | $O(d)$ | $1 + 2d + d(d + 1)/2$ |
+| QDA | $O(n d^2 + d^3)$ | $O(d^2)$ | $1 + 2d + d(d + 1)$ |
+| Gaussian Naive Bayes | $O(n d)$ | $O(d)$ | $1 + 4d$ |
+| Bernoulli or multinomial Naive Bayes | $O(n d)$, or one step per nonzero entry | $O(d)$, or one step per nonzero entry | about $2d + 1$ |
+| Logistic regression | $O(n d)$ per pass, many passes | $O(d)$ | $d + 1$ |
+
+For many classes, multiply the per-class costs by $K$. Bernoulli Naive Bayes looks as if it needs all $d$ words for every prediction, since absent words count too. But the absent-word terms can be precomputed once per class, $\sum_j \log(1 - \phi_{j \mid y})$, so that each prediction only touches the words the email contains, as scikit-learn does.
+
+::: {.callout-important title="In production: spam filters and adversaries"}
+Naive Bayes powered some of the first statistical spam filters [@sahami1998bayesian]. It suited the job: it trains in one counting pass, updates when a user marks a message, and predicts with one weight per word. It also showed the weak spot of any model whose inputs an adversary controls. Spammers padded their messages with words typical of legitimate mail to drag the score down, a *good word attack* [@lowd2005good], and misspelled trigger words so they'd fall outside the vocabulary. Modern filters combine many signals, such as sender reputation, link analysis and user reports, and retrain continually. Naive Bayes survives as a quick, strong baseline for text classification.
+:::
+
+## How it compares {#sec-generative-classifiers-compare}
+
+| | LDA | QDA | Gaussian NB | Bernoulli / multinomial NB | Logistic regression |
+|-----|------|------|------|------|------|
+| Learns | $P(\mathbf{x} \mid y)$, $P(y)$ | $P(\mathbf{x} \mid y)$, $P(y)$ | $P(\mathbf{x} \mid y)$, $P(y)$ | $P(\mathbf{x} \mid y)$, $P(y)$ | $P(y \mid \mathbf{x})$ |
+| Assumes about each class | Gaussian, shared covariance | Gaussian, own covariance | Gaussian, features independent | features independent | nothing (only a linear log-odds) |
+| Boundary | linear | quadratic | quadratic (linear if variances are shared) | linear | linear in the features |
+| Fitting | closed form | closed form | closed form | counting | iterative |
+| Small training sets | good if Gaussian | needs many examples per class | good | good | needs regularization |
+| Probabilities | good if the model fits | good if the model fits | often overconfident | overconfident | usually well calibrated |
+| Prefer for | small dense data, projections | classes with different spreads, lots of data | many continuous features, little data | text baselines, streaming updates | most problems with enough data |
+
+Two things only the generative models offer: they can average over a missing feature and learn from unlabeled examples (@sec-generative-classifiers-vs-logistic), and LDA doubles as a supervised projection (@sec-generative-classifiers-fisher). With plenty of data, mixed feature types or a need for calibrated probabilities, logistic regression (@sec-linear-models) or gradient-boosted trees (@sec-ensembles) are usually the better bet.
+
+## Interview questions {#sec-generative-classifiers-questions}
+
+::: {.callout-tip title="Q1 (easy). What's the difference between a generative and a discriminative classifier? Give examples." collapse="true"}
+**Answer.** A generative classifier models how each class produces its features, $P(\mathbf{x} \mid y)$, and how common each class is, $P(y)$. At prediction time it uses Bayes' rule to get $P(y \mid \mathbf{x})$. Gaussian discriminant analysis and Naive Bayes are generative. A discriminative classifier models $P(y \mid \mathbf{x})$ directly, like logistic regression or a neural network with a softmax output, or learns the decision boundary without probabilities, like an SVM. The trade-off: the generative model makes more assumptions, so it needs less data when they're right and does worse when they're wrong. In exchange it can also generate data, handle missing features, and use unlabeled examples.
+
+**Likely follow-up.** *Is a neural network generative or discriminative?* An image classifier with a softmax output is discriminative: it models $P(y \mid \mathbf{x})$. But networks can be generative too, when they model $P(\mathbf{x})$, as variational autoencoders, GANs and language models do.
+
+**Red flag.** Saying GDA is discriminative because of its name, or that an SVM outputs $P(y \mid \mathbf{x})$.
+:::
+
+::: {.callout-tip title="Q2 (easy). Why is Naive Bayes called naive, and why does it work anyway?" collapse="true"}
+**Answer.** It assumes the features are independent once you know the class, so $P(\mathbf{x} \mid y)$ is a product of one-feature terms. That's almost never true: words like "click" and "here" travel together within spam and within legitimate mail. It works anyway for two reasons. A classifier only needs the true class to score highest, and the distortions from correlated features often leave the winner unchanged. And with one simple count per feature and class, it has few parameters, so it has low variance and does well on small training sets. The cost is in the probabilities: correlated evidence gets counted more than once, so they're pushed toward 0 and 1.
+
+**Likely follow-up.** *What's the difference between independent and conditionally independent?* Independent means $P(x_j \mid x_k) = P(x_j)$. Conditionally independent given the class means $P(x_j \mid y, x_k) = P(x_j \mid y)$. "Free" and "money" can be correlated overall, because both are common in spam, yet independent within each class.
+:::
+
+::: {.callout-tip title="Q3 (easy). What's Laplace smoothing, and why does Naive Bayes need it?" collapse="true"}
+**Answer.** Laplace smoothing adds one to every count, and the number of possible values to the total: $(\text{count} + 1)/(N + q)$ for $q$ values, so $(\text{count} + 1)/(N + 2)$ for a binary feature. Without it, a word that never appeared with some class gets probability 0 for that class. Since Naive Bayes multiplies the per-word probabilities, that one zero vetoes all the other evidence. A word that never appeared in training at all, but is in the vocabulary, makes both classes zero, and the posterior is $0/0$. A coin that came up tails three times out of three gets a probability of heads of 0 by maximum likelihood, but $1/5$ with smoothing. In text most words are rare, so some count is always small or zero, and you always smooth.
+
+**Likely follow-up.** *Where does the $+1$ come from?* From a prior. With a uniform prior on the probability, the posterior mean after $h$ heads and $t$ tails is $(h + 1)/(h + t + 2)$: Laplace smoothing is Bayesian estimation. Adding $\alpha$ instead of 1 gives a stronger or weaker prior, and you tune `alpha` with cross-validation.
+:::
+
+::: {.callout-tip title="Q4 (easy). How do you fit Gaussian discriminant analysis?" collapse="true"}
+**Answer.** By maximum likelihood, and every estimate comes in closed form. The prior $\phi$ is the fraction of training examples in class 1. Each class mean $\boldsymbol{\mu}_k$ is the average of that class's examples. The shared covariance $\boldsymbol{\Sigma}$ is the pooled within-class covariance: subtract from each example its own class mean, and average the outer products of those deviations over all $n$ examples. It takes one pass over the data plus a $d \times d$ linear solve, with no iterations and no learning rate.
+
+**Likely follow-up.** *Why divide by $n$ and not $n - 1$?* Because that's what maximizing the likelihood gives. The unbiased version divides by $n - 2$, since two means were estimated from the data ($n - K$ for $K$ classes). For large $n$ the difference doesn't matter.
+:::
+
+::: {.callout-tip title="Q5 (medium). Show that GDA with a shared covariance gives a logistic posterior. Where is the decision boundary?" collapse="true"}
+**Answer.** Write the posterior log-odds, $\log \frac{p(\mathbf{x} \mid y = 1)\phi}{p(\mathbf{x} \mid y = 0)(1 - \phi)}$, and plug in the two Gaussian densities. The normalizing constants are equal, because the covariance is shared, so they cancel. Expanding the two quadratic forms, the $\mathbf{x}^\top \boldsymbol{\Sigma}^{-1} \mathbf{x}$ terms cancel too, and what's left is linear: $\boldsymbol{\theta}^\top \mathbf{x} + \theta_0$, with $\boldsymbol{\theta} = \boldsymbol{\Sigma}^{-1}(\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)$ and $\theta_0 = -\boldsymbol{\theta}^\top \frac{\boldsymbol{\mu}_0 + \boldsymbol{\mu}_1}{2} + \log \frac{\phi}{1 - \phi}$. Since the posterior is the sigmoid of the log-odds, $P(y = 1 \mid \mathbf{x}) = \sigma(\boldsymbol{\theta}^\top \mathbf{x} + \theta_0)$. The boundary is where the log-odds is zero, the hyperplane $\boldsymbol{\theta}^\top \mathbf{x} + \theta_0 = 0$. With equal priors it passes through the midpoint of the two means, and $\boldsymbol{\theta}$ is its normal.
+
+**Likely follow-up.** *What happens if, at deployment, class 1 becomes much rarer?* Plug in the new prior. Only the intercept changes, by the change in the log prior odds, and the boundary slides toward the rarer class. The weights stay the same, so there's no need to retrain, as long as what each class looks like hasn't changed, only how common it is.
+:::
+
+::: {.callout-tip title="Q6 (medium). GDA or logistic regression: which would you use, and when?" collapse="true"}
+**Answer.** They predict with the same functional form, but GDA assumes much more: Gaussian classes with a shared covariance, which implies a logistic posterior. Logistic regression assumes only the logistic posterior, which many other distributions also produce, such as Poisson counts. When GDA's assumptions hold, it's more data-efficient: for well-separated classes, Efron showed logistic regression can need roughly 1.5 to 2 times as much data to match it. When they don't hold, logistic regression keeps improving with more data while GDA levels off at a worse error. GDA is also more sensitive to far-away points, even correctly classified ones, since every point moves the means and the covariance. (Neither model is robust to mislabeled points far from the boundary.) So I'd use GDA on small datasets with continuous, roughly Gaussian features, and logistic regression otherwise, which in practice is most of the time.
+
+**Likely follow-up.** *What happens on linearly separable data?* Unregularized logistic regression has no finite solution: its weights grow without bound. GDA still returns a unique answer, because it's built from means and covariances.
+
+**Red flag.** "They're the same model, since both give a logistic posterior."
+:::
+
+::: {.callout-tip title="Q7 (medium). What's the difference between LDA and QDA, and how do you choose?" collapse="true"}
+**Answer.** Both model each class as a Gaussian. LDA gives the classes one shared covariance matrix, and QDA gives each class its own. With a shared covariance, the quadratic terms in the log-odds cancel, so LDA's boundary is linear. With separate covariances they don't, so QDA's boundary is quadratic: an ellipse, a parabola or a hyperbola. QDA is more flexible, but it estimates $K \cdot d(d + 1)/2$ covariance entries instead of $d(d + 1)/2$, each from one class's data only. So it needs many more examples per class, and it can't be fitted at all when a class has no more examples than features. It's a bias–variance trade-off. Use QDA when the classes differ visibly in spread and there's plenty of data, LDA otherwise, or regularized discriminant analysis to blend them.
+
+**Likely follow-up.** *Where does Gaussian Naive Bayes fit in?* It's QDA with a diagonal covariance for each class: each class has its own variances, but no correlations. Its boundary is quadratic too, but it only needs $2d$ numbers per class.
+:::
+
+::: {.callout-tip title="Q8 (medium). Your Naive Bayes spam filter predicts 0.9999 or 0.0001 for almost every email. What's going on, and what would you do?" collapse="true"}
+**Answer.** That's the naive assumption at work. Correlated words count the same evidence several times: if two words always appear together, their likelihood ratios both multiply the odds, though they carry one piece of information. With thousands of words, the posterior odds become enormous or tiny. The ranking may still be good, so check the ROC AUC, but the probabilities aren't trustworthy. If you only need the predicted class, that may be fine. If you need probabilities, for a threshold, a cost calculation or to combine with other models, calibrate them on held-out data with Platt scaling or isotonic regression. You can also reduce the redundancy, for example by merging fixed phrases like "Hong Kong" into single tokens, or switch to logistic regression, which fits the weights jointly and splits the credit among redundant features.
+
+**Likely follow-up.** *Would calibration change which emails rank as most spammy?* No. Platt scaling keeps the order of the scores exactly, and isotonic regression keeps it apart from merging neighboring scores into ties. What changes is what the numbers mean: a threshold on calibrated probabilities can be set from the costs of the two kinds of mistake (@sec-metrics-imbalance).
+
+**Red flag.** Treating 0.9999 as a real probability, as if the filter would be wrong only once in 10,000 such emails.
+:::
+
+::: {.callout-tip title="Q9 (medium). How would you implement Naive Bayes so it doesn't underflow? And why is it a linear classifier?" collapse="true"}
+**Answer.** Never multiply the raw probabilities: thousands of factors below 1 underflow to 0 in floating point. Work in log space instead. Each class's score is $\log P(y) + \sum_j \log P(x_j \mid y)$. To get probabilities, subtract the log-sum-exp of the scores and exponentiate, which is stable. Smoothing is what keeps every log finite. As for linearity: the log-odds is a sum of per-feature terms, and with binary or count features each term is linear in its feature. In the Bernoulli model, each word's weight compares the evidence of the word being present with the evidence of it being absent, and the absent-word terms go into the intercept. So the posterior is $\sigma(\mathbf{w}^\top \mathbf{x} + b)$, the same form as logistic regression.
+
+**Likely follow-up.** *Then how does it differ from logistic regression?* In how the weights are fitted. Naive Bayes sets each weight from that feature's counts alone, by maximizing the joint likelihood. Logistic regression fits all the weights together, by maximizing the conditional likelihood. That's why logistic regression handles correlated features better and needs more data.
+:::
+
+::: {.callout-tip title="Q10 (medium). Bernoulli or multinomial Naive Bayes for text?" collapse="true"}
+**Answer.** The Bernoulli model represents an email by which vocabulary words it contains, a binary vector. Every word contributes, including the absent ones, through $1 - \phi$. The multinomial model represents it by word counts, treats the email as a sequence of words drawn from the class's word distribution, and ignores absent words. On most text tasks the multinomial model does better, especially with large vocabularies, because repeated words carry information and absent words mostly don't. The Bernoulli model can hold its own with small vocabularies, and it's worth trying on short documents. Both are cheap enough that you can try both with cross-validation.
+
+**Likely follow-up.** *How do you smooth the multinomial model?* Add $\alpha$ to each word's count in the class, and $\alpha$ times the vocabulary size to the class's total word count: $(\text{count}_w + \alpha)/(N_y + \alpha \lvert V \rvert)$.
+:::
+
+::: {.callout-tip title="Q11 (hard). How does LDA reduce dimensionality, and how is that different from PCA?" collapse="true"}
+**Answer.** PCA is unsupervised: it keeps the directions in which the data vary most, whatever the labels. LDA is supervised: it keeps the directions that best separate the classes. Fisher's criterion makes this precise: choose $\mathbf{w}$ to maximize the ratio of between-class to within-class variance of the projection, $\mathbf{w}^\top \mathbf{S}_B \mathbf{w} / \mathbf{w}^\top \mathbf{S}_W \mathbf{w}$. For two classes the solution is $\mathbf{w} \propto \mathbf{S}_W^{-1}(\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)$, the same direction as GDA's weight vector. With $K$ classes there are up to $K - 1$ such directions, found by an eigen-decomposition, because $K$ class means span at most $K - 1$ dimensions. PCA can pick a useless direction: two long, thin, parallel classes vary most along their length, where they overlap completely.
+
+**Likely follow-up.** *What's the catch?* LDA uses the labels, so fit it on training data only, inside the cross-validation, or the projection leaks. And it can give at most $K - 1$ dimensions, just one for a two-class problem.
+:::
+
+::: {.callout-tip title="Q12 (hard). You have 200 examples with 500 features, and LDA performs terribly. Why, and what would you do?" collapse="true"}
+**Answer.** The covariance matrix has about 125,000 distinct entries but is estimated from 200 examples. With $K$ classes, its rank is at most $n - K$, 198 for two classes, so it's singular. Even when $n$ is somewhat larger than $d$, the estimate is noisy: its small eigenvalues are underestimated, and inverting it amplifies noise in exactly those directions, so LDA overfits badly. The first fix I'd try is to regularize the covariance: shrink it toward a simple, well-conditioned target, with the amount set by the Ledoit–Wolf formula. In scikit-learn that's one setting, `solver="lsqr", shrinkage="auto"`. Alternatives worth comparing with cross-validation: a diagonal covariance, which ignores correlations and can beat full LDA when $d$ is much larger than $n$; reducing the dimension first, with PCA or feature selection; or a regularized discriminative model such as L2-penalized logistic regression.
+
+**Likely follow-up.** *How does QDA fare here?* Worse: it needs a full covariance per class, each from about 100 examples, so both are singular. scikit-learn's default solver refuses to fit it at all, even with `reg_param`. You'd need `solver="eigen", shrinkage="auto"`, or regularized discriminant analysis, which blends each class's covariance with the pooled one.
+:::
+
+## Common mistakes {#sec-generative-classifiers-mistakes}
+
+I made each of these mistakes in my own notes while preparing for interviews. They're common, so here they are in one place, each with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: calling GDA a discriminative model"}
+The name invites it: it's Gaussian *discriminant* analysis, and it's easy to misremember as "discriminative". But GDA models $P(\mathbf{x} \mid y)$ and $P(y)$, which makes it generative. The name comes from Fisher's linear discriminant.
+:::
+
+::: {.callout-warning title="Mistake: writing the evidence with the class fixed inside the sum"}
+It's easy to copy $P(\mathbf{x} \mid y) P(y)$ from the numerator. But the evidence sums over every class, so the summation variable must appear in both factors: $P(\mathbf{x}) = \sum_{y'} P(\mathbf{x} \mid y') P(y')$.
+:::
+
+::: {.callout-warning title="Mistake: dividing the pooled covariance by n - 1"}
+It's a reflex from sample variances. But the maximum-likelihood estimate divides by $n$, and the unbiased version divides by $n - 2$, because two class means were estimated. $n - 1$ is neither.
+:::
+
+::: {.callout-warning title="Mistake: putting the intercept outside the minus sign"}
+Writing $1/(1 + \exp(-\boldsymbol{\theta}^\top \mathbf{x} + \theta_0))$ is an easy slip. The minus sign applies to the whole score, $1/(1 + \exp(-(\boldsymbol{\theta}^\top \mathbf{x} + \theta_0)))$; otherwise the intercept pushes the wrong way.
+:::
+
+::: {.callout-warning title="Mistake: reading theta as the direction of the boundary"}
+$\boldsymbol{\theta}$ is often described as "the direction of the boundary", but it's the boundary's *normal*, perpendicular to it. And $\theta_0$ doesn't measure the distance between the means: it places the boundary through their midpoint, then shifts it toward the rarer class by the log prior odds.
+:::
+
+::: {.callout-warning title="Mistake: saying GDA is more expensive to train than logistic regression"}
+Estimating a covariance matrix sounds expensive. But GDA trains in closed form, in one pass plus one $d \times d$ solve, while logistic regression needs many iterations. GDA's real problem with many features is statistical: a $d \times d$ covariance estimated from too few examples is noisy or singular.
+:::
+
+::: {.callout-warning title="Mistake: thinking the naive assumption is often true"}
+Naive Bayes works so often that it's tempting to think its assumption usually holds. It almost never does for text, where words come in correlated groups. It works because classification only needs the right winner, which is also why its probabilities are unreliable.
+:::
+
+::: {.callout-warning title="Mistake: contrasting independent examples with independent features"}
+"GDA assumes independent observations, Naive Bayes assumes independent features" sounds like a neat contrast, but it isn't one. Both assume independent examples. Naive Bayes *also* assumes the features are independent within each class, while GDA's covariance captures their correlations.
+:::
+
+::: {.callout-warning title="Mistake: adding 1 instead of 2 to the denominator"}
+"Add one" sticks in memory, so it's tempting to add one to the denominator as well. But you add one imaginary observation for each possible value, $q$ in total: for a coin with three tails and no heads, $(0 + 1)/(3 + 2) = 1/5$, not $1/4$.
+:::
+
+## Cheat sheet {#sec-generative-classifiers-cheatsheet}
+
+| Concept | Formula or fact |
+|-----|--------------|
+| Generative vs discriminative | generative learns $P(\mathbf{x} \mid y)$ and $P(y)$, then uses Bayes' rule; discriminative learns $P(y \mid \mathbf{x})$ or the boundary directly |
+| Bayes' rule | $P(y \mid \mathbf{x}) = P(\mathbf{x} \mid y) P(y) / \sum_{y'} P(\mathbf{x} \mid y') P(y')$; the denominator isn't needed for the argmax |
+| Posterior log-odds | log-likelihood ratio + log prior odds; $P(y = 1 \mid \mathbf{x}) = \sigma(\text{log-odds})$ |
+| GDA model | $y \sim \operatorname{Bernoulli}(\phi)$, $\mathbf{x} \mid y = k \sim \mathcal{N}(\boldsymbol{\mu}_k, \boldsymbol{\Sigma})$ |
+| GDA estimates | $\phi = n_1/n$; $\boldsymbol{\mu}_k$ = class averages; $\boldsymbol{\Sigma} = \frac{1}{n}\sum_i (\mathbf{x}^{(i)} - \boldsymbol{\mu}_{y^{(i)}})(\cdot)^\top$ |
+| GDA posterior | $\sigma(\boldsymbol{\theta}^\top \mathbf{x} + \theta_0)$ with $\boldsymbol{\theta} = \boldsymbol{\Sigma}^{-1}(\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)$, $\theta_0 = -\boldsymbol{\theta}^\top \frac{\boldsymbol{\mu}_0 + \boldsymbol{\mu}_1}{2} + \log\frac{\phi}{1 - \phi}$; boundary is a hyperplane |
+| GDA vs logistic regression | GDA implies a logistic posterior, not the reverse; GDA is more data-efficient if Gaussian, logistic regression is more robust |
+| LDA / QDA | shared covariance: linear boundary; one covariance per class: quadratic boundary, $K$ times the covariance parameters |
+| Fisher's LDA | maximize $\mathbf{w}^\top \mathbf{S}_B \mathbf{w} / \mathbf{w}^\top \mathbf{S}_W \mathbf{w}$; two classes: $\mathbf{w} \propto \mathbf{S}_W^{-1}(\boldsymbol{\mu}_1 - \boldsymbol{\mu}_0)$; at most $K - 1$ directions |
+| Naive Bayes | $P(\mathbf{x} \mid y) = \prod_j P(x_j \mid y)$; $2d + 1$ parameters for binary features; linear log-odds for the Bernoulli and multinomial models |
+| Bernoulli NB estimates | $\phi_{j \mid y = k}$ = fraction of class-$k$ examples containing word $j$; Laplace: $(\text{count} + 1)/(n_k + 2)$ |
+| Laplace smoothing | $(\text{count} + 1)/(N + q)$ for $q$ values; posterior mean under a uniform prior; add-$\alpha$ in general |
+| Five things to remember | work in log space; smoothing prevents one-word vetoes and $0/0$; Naive Bayes classifies well but its probabilities are overconfident; shrink the covariance when $d$ approaches $n$; a generative model can swap in a new prior without retraining |
+
+## Further reading {#sec-generative-classifiers-reading}
+
+- The CS229 lecture notes [@ma-ng-cs229-2026], chapter 4, cover GDA, its relation to logistic regression, Naive Bayes, Laplace smoothing and the two event models for text, compactly and in the notation this chapter follows.
+- @hastie2009esl, Section 4.3, treats LDA, QDA, regularized discriminant analysis and reduced-rank LDA as a projection. Section 4.4.5 compares LDA with logistic regression, and Section 6.6.3 covers Naive Bayes.
+- @murphy2022pml1, chapter 9, covers Gaussian discriminant analysis, Naive Bayes and the generative-versus-discriminative trade-off from a probabilistic point of view.
+- @fisher1936use is where the linear discriminant began, on the iris data. @efron1975efficiency quantifies how much efficiency logistic regression gives up when the Gaussian model is right, and @ng2001discriminative describe the two regimes of generative and discriminative learning.
+- @domingos1997optimality explain why Naive Bayes classifies well despite its assumption, and @mccallum1998comparison compare the Bernoulli and multinomial models for text. @manning2008introduction, chapter 13, is a readable introduction to Naive Bayes for text classification.
+- @ledoit2004well derive the shrinkage estimator behind `shrinkage="auto"`, and @friedman1989regularized the regularized discriminant analysis that blends LDA and QDA.
