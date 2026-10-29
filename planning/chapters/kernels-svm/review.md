@@ -81,3 +81,7 @@ After both reviews: all asserts pass; 25 perturbed runs and 24 seed variants giv
 3. **Stranded headings in print.** A heading can end up alone at the bottom of a page when a table follows it. This chapter uses a local raw-LaTeX check before its cheat sheet; a book-wide fix (loading `needspace` in `styles/preamble.tex`) might be better, and other chapters may have the same problem.
 4. **Kernel PCA** is one sentence here, pointing to `@sec-dim-reduction`, whose session plans a kernel-PCA box that points back. Worth checking when both are merged.
 5. **The timing table** (`kernels-svm-scale`) prints fit and prediction times from the run, so its numbers change from machine to machine; only ratios are asserted. It adds about 3 seconds to the build.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 29 Oct 2026. The hand-over questions in this log are still open.

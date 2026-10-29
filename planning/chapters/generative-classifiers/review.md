@@ -68,3 +68,7 @@ After both reviews: all asserts pass, 37 perturbed runs and 48 seed variants giv
 3. **The shared covariance pages.** c080-c082 are primary in `linalg-mvn`. This chapter uses the parts GDA needs (the density, special covariance shapes, covariance from data, correlation) and fixes their errata where it uses them; the worked 4 x 3 covariance example on c081 (and its erratum E171) is left to `linalg-mvn`.
 4. **Lowd & Meek (2005)** is confirmed through secondary listings only (the PDF host's certificate was refused, so I didn't download it), and is cited only for the existence of good word attacks on Naive Bayes spam filters. Drop it if you'd rather cite only sources read in full.
 5. **First person.** The Laplace box says "My handwritten notes describe the +1 as 'adding a prior'", in the voice you approved for Common mistakes.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 29 Oct 2026. The hand-over questions in this log are still open.

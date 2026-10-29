@@ -87,3 +87,7 @@ After both reviews: all asserts pass, and the final version, rerun 25 times with
 4. **Where the factor-analysis material comes from.** The 2026 CS229 notes have no factor-analysis section, so Further reading credits the course's lectures and earlier editions of its notes. If you know which lecture or edition your pages followed, it can be cited exactly.
 5. **The worked example.** It still uses the five cars, whose principal directions sit at exactly 45 degrees. The test reader suggested a fresh example with unequal variances; Q4 covers that case by hand. Switch the worked example too?
 6. **Andrew Ng's 99%.** The "keep 99% of the variance" default is attributed to his lectures (the Coursera course, per lecture transcripts) without a bibliography entry. Add a citation, or drop the attribution?
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 29 Oct 2026. The hand-over questions in this log are still open.

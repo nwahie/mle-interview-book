@@ -90,3 +90,7 @@ A fresh subagent read the chapter as a backend engineer with rusty math, after a
 3. **The star-and-quasar example (c116).** It's the notes' example, retold in my words with simulated data. If it came from a specific lecture, I'd like to credit it.
 4. **Additions beyond the plan.** Besides the planned DBSCAN, hierarchical clustering and evaluation, the reviews led to a short *Going deeper* box on spectral clustering, a paragraph on Hartigan's method, and the bias of hard assignments in Q11. Keep or trim?
 5. **Notation.** $K$ for the number of clusters (book notation; CS229 writes $k$), $\log L$ for the log-likelihood (as in `linear-models`), and $B_t$ for EM's lower bound (the notes' $L_t$, renamed because $L$ is the likelihood in this book).
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 29 Oct 2026. The hand-over questions in this log are still open.
