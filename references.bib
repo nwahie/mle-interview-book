@@ -4252,8 +4252,10 @@
 @inproceedings{goodfellow2014gan,
   author    = {Goodfellow, Ian and Pouget-Abadie, Jean and Mirza, Mehdi and Xu, Bing and Warde-Farley, David and Ozair, Sherjil and Courville, Aaron and Bengio, Yoshua},
   title     = {Generative Adversarial Nets},
-  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
-  year      = {2014}
+  booktitle = {Advances in Neural Information Processing Systems 27 (NIPS 2014)},
+  pages     = {2672--2680},
+  year      = {2014},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2014/hash/f033ed80deb0234979a61f95710dbe25-Abstract.html}
 }
 
 @misc{chintala2016ganhacks,
@@ -4339,6 +4341,601 @@
   eprint        = {2302.13971},
   archiveprefix = {arXiv},
   url           = {https://arxiv.org/abs/2302.13971}
+}
+
+% Generative adversarial networks and diffusion models (chapter gans); checked 2026-10-30
+% against Crossref, the proceedings pages (PMLR, papers.nips.cc for NIPS page ranges, CVF/IEEE,
+% ICLR via ML Anthology), JMLR, arXiv, the USENIX page and the Hugging Face model card. CVPR/ICCV pages follow the
+% IEEE record of each DOI. goodfellow2014gan above was completed (pages, URL) at the same time.
+
+@misc{goodfellow2016tutorial,
+  author = {Goodfellow, Ian},
+  title  = {{NIPS} 2016 Tutorial: Generative Adversarial Networks},
+  year   = {2016},
+  eprint = {1701.00160},
+  archivePrefix = {arXiv},
+  url    = {https://arxiv.org/abs/1701.00160}
+}
+
+@inproceedings{salimans2016improved,
+  author    = {Salimans, Tim and Goodfellow, Ian and Zaremba, Wojciech and Cheung, Vicki and Radford, Alec and Chen, Xi},
+  title     = {Improved Techniques for Training {GANs}},
+  booktitle = {Advances in Neural Information Processing Systems 29 (NIPS 2016)},
+  pages     = {2234--2242},
+  year      = {2016},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2016/hash/8a3363abe792db2d8761d6403605aeb7-Abstract.html}
+}
+
+@inproceedings{arjovsky2017towards,
+  author    = {Arjovsky, Martin and Bottou, L{\'e}on},
+  title     = {Towards Principled Methods for Training Generative Adversarial Networks},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2017},
+  url       = {https://openreview.net/forum?id=Hk4_qw5xe}
+}
+
+@inproceedings{arjovsky2017wgan,
+  author    = {Arjovsky, Martin and Chintala, Soumith and Bottou, L{\'e}on},
+  title     = {{Wasserstein} Generative Adversarial Networks},
+  booktitle = {Proceedings of the 34th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {70},
+  pages     = {214--223},
+  year      = {2017},
+  url       = {https://proceedings.mlr.press/v70/arjovsky17a.html}
+}
+
+@inproceedings{gulrajani2017improved,
+  author    = {Gulrajani, Ishaan and Ahmed, Faruk and Arjovsky, Martin and Dumoulin, Vincent and Courville, Aaron},
+  title     = {Improved Training of {Wasserstein} {GANs}},
+  booktitle = {Advances in Neural Information Processing Systems 30 (NIPS 2017)},
+  pages     = {5767--5777},
+  year      = {2017},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2017/hash/892c3b1c6dccd52936e27cbd0ff683d6-Abstract.html}
+}
+
+@inproceedings{miyato2018spectral,
+  author    = {Miyato, Takeru and Kataoka, Toshiki and Koyama, Masanori and Yoshida, Yuichi},
+  title     = {Spectral Normalization for Generative Adversarial Networks},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2018},
+  url       = {https://openreview.net/forum?id=B1QRgziT-}
+}
+
+@inproceedings{mescheder2018which,
+  author    = {Mescheder, Lars and Geiger, Andreas and Nowozin, Sebastian},
+  title     = {Which Training Methods for {GANs} do actually Converge?},
+  booktitle = {Proceedings of the 35th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {80},
+  pages     = {3481--3490},
+  year      = {2018},
+  url       = {https://proceedings.mlr.press/v80/mescheder18a.html}
+}
+
+@inproceedings{metz2017unrolled,
+  author    = {Metz, Luke and Poole, Ben and Pfau, David and Sohl-Dickstein, Jascha},
+  title     = {Unrolled Generative Adversarial Networks},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2017},
+  url       = {https://openreview.net/forum?id=BydrOIcle}
+}
+
+@misc{lim2017geometric,
+  author = {Lim, Jae Hyun and Ye, Jong Chul},
+  title  = {Geometric {GAN}},
+  year   = {2017},
+  eprint = {1705.02894},
+  archivePrefix = {arXiv},
+  url    = {https://arxiv.org/abs/1705.02894}
+}
+
+@inproceedings{lucic2018gans,
+  author    = {Lucic, Mario and Kurach, Karol and Michalski, Marcin and Gelly, Sylvain and Bousquet, Olivier},
+  title     = {Are {GANs} Created Equal? A Large-Scale Study},
+  booktitle = {Advances in Neural Information Processing Systems 31 (NeurIPS 2018)},
+  pages     = {700--709},
+  year      = {2018},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2018/hash/e46de7e1bcaaced9a54f1e9d0d2f800d-Abstract.html}
+}
+
+@inproceedings{kurach2019large,
+  author    = {Kurach, Karol and Lu{\v{c}}i{\'c}, Mario and Zhai, Xiaohua and Michalski, Marcin and Gelly, Sylvain},
+  title     = {A Large-Scale Study on Regularization and Normalization in {GANs}},
+  booktitle = {Proceedings of the 36th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {97},
+  pages     = {3581--3590},
+  year      = {2019},
+  url       = {https://proceedings.mlr.press/v97/kurach19a.html}
+}
+
+@inproceedings{farnia2020gans,
+  author    = {Farnia, Farzan and Ozdaglar, Asuman},
+  title     = {Do {GANs} always have {Nash} equilibria?},
+  booktitle = {Proceedings of the 37th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {119},
+  pages     = {3029--3039},
+  year      = {2020},
+  url       = {https://proceedings.mlr.press/v119/farnia20a.html}
+}
+
+@inproceedings{radford2016dcgan,
+  author    = {Radford, Alec and Metz, Luke and Chintala, Soumith},
+  title     = {Unsupervised Representation Learning with Deep Convolutional Generative Adversarial Networks},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2016},
+  url       = {https://arxiv.org/abs/1511.06434}
+}
+
+@misc{mirza2014conditional,
+  author        = {Mirza, Mehdi and Osindero, Simon},
+  title         = {Conditional Generative Adversarial Nets},
+  year          = {2014},
+  eprint        = {1411.1784},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1411.1784}
+}
+
+@inproceedings{odena2017conditional,
+  author    = {Odena, Augustus and Olah, Christopher and Shlens, Jonathon},
+  title     = {Conditional Image Synthesis with Auxiliary Classifier {GANs}},
+  booktitle = {Proceedings of the 34th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {70},
+  pages     = {2642--2651},
+  year      = {2017},
+  url       = {https://proceedings.mlr.press/v70/odena17a.html}
+}
+
+@inproceedings{miyato2018cgans,
+  author    = {Miyato, Takeru and Koyama, Masanori},
+  title     = {{cGANs} with Projection Discriminator},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2018},
+  url       = {https://openreview.net/forum?id=ByS1VpgRZ}
+}
+
+@inproceedings{isola2017pix2pix,
+  author    = {Isola, Phillip and Zhu, Jun-Yan and Zhou, Tinghui and Efros, Alexei A.},
+  title     = {Image-to-Image Translation with Conditional Adversarial Networks},
+  booktitle = {Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {5967--5976},
+  year      = {2017},
+  doi       = {10.1109/CVPR.2017.632}
+}
+
+@inproceedings{zhu2017cyclegan,
+  author    = {Zhu, Jun-Yan and Park, Taesung and Isola, Phillip and Efros, Alexei A.},
+  title     = {Unpaired Image-to-Image Translation Using Cycle-Consistent Adversarial Networks},
+  booktitle = {Proceedings of the IEEE International Conference on Computer Vision (ICCV)},
+  pages     = {2242--2251},
+  year      = {2017},
+  doi       = {10.1109/ICCV.2017.244}
+}
+
+@inproceedings{karras2018progressive,
+  author    = {Karras, Tero and Aila, Timo and Laine, Samuli and Lehtinen, Jaakko},
+  title     = {Progressive Growing of {GANs} for Improved Quality, Stability, and Variation},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2018},
+  url       = {https://openreview.net/forum?id=Hk99zCeAb}
+}
+
+@inproceedings{karras2019stylegan,
+  author    = {Karras, Tero and Laine, Samuli and Aila, Timo},
+  title     = {A Style-Based Generator Architecture for Generative Adversarial Networks},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {4396--4405},
+  year      = {2019},
+  doi       = {10.1109/CVPR.2019.00453}
+}
+
+@inproceedings{karras2020analyzing,
+  author    = {Karras, Tero and Laine, Samuli and Aittala, Miika and Hellsten, Janne and Lehtinen, Jaakko and Aila, Timo},
+  title     = {Analyzing and Improving the Image Quality of {StyleGAN}},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {8107--8116},
+  year      = {2020},
+  doi       = {10.1109/CVPR42600.2020.00813}
+}
+
+@inproceedings{brock2019biggan,
+  author    = {Brock, Andrew and Donahue, Jeff and Simonyan, Karen},
+  title     = {Large Scale {GAN} Training for High Fidelity Natural Image Synthesis},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2019},
+  url       = {https://openreview.net/forum?id=B1xsqj09Fm}
+}
+
+@inproceedings{larsen2016autoencoding,
+  author    = {Larsen, Anders Boesen Lindbo and S{\o}nderby, S{\o}ren Kaae and Larochelle, Hugo and Winther, Ole},
+  title     = {Autoencoding beyond pixels using a learned similarity metric},
+  booktitle = {Proceedings of the 33rd International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {48},
+  pages     = {1558--1566},
+  year      = {2016},
+  url       = {https://proceedings.mlr.press/v48/larsen16.html}
+}
+
+@inproceedings{esser2021taming,
+  author    = {Esser, Patrick and Rombach, Robin and Ommer, Bj{\"o}rn},
+  title     = {Taming Transformers for High-Resolution Image Synthesis},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {12868--12878},
+  year      = {2021},
+  doi       = {10.1109/CVPR46437.2021.01268}
+}
+
+@inproceedings{ledig2017srgan,
+  author    = {Ledig, Christian and Theis, Lucas and Husz{\'a}r, Ferenc and Caballero, Jose and Cunningham, Andrew and Acosta, Alejandro and Aitken, Andrew and Tejani, Alykhan and Totz, Johannes and Wang, Zehan and Shi, Wenzhe},
+  title     = {Photo-Realistic Single Image Super-Resolution Using a Generative Adversarial Network},
+  booktitle = {Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {105--114},
+  year      = {2017},
+  doi       = {10.1109/CVPR.2017.19}
+}
+
+@misc{decao2018molgan,
+  author        = {De Cao, Nicola and Kipf, Thomas},
+  title         = {{MolGAN}: An implicit generative model for small molecular graphs},
+  howpublished  = {ICML 2018 Workshop on Theoretical Foundations and Applications of Deep Generative Models},
+  year          = {2018},
+  eprint        = {1805.11973},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1805.11973}
+}
+
+@inproceedings{kang2023gigagan,
+  author    = {Kang, Minguk and Zhu, Jun-Yan and Zhang, Richard and Park, Jaesik and Shechtman, Eli and Paris, Sylvain and Park, Taesung},
+  title     = {Scaling up {GANs} for Text-to-Image Synthesis},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {10124--10134},
+  year      = {2023},
+  doi       = {10.1109/CVPR52729.2023.00976}
+}
+
+@inproceedings{heusel2017gans,
+  author    = {Heusel, Martin and Ramsauer, Hubert and Unterthiner, Thomas and Nessler, Bernhard and Hochreiter, Sepp},
+  title     = {{GANs} Trained by a Two Time-Scale Update Rule Converge to a Local {Nash} Equilibrium},
+  booktitle = {Advances in Neural Information Processing Systems 30 (NIPS 2017)},
+  pages     = {6626--6637},
+  year      = {2017},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2017/hash/8a1d694707eb0fefe65871369074926d-Abstract.html}
+}
+
+@article{dowson1982frechet,
+  author  = {Dowson, D. C. and Landau, B. V.},
+  title   = {The {Fr{\'e}chet} distance between multivariate normal distributions},
+  journal = {Journal of Multivariate Analysis},
+  volume  = {12},
+  number  = {3},
+  pages   = {450--455},
+  year    = {1982},
+  doi     = {10.1016/0047-259X(82)90077-X}
+}
+
+@inproceedings{sajjadi2018assessing,
+  author    = {Sajjadi, Mehdi S. M. and Bachem, Olivier and Lucic, Mario and Bousquet, Olivier and Gelly, Sylvain},
+  title     = {Assessing Generative Models via Precision and Recall},
+  booktitle = {Advances in Neural Information Processing Systems 31 (NeurIPS 2018)},
+  pages     = {5228--5237},
+  year      = {2018},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2018/hash/f7696a9b362ac5a51c3dc8f098b73923-Abstract.html}
+}
+
+@inproceedings{kynkaanniemi2019improved,
+  author    = {Kynk{\"a}{\"a}nniemi, Tuomas and Karras, Tero and Laine, Samuli and Lehtinen, Jaakko and Aila, Timo},
+  title     = {Improved Precision and Recall Metric for Assessing Generative Models},
+  booktitle = {Advances in Neural Information Processing Systems 32 (NeurIPS 2019)},
+  pages     = {3927--3936},
+  year      = {2019},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2019/hash/0234c510bc6d908b28c70ff313743079-Abstract.html}
+}
+
+@misc{barratt2018note,
+  author        = {Barratt, Shane and Sharma, Rishi},
+  title         = {A Note on the {Inception} Score},
+  howpublished  = {ICML 2018 Workshop on Theoretical Foundations and Applications of Deep Generative Models},
+  year          = {2018},
+  eprint        = {1801.01973},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1801.01973}
+}
+
+@inproceedings{chong2020effectively,
+  author    = {Chong, Min Jin and Forsyth, David},
+  title     = {Effectively Unbiased {FID} and {Inception} Score and Where to Find Them},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {6069--6078},
+  year      = {2020},
+  doi       = {10.1109/CVPR42600.2020.00611}
+}
+
+@inproceedings{parmar2022aliased,
+  author    = {Parmar, Gaurav and Zhang, Richard and Zhu, Jun-Yan},
+  title     = {On Aliased Resizing and Surprising Subtleties in {GAN} Evaluation},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {11400--11410},
+  year      = {2022},
+  doi       = {10.1109/CVPR52688.2022.01112}
+}
+
+@inproceedings{binkowski2018demystifying,
+  author    = {Bi{\'n}kowski, Miko{\l}aj and Sutherland, Danica J. and Arbel, Michael and Gretton, Arthur},
+  title     = {Demystifying {MMD} {GANs}},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2018},
+  url       = {https://openreview.net/forum?id=r1lUOzWCW}
+}
+
+@inproceedings{sohldickstein2015deep,
+  author    = {Sohl-Dickstein, Jascha and Weiss, Eric A. and Maheswaranathan, Niru and Ganguli, Surya},
+  title     = {Deep Unsupervised Learning using Nonequilibrium Thermodynamics},
+  booktitle = {Proceedings of the 32nd International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {37},
+  pages     = {2256--2265},
+  year      = {2015},
+  url       = {https://proceedings.mlr.press/v37/sohl-dickstein15.html}
+}
+
+@inproceedings{ho2020ddpm,
+  author    = {Ho, Jonathan and Jain, Ajay and Abbeel, Pieter},
+  title     = {Denoising Diffusion Probabilistic Models},
+  booktitle = {Advances in Neural Information Processing Systems 33 (NeurIPS 2020)},
+  pages     = {6840--6851},
+  year      = {2020},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2020/hash/4c5bcfec8584af0d967f1ab10179ca4b-Abstract.html}
+}
+
+@inproceedings{nichol2021improved,
+  author    = {Nichol, Alex and Dhariwal, Prafulla},
+  title     = {Improved Denoising Diffusion Probabilistic Models},
+  booktitle = {Proceedings of the 38th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {139},
+  pages     = {8162--8171},
+  year      = {2021},
+  url       = {https://proceedings.mlr.press/v139/nichol21a.html}
+}
+
+@inproceedings{song2021ddim,
+  author    = {Song, Jiaming and Meng, Chenlin and Ermon, Stefano},
+  title     = {Denoising Diffusion Implicit Models},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2021},
+  url       = {https://openreview.net/forum?id=St1giarCHLP}
+}
+
+@article{hyvarinen2005score,
+  author  = {Hyv{\"a}rinen, Aapo},
+  title   = {Estimation of Non-Normalized Statistical Models by Score Matching},
+  journal = {Journal of Machine Learning Research},
+  volume  = {6},
+  number  = {24},
+  pages   = {695--709},
+  year    = {2005},
+  url     = {https://jmlr.org/papers/v6/hyvarinen05a.html}
+}
+
+@article{vincent2011connection,
+  author  = {Vincent, Pascal},
+  title   = {A Connection Between Score Matching and Denoising Autoencoders},
+  journal = {Neural Computation},
+  volume  = {23},
+  number  = {7},
+  pages   = {1661--1674},
+  year    = {2011},
+  doi     = {10.1162/NECO_a_00142}
+}
+
+@inproceedings{song2019generative,
+  author    = {Song, Yang and Ermon, Stefano},
+  title     = {Generative Modeling by Estimating Gradients of the Data Distribution},
+  booktitle = {Advances in Neural Information Processing Systems 32 (NeurIPS 2019)},
+  year      = {2019},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2019/hash/3001ef257407d5a371a96dcd947c7d93-Abstract.html}
+}
+
+@inproceedings{song2021sde,
+  author    = {Song, Yang and Sohl-Dickstein, Jascha and Kingma, Diederik P. and Kumar, Abhishek and Ermon, Stefano and Poole, Ben},
+  title     = {Score-Based Generative Modeling through Stochastic Differential Equations},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2021},
+  url       = {https://openreview.net/forum?id=PxTIG12RRHS}
+}
+
+@article{efron2011tweedie,
+  author  = {Efron, Bradley},
+  title   = {{Tweedie's} Formula and Selection Bias},
+  journal = {Journal of the American Statistical Association},
+  volume  = {106},
+  number  = {496},
+  pages   = {1602--1614},
+  year    = {2011},
+  doi     = {10.1198/jasa.2011.tm11181}
+}
+
+@inproceedings{dhariwal2021diffusion,
+  author    = {Dhariwal, Prafulla and Nichol, Alex},
+  title     = {Diffusion Models Beat {GANs} on Image Synthesis},
+  booktitle = {Advances in Neural Information Processing Systems 34 (NeurIPS 2021)},
+  pages     = {8780--8794},
+  year      = {2021},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2021/hash/49ad23d1ec9fa4bd8d77d02681df5cfa-Abstract.html}
+}
+
+@misc{ho2022cfg,
+  author = {Ho, Jonathan and Salimans, Tim},
+  title  = {Classifier-Free Diffusion Guidance},
+  year   = {2022},
+  eprint = {2207.12598},
+  archivePrefix = {arXiv},
+  url    = {https://arxiv.org/abs/2207.12598}
+}
+
+@inproceedings{saharia2022photorealistic,
+  author    = {Saharia, Chitwan and Chan, William and Saxena, Saurabh and Li, Lala and Whang, Jay and Denton, Emily and Ghasemipour, Seyed Kamyar Seyed and Karagol Ayan, Burcu and Mahdavi, S. Sara and Gontijo-Lopes, Raphael and Salimans, Tim and Ho, Jonathan and Fleet, David J. and Norouzi, Mohammad},
+  title     = {Photorealistic Text-to-Image Diffusion Models with Deep Language Understanding},
+  booktitle = {Advances in Neural Information Processing Systems 35 (NeurIPS 2022)},
+  pages     = {36479--36494},
+  year      = {2022},
+  doi       = {10.52202/068431-2643},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2022/hash/ec795aeadae0b7d230fa35cbaf04c041-Abstract-Conference.html}
+}
+
+@inproceedings{rombach2022ldm,
+  author    = {Rombach, Robin and Blattmann, Andreas and Lorenz, Dominik and Esser, Patrick and Ommer, Bj{\"o}rn},
+  title     = {High-Resolution Image Synthesis with Latent Diffusion Models},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {10674--10685},
+  year      = {2022},
+  doi       = {10.1109/CVPR52688.2022.01042}
+}
+
+@misc{rombach2022sdv14,
+  author       = {Rombach, Robin and Esser, Patrick},
+  title        = {Stable Diffusion v1-4 Model Card},
+  howpublished = {Hugging Face, CompVis},
+  year         = {2022},
+  url          = {https://huggingface.co/CompVis/stable-diffusion-v1-4}
+}
+
+@inproceedings{salimans2022progressive,
+  author    = {Salimans, Tim and Ho, Jonathan},
+  title     = {Progressive Distillation for Fast Sampling of Diffusion Models},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2022},
+  url       = {https://openreview.net/forum?id=TIdIXIpzhoI}
+}
+
+@inproceedings{song2023consistency,
+  author    = {Song, Yang and Dhariwal, Prafulla and Chen, Mark and Sutskever, Ilya},
+  title     = {Consistency Models},
+  booktitle = {Proceedings of the 40th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {202},
+  pages     = {32211--32252},
+  year      = {2023},
+  url       = {https://proceedings.mlr.press/v202/song23a.html}
+}
+
+@inproceedings{sauer2024adversarial,
+  author    = {Sauer, Axel and Lorenz, Dominik and Blattmann, Andreas and Rombach, Robin},
+  title     = {Adversarial Diffusion Distillation},
+  booktitle = {Computer Vision -- ECCV 2024},
+  series    = {Lecture Notes in Computer Science},
+  pages     = {87--103},
+  publisher = {Springer},
+  year      = {2024},
+  doi       = {10.1007/978-3-031-73016-0_6}
+}
+
+@inproceedings{xiao2022trilemma,
+  author    = {Xiao, Zhisheng and Kreis, Karsten and Vahdat, Arash},
+  title     = {Tackling the Generative Learning Trilemma with Denoising Diffusion {GANs}},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2022},
+  url       = {https://openreview.net/forum?id=JprM0p-q0Co}
+}
+
+@inproceedings{peebles2023dit,
+  author    = {Peebles, William and Xie, Saining},
+  title     = {Scalable Diffusion Models with Transformers},
+  booktitle = {Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV)},
+  pages     = {4172--4182},
+  year      = {2023},
+  doi       = {10.1109/ICCV51070.2023.00387}
+}
+
+@inproceedings{lipman2023flow,
+  author    = {Lipman, Yaron and Chen, Ricky T. Q. and Ben-Hamu, Heli and Nickel, Maximilian and Le, Matt},
+  title     = {Flow Matching for Generative Modeling},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2023},
+  url       = {https://openreview.net/forum?id=PqvMRDCJT9t}
+}
+
+@inproceedings{vandenoord2016pixel,
+  author    = {van den Oord, A{\"a}ron and Kalchbrenner, Nal and Kavukcuoglu, Koray},
+  title     = {Pixel Recurrent Neural Networks},
+  booktitle = {Proceedings of the 33rd International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {48},
+  pages     = {1747--1756},
+  year      = {2016},
+  url       = {https://proceedings.mlr.press/v48/oord16.html}
+}
+
+@inproceedings{dinh2017density,
+  author    = {Dinh, Laurent and Sohl-Dickstein, Jascha and Bengio, Samy},
+  title     = {Density estimation using {Real NVP}},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2017},
+  url       = {https://openreview.net/forum?id=HkpbnH9lx}
+}
+
+@inproceedings{nowozin2016fgan,
+  author    = {Nowozin, Sebastian and Cseke, Botond and Tomioka, Ryota},
+  title     = {{f-GAN}: Training Generative Neural Samplers using Variational Divergence Minimization},
+  booktitle = {Advances in Neural Information Processing Systems 29 (NIPS 2016)},
+  pages     = {271--279},
+  year      = {2016},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2016/hash/cedebb6e872f539bef8c3f919874e9d7-Abstract.html}
+}
+
+@inproceedings{mao2017lsgan,
+  author    = {Mao, Xudong and Li, Qing and Xie, Haoran and Lau, Raymond Y. K. and Wang, Zhen and Smolley, Stephen Paul},
+  title     = {Least Squares Generative Adversarial Networks},
+  booktitle = {IEEE International Conference on Computer Vision (ICCV)},
+  pages     = {2813--2821},
+  year      = {2017},
+  doi       = {10.1109/ICCV.2017.304}
+}
+
+@inproceedings{zhang2019sagan,
+  author    = {Zhang, Han and Goodfellow, Ian and Metaxas, Dimitris and Odena, Augustus},
+  title     = {Self-Attention Generative Adversarial Networks},
+  booktitle = {Proceedings of the 36th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {97},
+  pages     = {7354--7363},
+  year      = {2019},
+  url       = {https://proceedings.mlr.press/v97/zhang19d.html}
+}
+
+@inproceedings{carlini2023extracting,
+  author    = {Carlini, Nicholas and Hayes, Jamie and Nasr, Milad and Jagielski, Matthew and Sehwag, Vikash and Tram{\`e}r, Florian and Balle, Borja and Ippolito, Daphne and Wallace, Eric},
+  title     = {Extracting Training Data from Diffusion Models},
+  booktitle = {32nd USENIX Security Symposium (USENIX Security 23)},
+  pages     = {5253--5270},
+  publisher = {USENIX Association},
+  year      = {2023},
+  isbn      = {978-1-939133-37-3},
+  url       = {https://www.usenix.org/conference/usenixsecurity23/presentation/carlini}
+}
+
+@inproceedings{esser2024scaling,
+  author    = {Esser, Patrick and Kulal, Sumith and Blattmann, Andreas and Entezari, Rahim and M{\"u}ller, Jonas and Saini, Harry and Levi, Yam and Lorenz, Dominik and Sauer, Axel and Boesel, Frederic and Podell, Dustin and Dockhorn, Tim and English, Zion and Rombach, Robin},
+  title     = {Scaling Rectified Flow Transformers for High-Resolution Image Synthesis},
+  booktitle = {Proceedings of the 41st International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {235},
+  pages     = {12606--12633},
+  year      = {2024},
+  url       = {https://proceedings.mlr.press/v235/esser24a.html}
+}
+
+@inproceedings{karras2020ada,
+  author    = {Karras, Tero and Aittala, Miika and Hellsten, Janne and Laine, Samuli and Lehtinen, Jaakko and Aila, Timo},
+  title     = {Training Generative Adversarial Networks with Limited Data},
+  booktitle = {Advances in Neural Information Processing Systems 33 (NeurIPS 2020)},
+  pages     = {12104--12114},
+  year      = {2020},
+  url       = {https://proceedings.neurips.cc/paper/2020/hash/8d30aa96e72440759f74bd2306c1fa3d-Abstract.html}
 }
 
 % ---------------------------------------------------------------- transformers and LLMs
