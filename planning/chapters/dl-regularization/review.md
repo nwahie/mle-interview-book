@@ -77,3 +77,19 @@ The revised chapter passes every assert, 16 training-seed variants and the 6 dat
 2. **Mislabeled digits as the running example.** A quarter of the training labels are corrupted on purpose, because with clean labels the regularizers move accuracy by only a point or two, below the noise. The chapter says so and shows the clean case twice. Is that framing all right?
 3. **The "mild" combination** (augmentation, dropout 0.2, weight decay 3e-3) was picked by hand during prototyping; the text says so. A small validation-tuned grid would be more principled but adds about 10 seconds of CI time. Worth it?
 4. **Bibliography merges.** Three keys duplicate sibling branches (see References above), and two entries were deliberately left for ch19 and ch21 to complete.
+
+## Author review (step 9), 30 Oct 2026
+
+The author answered the open questions above with "yes to all", relayed by the main session:
+
+1. **Display-only listings:** keep the torchvision pipeline and the notes' MNIST network shown but not run, as they are. No change.
+2. **Mislabeled digits:** keep corrupting a quarter of the training labels as the running example. No change.
+3. **The combination:** replace the hand-picked "mild" setting with a small grid search on the validation set. Done:
+   - A new visible cell at the start of "How the pieces fit together" trains the combination (augmentation on) once for each of the nine pairs of dropout 0.1, 0.2, 0.3 and weight decay 0.001, 0.003, 0.01, keeps the pair with the highest validation accuracy after 200 epochs, and prints the ranking. `train` watches only the training and validation sets, so the test set plays no part in the choice, and the text says so.
+   - On this machine the grid picks dropout 0.3 with weight decay 0.003. Lesson 3 reports the pair and its test accuracy inline from the run (92% after 200 epochs, 93% at the best checkpoint, averaged over three seeds). The figure's fifth panel is now the winning run; the caption, alt text, lessons 3 and 4 and the asserts follow, and the "picked by hand" caution is gone.
+   - New claims, each asserted: weight decay alone did best at a stronger value (0.02) than any in the grid; 0.01 does worst, by 8 points of validation accuracy averaged over the dropout rates (printed from the run); the best three pairs are within a couple of points of each other; the winning run ends with the highest validation accuracy of the figure's six panels.
+   - **Seed check.** The chapter, 16 training-seed variants and 6 data-split variants pass every assert, apart from the data variants' known digit-index checks. The winner changes with the seed: each of the six pairs with decay 0.001 or 0.003 won at least once in the 23 runs, which is why the text reports the winner from the run and calls the leaders interchangeable. A first draft claimed that 0.01 cost several points in every row and that the top two pairs were within 1.2 points; the variants broke both (one row's gap was 0.4 points, and the top two were up to 1.8 points apart), so the text now quotes the gap averaged over the rows and says the best few are "within a couple of points".
+   - Cost: nine extra training runs, about 6 seconds of CI time; the old hand-picked run is gone.
+4. **Bibliography merges:** nothing to decide; the merge notes above still apply.
+
+**Rebuilt.** The chapter's HTML and the full book in all three formats render with no warnings; Vale shows 0 errors and 0 warnings; the width check passes. One code comment in the Monte Carlo dropout box wrapped in the PDF, because callouts are narrower than 72 characters; it's shortened, and the book now has no wrapped code lines. The chapter prints at 64 pages (book pages 735–798, one more than before); chapter 21 still starts on page 799, so no later page numbers move.

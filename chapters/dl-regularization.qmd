@@ -1427,7 +1427,7 @@ The `mc_dropout` function above does this in PyTorch: it puts the model in evalu
 
 ```{python}
 #| label: dl-regularization-mc-spread
-pred = mean_p.argmax(dim=1)                   # the ensemble's answer
+pred = mean_p.argmax(dim=1)          # the ensemble's answer
 right = pred == yte
 # Spread of the predicted digit's probability over the 100 passes
 s = spread[torch.arange(len(yte)), pred]
@@ -1454,27 +1454,56 @@ The idea of training random sub-networks has several variants.
 
 ### How the pieces fit together {#sec-dl-regularization-together}
 
-We've now met the main tools one at a time. @fig-dl-regularization-together puts their training curves side by side, on the same mislabeled digits.
+We've now met the main tools one at a time. Before we put them side by side, the combination of all three needs settings. Each tool takes some of the load off the others, so the strengths that work well alone may be too much together. Let's choose them the way you would in practice: keep augmentation on, try every pair of three dropout rates and three weight decays, train once with each pair, and keep the pair with the highest validation accuracy after 200 epochs. The test set plays no part in the choice.
+
+```{python}
+#| label: dl-regularization-grid
+drop_grid = (0.1, 0.2, 0.3)          # dropout rates to try
+decay_grid = (1e-3, 3e-3, 1e-2)      # weight decays to try
+grid = {}                            # (rate, decay) -> history
+for p_drop in drop_grid:
+    for wd in decay_grid:
+        _, _, hist = train(augment=random_affine, p_drop=p_drop,
+                           weight_decay=wd)
+        grid[p_drop, wd] = hist
+# Score each pair by its validation accuracy after the last epoch
+val_acc = {pair: hist["val"][-1][1] for pair, hist in grid.items()}
+ranked = sorted(val_acc, key=val_acc.get, reverse=True)
+p_tuned, wd_tuned = ranked[0]                 # the winning pair
+tuned = dict(augment=random_affine, p_drop=p_tuned,
+             weight_decay=wd_tuned)
+for p_drop, wd in ranked:
+    print(f"dropout {p_drop:g}, weight decay {wd:<6g} "
+          f"validation accuracy {val_acc[p_drop, wd]:.3f}")
+```
 
 ```{python}
 #| include: false
-mild = dict(augment=random_affine, p_drop=0.2, weight_decay=3e-3)
+# The claims about the grid, below. Across seeds, the three 0.01 pairs always came last, but within one row
+# the gap was sometimes under a point, so the text quotes the gap averaged over the dropout rates.
+heavy_gap = (np.mean([val_acc[p, wd] for p in drop_grid for wd in decay_grid[:2]])
+             - np.mean([val_acc[p, 1e-2] for p in drop_grid]))
+assert max(decay_grid) < wd_best                       # alone, a stronger decay won
+assert heavy_gap > 0.02                                # 0.01 does worst, by a few points
+assert val_acc[ranked[0]] - val_acc[ranked[2]] < 0.03  # the best few are within a couple of points
 strong = dict(augment=random_affine, p_drop=0.5, weight_decay=wd_best)
-mild_net, mild_best, mild_hist = train(**mild)
 strong_net, strong_best, strong_hist = train(**strong)
+tuned_hist = grid[p_tuned, wd_tuned]          # the winning run
 panel_runs = [("nothing", base_hist, base_net),
               (f"weight decay {wd_best:g}", wd_runs[wd_best]["hist"], None),
               ("dropout 0.5", drop_hist, drop_net),
               ("augmentation", aug_hist, aug_net),
-              ("all three, mild", mild_hist, mild_net),
+              ("all three, tuned", tuned_hist, None),
               ("all three, strong", strong_hist, strong_net)]
 ```
+
+The strongest decay we tried, 0.01, does worst: averaged over the three dropout rates, it scores `{python} pts(heavy_gap)` points of validation accuracy below the two lighter decays, although weight decay on its own did best at `{python} wd_best`. With augmentation and dropout already at work, much less decay is needed. At the top, the best few pairs are within a couple of points of each other. That's about as finely as 500 validation images can tell settings apart (one image is worth 0.2 points), so another random start could pick a different winner, and any of the leaders would do. @fig-dl-regularization-together puts the training curves side by side, with the grid's winner in the fifth panel.
 
 ```{python}
 #| label: fig-dl-regularization-together
 #| echo: false
-#| fig-cap: "Training accuracy (against the given labels, 25% of them wrong) and validation accuracy for the same network with different regularizers, one run each. The dotted line in each panel marks the epoch with the lowest validation loss, the checkpoint early stopping would keep. With nothing, training accuracy reaches 100% and validation accuracy sags. Each regularizer slows or stops the memorization of the wrong labels and keeps validation accuracy higher. Mild settings of all three combined do best. The same three at full strength underfit: training and validation accuracy both stay low."
-#| fig-alt: "A grid of six small line plots of accuracy against epoch, titled nothing, weight decay, dropout 0.5, augmentation, all three mild, and all three strong. In the first, training accuracy climbs to 1.0 while validation accuracy peaks early and sags to about 0.78. With weight decay and with augmentation, training accuracy levels off well below 1.0 and validation accuracy stays higher. With dropout, training accuracy rises more slowly toward 1.0. With all three mild, training accuracy stays near 0.75 and validation accuracy is the highest, around 0.9. With all three strong, training accuracy never rises far above 0.6, and validation accuracy stays well below the mild combination's."
+#| fig-cap: "Training accuracy (against the given labels, 25% of them wrong) and validation accuracy for the same network with different regularizers, one run each. The dotted line in each panel marks the epoch with the lowest validation loss, the checkpoint early stopping would keep. With nothing, training accuracy reaches 100% and validation accuracy sags. Each regularizer slows or stops the memorization of the wrong labels and keeps validation accuracy higher. All three combined, with the dropout rate and weight decay tuned on the validation set, end highest. The same three at full strength underfit: training and validation accuracy both stay low."
+#| fig-alt: "A grid of six small line plots of accuracy against epoch, titled nothing, weight decay, dropout 0.5, augmentation, all three tuned, and all three strong. In the first, training accuracy climbs to 1.0 while validation accuracy peaks early and sags to about 0.78. With weight decay and with augmentation, training accuracy levels off well below 1.0 and validation accuracy stays higher. With dropout, training accuracy rises more slowly toward 1.0. With all three tuned, training accuracy stays near 0.75 and validation accuracy ends the highest, around 0.9. With all three strong, training accuracy never rises far above 0.6, and validation accuracy stays well below the tuned combination's."
 fig, axes = plt.subplots(2, 3, figsize=(7.0, 4.0), sharex=True, sharey=True)
 for ax, (title, hist, _) in zip(axes.ravel(), panel_runs):
     _, tr = curves(hist, "train")
@@ -1502,7 +1531,7 @@ configs = {
     "dropout 0.5": dict(p_drop=0.5),
     "augmentation": dict(augment=random_affine),
     "label smoothing 0.1": dict(smoothing=0.1),
-    "all three, mild": mild,      # augment, dropout 0.2, wd 3e-3
+    "all three, tuned": tuned,    # augment + the grid's winner
     "all three, strong": strong,  # augment, dropout 0.5, best wd
 }
 results = {}
@@ -1521,27 +1550,28 @@ res = {k: dict(final=v[0], best=v[1]) for k, v in results.items()}
 singles = [f"weight decay {wd_best:g}", "dropout 0.5", "augmentation"]
 assert all(res[k]["final"] > res["nothing"]["final"] + 0.03 for k in singles)     # each one helps at the end
 assert abs(res["label smoothing 0.1"]["final"] - res["nothing"]["final"]) < 0.05   # label smoothing barely
-assert res["all three, mild"]["final"] > max(res[k]["final"] for k in singles) + 0.01   # mild combo: best at the end
-assert res["all three, mild"]["best"] > max(res[k]["best"] for k in singles + ["nothing"]) - 0.01   # and at its best
+assert res["all three, tuned"]["final"] > max(res[k]["final"] for k in singles) + 0.01   # tuned combo: best at the end
+assert res["all three, tuned"]["best"] > max(res[k]["best"] for k in singles + ["nothing"]) - 0.01   # and at its best
 assert res["augmentation"]["best"] > max(res[k]["best"] for k in singles[:2] + ["nothing", "label smoothing 0.1"])
-assert res["all three, strong"]["final"] < res["all three, mild"]["final"] - 0.1   # too much: underfits
+assert res["all three, strong"]["final"] < res["all three, tuned"]["final"] - 0.1   # too much: underfits
 assert max(res["all three, strong"].values()) < res["nothing"]["best"]           # worse than just stopping early
 assert res["nothing"]["best"] > res["nothing"]["final"] + 0.07                     # early stopping alone helps a lot
-# "less sensitive to when you stop": the mild combination loses far less between its best checkpoint and the end
-assert res["all three, mild"]["best"] - res["all three, mild"]["final"] < res["nothing"]["best"] - res["nothing"]["final"] - 0.05
+# "less sensitive to when you stop": the tuned combination loses far less between its best checkpoint and the end
+assert res["all three, tuned"]["best"] - res["all three, tuned"]["final"] < res["nothing"]["best"] - res["nothing"]["final"] - 0.05
 assert aug_best_test > max(base_best_test, drop_best_test, wd_runs[wd_best]["best_test"])   # the seed-0 claim above
-# The figure's alt text
-_, tr_mild = curves(mild_hist, "train"); _, va_mild = curves(mild_hist, "val")
+# The figure's caption and alt text
+_, tr_tuned = curves(tuned_hist, "train"); _, va_tuned = curves(tuned_hist, "val")
 _, tr_strong = curves(strong_hist, "train"); _, va_strong = curves(strong_hist, "val")
-assert tr_mild[-1] < 0.85 and va_mild[-1] > 0.85 and tr_strong.max() < 0.7 and va_strong.max() < va_mild.max() - 0.05
+assert tr_tuned[-1] < 0.85 and va_tuned[-1] > 0.85 and tr_strong.max() < 0.7 and va_strong.max() < va_tuned.max() - 0.05
+assert va_tuned[-1] > max(curves(h, "val")[1][-1] for t, h, _ in panel_runs if t != "all three, tuned")   # ends highest
 ```
 
-These are averages over three random starts, which vary the initial weights, the order of the minibatches and the augmentations, so they differ by a point or two from the single runs quoted earlier in the chapter. One caution: the "mild" settings were picked by hand while building this example, not tuned on the validation set, so treat their numbers as an illustration rather than a tuned result. Four lessons stand out.
+These are averages over three random starts, which vary the initial weights, the order of the minibatches and the augmentations, so they differ by a point or two from the single runs quoted earlier in the chapter. Four lessons stand out.
 
 1. **Early stopping is the cheapest big win.** Even with no other regularization, the best checkpoint beats the final network by `{python} pts(res["nothing"]["best"] - res["nothing"]["final"])` points of test accuracy. Whatever else you use, keep the checkpoint with the best validation score.
 2. **Every tool helps at the end of training, but by different amounts.** Weight decay, dropout and augmentation all lift the final accuracy above the unregularized network's `{python} pct(res["nothing"]["final"])`. Label smoothing barely moves it (`{python} pct(res["label smoothing 0.1"]["final"])`): it makes the network less confident, but it doesn't stop it memorizing the wrong labels. Augmentation, combined with early stopping, gives the best single-tool result, `{python} pct(res["augmentation"]["best"])`.
-3. **Mild settings combine well.** Augmentation with gentle dropout (0.2) and gentle weight decay ($3 \times 10^{-3}$) reaches `{python} pct(res["all three, mild"]["final"])` after 200 epochs, the best final result of all, and `{python} pct(res["all three, mild"]["best"])` at its best checkpoint. A well-regularized network is also less sensitive to *when* you stop, which makes it easier to train.
-4. **Regularizers add up, and too much underfits.** The same three tools at full strength, augmentation with dropout 0.5 and the best weight decay from the sweep, reach only `{python} pct(res["all three, strong"]["final"])`: worse than doing nothing and stopping early. When you combine tools, tune them together, and expect each to need a lighter touch than it did alone.
+3. **Tuned together, the three combine well.** The grid's winner, augmentation with dropout `{python} p_tuned` and weight decay `{python} wd_tuned`, reaches `{python} pct(res["all three, tuned"]["final"])` test accuracy after 200 epochs, the best final result of all, and `{python} pct(res["all three, tuned"]["best"])` at its best checkpoint. Both are fair estimates, because the test set played no part in the choice. A well-regularized network is also less sensitive to *when* you stop, which makes it easier to train.
+4. **Regularizers add up, and too much underfits.** The same three tools at full strength, augmentation with dropout 0.5 and the best weight decay from the sweep, reach only `{python} pct(res["all three, strong"]["final"])`: worse than doing nothing and stopping early. When you combine tools, tune them together, and expect each to need a lighter touch than it did alone, as the grid found for weight decay.
 
 Normalization layers, the last item on the list of regularizing tools in @sec-generalization-practical, play a smaller part. BatchNorm normalizes each unit with the mean and variance of the current minibatch, so an example's normalized value depends slightly on which other examples happen to share its minibatch. That randomness acts like a mild version of dropout's noise, and it shrinks as the minibatches grow. Its inventors found that a network with BatchNorm needs less dropout, or none [@ioffe2015batchnorm]. LayerNorm, which normalizes each example on its own, has no such noise. Mostly, though, normalization layers help optimization: they let you train deep networks at all, and at higher learning rates, which is itself a mild regularizing force. @sec-norm-init covers them.
 
