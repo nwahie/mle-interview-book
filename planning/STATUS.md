@@ -27,7 +27,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 18 | Neural network fundamentals: MLPs, activations & backpropagation (`nn-fundamentals`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
 | 19 | Optimizing deep networks: SGD, momentum, RMSProp, Adam & LR schedules (`dl-optimization`) | 8 | 0 |  | 2026-10-24 |  |
 | 20 | Regularizing deep networks: augmentation, early stopping, weight decay & dropout (`dl-regularization`) | 10 | 0 |  | 2026-10-24 |  |
-| 21 | Normalization & initialization: BatchNorm, LayerNorm, Xavier & He (`norm-init`) | 10 | 0 |  | 2026-10-24 |  |
+| 21 | Normalization & initialization: BatchNorm, LayerNorm, Xavier & He (`norm-init`) | 10 | 8 | Claude | 2026-10-30 | drafted, verified, test-read and technically reviewed; 61 printed pages; awaiting your review; open questions in review.md |
 | 22 | Convolutional networks, architectures, transfer learning & detection (`cnn`) | 14 | 0 |  | 2026-10-24 |  |
 | 23 | Recurrent networks & sequence modeling: RNN, LSTM, GRU, char-RNN (`rnn-sequences`) | 17 | 0 |  | 2026-10-24 |  |
 | 24 | Autoencoders & variational autoencoders (`autoencoders-vae`) | 16 | 0 |  | 2026-10-24 |  |
