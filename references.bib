@@ -2973,6 +2973,7 @@
   author    = {LeCun, Yann and Bottou, L{\'e}on and Orr, Genevieve B. and M{\"u}ller, Klaus-Robert},
   title     = {Efficient {BackProp}},
   booktitle = {Neural Networks: Tricks of the Trade},
+  editor    = {Orr, Genevieve B. and M{\"u}ller, Klaus-Robert},
   series    = {Lecture Notes in Computer Science},
   volume    = {1524},
   publisher = {Springer},
@@ -3160,7 +3161,49 @@
   volume    = {28},
   number    = {3},
   pages     = {1310--1318},
-  year      = {2013}
+  year      = {2013},
+  url       = {https://proceedings.mlr.press/v28/pascanu13.html}
+}
+
+@inproceedings{saxe2014exact,
+  author    = {Saxe, Andrew M. and McClelland, James L. and Ganguli, Surya},
+  title     = {Exact Solutions to the Nonlinear Dynamics of Learning in Deep Linear Neural Networks},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2014},
+  url       = {https://arxiv.org/abs/1312.6120}
+}
+
+@inproceedings{salimans2016weight,
+  author    = {Salimans, Tim and Kingma, Diederik P.},
+  title     = {Weight Normalization: A Simple Reparameterization to Accelerate Training of Deep Neural Networks},
+  booktitle = {Advances in Neural Information Processing Systems 29 (NeurIPS)},
+  year      = {2016},
+  url       = {https://papers.nips.cc/paper/2016/hash/ed265bc903a5a097f61d3ec064d96d2e-Abstract.html}
+}
+
+@misc{ulyanov2016instance,
+  author = {Ulyanov, Dmitry and Vedaldi, Andrea and Lempitsky, Victor},
+  title  = {Instance Normalization: The Missing Ingredient for Fast Stylization},
+  year   = {2016},
+  eprint = {1607.08022},
+  archivePrefix = {arXiv},
+  url    = {https://arxiv.org/abs/1607.08022}
+}
+
+@inproceedings{schoenholz2017deep,
+  author    = {Schoenholz, Samuel S. and Gilmer, Justin and Ganguli, Surya and Sohl-Dickstein, Jascha},
+  title     = {Deep Information Propagation},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2017},
+  url       = {https://arxiv.org/abs/1611.01232}
+}
+
+@inproceedings{ioffe2017batch,
+  author    = {Ioffe, Sergey},
+  title     = {Batch Renormalization: Towards Reducing Minibatch Dependence in Batch-Normalized Models},
+  booktitle = {Advances in Neural Information Processing Systems 30 (NeurIPS)},
+  year      = {2017},
+  url       = {https://papers.nips.cc/paper/2017/hash/c54e7837e0cd0ced286cb5995327d1ab-Abstract.html}
 }
 
 @inproceedings{wan2013regularization,
@@ -3326,10 +3369,46 @@
 @inproceedings{li2019understanding,
   author    = {Li, Xiang and Chen, Shuo and Hu, Xiaolin and Yang, Jian},
   title     = {Understanding the Disharmony Between Dropout and Batch Normalization by Variance Shift},
-  booktitle = {IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
   pages     = {2677--2685},
   year      = {2019},
   doi       = {10.1109/CVPR.2019.00279}
+}
+
+@inproceedings{zhang2019root,
+  author    = {Zhang, Biao and Sennrich, Rico},
+  title     = {Root Mean Square Layer Normalization},
+  booktitle = {Advances in Neural Information Processing Systems 32 (NeurIPS)},
+  year      = {2019},
+  url       = {https://papers.nips.cc/paper/2019/hash/1e8a19426224ca89e83cef47f1e7f53b-Abstract.html}
+}
+
+@inproceedings{de2020batch,
+  author    = {De, Soham and Smith, Samuel L.},
+  title     = {Batch Normalization Biases Residual Blocks Towards the Identity Function in Deep Networks},
+  booktitle = {Advances in Neural Information Processing Systems 33 (NeurIPS)},
+  pages     = {19964--19975},
+  year      = {2020},
+  url       = {https://papers.nips.cc/paper/2020/hash/e6b738eca0e6792ba8a9cbcba6c1881d-Abstract.html}
+}
+
+@inproceedings{bachlechner2021rezero,
+  author    = {Bachlechner, Thomas and Majumder, Bodhisattwa Prasad and Mao, Henry and Cottrell, Gary and McAuley, Julian},
+  title     = {{ReZero} Is All You Need: Fast Convergence at Large Depth},
+  booktitle = {Proceedings of the Thirty-Seventh Conference on Uncertainty in Artificial Intelligence (UAI)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {161},
+  pages     = {1352--1361},
+  year      = {2021},
+  url       = {https://proceedings.mlr.press/v161/bachlechner21a.html}
+}
+
+@misc{raschka2022batch,
+  author       = {Raschka, Sebastian},
+  title        = {No, We Don't Have to Choose Batch Sizes As Powers Of 2},
+  howpublished = {Blog post},
+  year         = {2022},
+  url          = {https://sebastianraschka.com/blog/2022/batch-size-2.html}
 }
 
 @inproceedings{yun2019cutmix,
@@ -3537,7 +3616,28 @@
   series    = {Proceedings of Machine Learning Research},
   volume    = {119},
   pages     = {10524--10533},
-  year      = {2020}
+  year      = {2020},
+  url       = {https://proceedings.mlr.press/v119/xiong20b.html}
+}
+
+@inproceedings{shen2020powernorm,
+  author    = {Shen, Sheng and Yao, Zhewei and Gholami, Amir and Mahoney, Michael and Keutzer, Kurt},
+  title     = {{PowerNorm}: Rethinking Batch Normalization in Transformers},
+  booktitle = {Proceedings of the 37th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {119},
+  pages     = {8741--8751},
+  year      = {2020},
+  url       = {https://proceedings.mlr.press/v119/shen20e.html}
+}
+
+@inproceedings{liu2020understanding,
+  author    = {Liu, Liyuan and Liu, Xiaodong and Gao, Jianfeng and Chen, Weizhu and Han, Jiawei},
+  title     = {Understanding the Difficulty of Training Transformers},
+  booktitle = {Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  pages     = {5747--5763},
+  year      = {2020},
+  doi       = {10.18653/v1/2020.emnlp-main.463}
 }
 
 @article{bottou2018optimization,
@@ -3610,7 +3710,60 @@
   title         = {Accurate, Large Minibatch {SGD}: Training {ImageNet} in 1 Hour},
   year          = {2017},
   eprint        = {1706.02677},
-  archiveprefix = {arXiv}
+  archiveprefix = {arXiv},
+  url           = {https://arxiv.org/abs/1706.02677}
+}
+
+@inproceedings{santurkar2018how,
+  author    = {Santurkar, Shibani and Tsipras, Dimitris and Ilyas, Andrew and Madry, Aleksander},
+  title     = {How Does Batch Normalization Help Optimization?},
+  booktitle = {Advances in Neural Information Processing Systems 31 (NeurIPS)},
+  year      = {2018},
+  url       = {https://papers.nips.cc/paper/2018/hash/905056c1ac1dad141560467e0a99e1cf-Abstract.html}
+}
+
+@inproceedings{bjorck2018understanding,
+  author    = {Bjorck, Nils and Gomes, Carla and Selman, Bart and Weinberger, Kilian},
+  title     = {Understanding Batch Normalization},
+  booktitle = {Advances in Neural Information Processing Systems 31 (NeurIPS)},
+  year      = {2018},
+  url       = {https://papers.nips.cc/paper/2018/hash/36072923bfc3cf47745d704feb489480-Abstract.html}
+}
+
+@inproceedings{wu2018group,
+  author    = {Wu, Yuxin and He, Kaiming},
+  title     = {Group Normalization},
+  booktitle = {Computer Vision -- {ECCV} 2018},
+  series    = {Lecture Notes in Computer Science},
+  pages     = {3--19},
+  publisher = {Springer},
+  year      = {2018},
+  doi       = {10.1007/978-3-030-01261-8_1}
+}
+
+@inproceedings{peng2018megdet,
+  author    = {Peng, Chao and Xiao, Tete and Li, Zeming and Jiang, Yuning and Zhang, Xiangyu and Jia, Kai and Yu, Gang and Sun, Jian},
+  title     = {{MegDet}: A Large Mini-Batch Object Detector},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {6181--6189},
+  year      = {2018},
+  doi       = {10.1109/CVPR.2018.00647}
+}
+
+@inproceedings{zhang2019fixup,
+  author    = {Zhang, Hongyi and Dauphin, Yann N. and Ma, Tengyu},
+  title     = {Fixup Initialization: Residual Learning Without Normalization},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2019},
+  url       = {https://openreview.net/forum?id=H1gsz30cKX}
+}
+
+@inproceedings{arora2019theoretical,
+  author    = {Arora, Sanjeev and Li, Zhiyuan and Lyu, Kaifeng},
+  title     = {Theoretical Analysis of Auto Rate-Tuning by Batch Normalization},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2019},
+  url       = {https://arxiv.org/abs/1812.03981}
 }
 
 @misc{krizhevsky2014one,
@@ -3842,22 +3995,32 @@
 @inproceedings{glorot2010understanding,
   author    = {Glorot, Xavier and Bengio, Yoshua},
   title     = {Understanding the Difficulty of Training Deep Feedforward Neural Networks},
-  booktitle = {Proceedings of AISTATS},
-  year      = {2010}
+  booktitle = {Proceedings of the Thirteenth International Conference on Artificial Intelligence and Statistics (AISTATS)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {9},
+  pages     = {249--256},
+  year      = {2010},
+  url       = {https://proceedings.mlr.press/v9/glorot10a.html}
 }
 
 @inproceedings{he2015delving,
   author    = {He, Kaiming and Zhang, Xiangyu and Ren, Shaoqing and Sun, Jian},
   title     = {Delving Deep into Rectifiers: Surpassing Human-Level Performance on {ImageNet} Classification},
-  booktitle = {Proceedings of ICCV},
-  year      = {2015}
+  booktitle = {Proceedings of the IEEE International Conference on Computer Vision (ICCV)},
+  pages     = {1026--1034},
+  year      = {2015},
+  doi       = {10.1109/ICCV.2015.123}
 }
 
 @inproceedings{ioffe2015batchnorm,
   author    = {Ioffe, Sergey and Szegedy, Christian},
   title     = {Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift},
-  booktitle = {Proceedings of ICML},
-  year      = {2015}
+  booktitle = {Proceedings of the 32nd International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {37},
+  pages     = {448--456},
+  year      = {2015},
+  url       = {https://proceedings.mlr.press/v37/ioffe15.html}
 }
 
 @misc{ba2016layernorm,
@@ -3865,7 +4028,8 @@
   title  = {Layer Normalization},
   year   = {2016},
   eprint = {1607.06450},
-  archivePrefix = {arXiv}
+  archivePrefix = {arXiv},
+  url    = {https://arxiv.org/abs/1607.06450}
 }
 
 @article{srivastava2014dropout,
@@ -4051,7 +4215,7 @@
 @inproceedings{he2016resnet,
   author    = {He, Kaiming and Zhang, Xiangyu and Ren, Shaoqing and Sun, Jian},
   title     = {Deep Residual Learning for Image Recognition},
-  booktitle = {2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR)},
+  booktitle = {Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR)},
   pages     = {770--778},
   year      = {2016},
   doi       = {10.1109/CVPR.2016.90}
@@ -4173,7 +4337,8 @@
   title         = {{LLaMA}: Open and Efficient Foundation Language Models},
   year          = {2023},
   eprint        = {2302.13971},
-  archivePrefix = {arXiv}
+  archiveprefix = {arXiv},
+  url           = {https://arxiv.org/abs/2302.13971}
 }
 
 % ---------------------------------------------------------------- transformers and LLMs
@@ -4220,20 +4385,23 @@
   author       = {Radford, Alec and Narasimhan, Karthik and Salimans, Tim and Sutskever, Ilya},
   title        = {Improving Language Understanding by Generative Pre-Training},
   howpublished = {OpenAI technical report},
-  year         = {2018}
+  year         = {2018},
+  url          = {https://cdn.openai.com/research-covers/language-unsupervised/language_understanding_paper.pdf}
 }
 
 @misc{radford2019gpt2,
   author       = {Radford, Alec and Wu, Jeffrey and Child, Rewon and Luan, David and Amodei, Dario and Sutskever, Ilya},
   title        = {Language Models are Unsupervised Multitask Learners},
   howpublished = {OpenAI technical report},
-  year         = {2019}
+  year         = {2019},
+  url          = {https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf}
 }
 
 @inproceedings{brown2020gpt3,
   author    = {Brown, Tom B. and Mann, Benjamin and Ryder, Nick and Subbiah, Melanie and Kaplan, Jared and Dhariwal, Prafulla and Neelakantan, Arvind and Shyam, Pranav and Sastry, Girish and Askell, Amanda and Agarwal, Sandhini and Herbert-Voss, Ariel and Krueger, Gretchen and Henighan, Tom and Child, Rewon and Ramesh, Aditya and Ziegler, Daniel M. and Wu, Jeffrey and Winter, Clemens and Hesse, Christopher and Chen, Mark and Sigler, Eric and Litwin, Mateusz and Gray, Scott and Chess, Benjamin and Clark, Jack and Berner, Christopher and McCandlish, Sam and Radford, Alec and Sutskever, Ilya and Amodei, Dario},
   title     = {Language Models are Few-Shot Learners},
   booktitle = {Advances in Neural Information Processing Systems 33 (NeurIPS 2020)},
+  pages     = {1877--1901},
   year      = {2020},
   url       = {https://proceedings.neurips.cc/paper_files/paper/2020/hash/1457c0d6bfcb4967418bfb8ac142f64a-Abstract.html}
 }
@@ -4332,8 +4500,10 @@
 @inproceedings{jacob2018quantization,
   author    = {Jacob, Benoit and Kligys, Skirmantas and Chen, Bo and Zhu, Menglong and Tang, Matthew and Howard, Andrew and Adam, Hartwig and Kalenichenko, Dmitry},
   title     = {Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference},
-  booktitle = {Proceedings of CVPR},
-  year      = {2018}
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {2704--2713},
+  year      = {2018},
+  doi       = {10.1109/CVPR.2018.00286}
 }
 
 @inproceedings{lewis2020rag,
@@ -4341,6 +4511,19 @@
   title     = {Retrieval-Augmented Generation for Knowledge-Intensive {NLP} Tasks},
   booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
   year      = {2020}
+}
+
+% Normalization in transformers (chapter norm-init); checked 2026-10-30 against Crossref, the
+% proceedings pages (PMLR, ACL Anthology) and arXiv. vaswani2017attention, radford2018gpt,
+% radford2019gpt2 and brown2020gpt3 above were completed at the same time.
+
+@inproceedings{wang2019learning,
+  author    = {Wang, Qiang and Li, Bei and Xiao, Tong and Zhu, Jingbo and Li, Changliang and Wong, Derek F. and Chao, Lidia S.},
+  title     = {Learning Deep Transformer Models for Machine Translation},
+  booktitle = {Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics (ACL)},
+  pages     = {1810--1822},
+  year      = {2019},
+  doi       = {10.18653/v1/P19-1176}
 }
 
 % ---------------------------------------------------------------- retrieval, search, recommender systems

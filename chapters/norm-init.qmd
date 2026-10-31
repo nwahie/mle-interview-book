@@ -1,11 +1,1859 @@
 # Normalization & initialization: BatchNorm, LayerNorm, Xavier & He {#sec-norm-init}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** input normalization, BatchNorm; weight init intro; Xavier, He, what not to do, PyTorch init.
+```{python}
+#| include: false
+import math
+import numpy as np
+import matplotlib.pyplot as plt
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from IPython.display import Markdown
 
-**Source notes:** d011–d014, d015, d016–d020 (deep-learning notebook).
+# Tiny networks run fastest on one thread, and one thread also makes the
+# numbers vary less between machines.
+torch.set_num_threads(1)
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377"]   # Paul Tol "bright"
 
-**Not in the notes, to add:** RMSNorm, pre-norm vs post-norm.
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+def sci(v, digits=1):
+    """A number in LaTeX scientific notation (e.g. 2.6 x 10^-29), for inline use."""
+    mantissa, exponent = f"{v:.{digits}e}".split("e")
+    return Markdown(f"${mantissa} \\times 10^{{{int(exponent)}}}$")
+
+
+def spread_by_layer(weight_std, act, depth=30, width=256, n=512, seed=0):
+    """Std of the activations and of their gradients at each layer of a plain MLP."""
+    torch.manual_seed(seed)
+    h, acts = torch.randn(n, width), []
+    for _ in range(depth):
+        W = (torch.randn(width, width) * weight_std).requires_grad_()
+        h = act(h @ W.T)
+        h.retain_grad()
+        acts.append(h)
+    (h * torch.randn(n, width)).sum().backward()      # a fixed random readout as the loss
+    return (np.array([a.std().item() for a in acts]),
+            np.array([a.grad.std().item() for a in acts]))
+```
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** every deep network you'll train starts from a deliberate initialization and almost always contains normalization layers. Questions about them show whether you understand why deep networks are hard to train in the first place: signals and gradients that shrink or blow up as they pass through many layers.\
+**You should be able to:** explain vanishing and exploding gradients with the variance of a sum; derive Xavier and He initialization; say what BatchNorm computes during training and at inference, and why tiny batches break it; compare BatchNorm, LayerNorm, GroupNorm and RMSNorm; explain why transformers use LayerNorm, and why most of them now put it before each sublayer; spot the classic bugs, such as zero initialization, a forgotten `model.eval()` and a mixed-up momentum convention.\
+**Prerequisites:** gradient descent and feature scaling (@sec-linear-models), backpropagation and activation functions (@sec-nn-fundamentals)\
+**How often it comes up:** in most deep learning rounds · **Reading time:** about 110 minutes
 :::
+
+## The 60-second answer {#sec-norm-init-short}
+
+A deep network passes its input through many layers, and each layer multiplies the size of the signal by some factor. If that factor is a little below 1, the signal has all but vanished after 50 layers. If it's a little above 1, the signal explodes. The gradients on the way back are products of the same kind of factors, so they vanish or explode too. Both tools in this chapter fight that problem.
+
+*Initialization* picks starting weights that make each layer's factor about 1. The rule comes from the variance of a sum: a unit that adds up $d_{\text{in}}$ inputs needs weights with a variance of about $1/d_{\text{in}}$. Xavier (or Glorot) initialization uses $2/(d_{\text{in}} + d_{\text{out}})$, a compromise between the forward and backward passes, and suits tanh. He initialization uses $2/d_{\text{in}}$, because ReLU zeroes half of its inputs. Don't start from zeros or from any other constant: every unit in a layer would then stay identical forever.
+
+*Normalization layers* keep fixing the scale throughout training. BatchNorm standardizes each unit over the minibatch, then lets the network pick a new scale and shift with two learned parameters, $\gamma$ and $\beta$. At inference it uses running averages instead, which is why `model.eval()` matters. BatchNorm allows much larger learning rates. Its original explanation, "reducing internal covariate shift", has largely given way to "it makes the loss surface smoother". When batches are small, or the inputs are sequences, LayerNorm (statistics over each example's own features), GroupNorm and RMSNorm (LayerNorm without the mean) take over. Transformers use LayerNorm or RMSNorm, and most modern ones apply it before each sublayer, an arrangement called pre-norm, because it trains stably with little or no *warmup*, the stretch of tiny learning rates that other setups need at the start.
+
+## Intuition {#sec-norm-init-intuition}
+
+Picture a sound system with 30 amplifiers in a row, each feeding the next. Suppose each one makes the music 10% quieter. After all 30, the volume is $0.9^{30} \approx 0.04$ of what went in: almost silence. Now suppose each one makes it 10% louder. The volume grows to $1.1^{30} \approx 17$ times the original, and the speakers distort. A small error per stage turns into a factor of 400 between those two outcomes.
+
+A deep network is that row of amplifiers. Each layer multiplies its input by a weight matrix and passes the result through an activation function, and the typical size of the numbers changes by some factor along the way. @fig-norm-init-depth shows it happening in a 30-layer network with ReLU activations, for three ways of choosing the starting weights. Weights that are too small make the signal die out. Weights that are too large make it explode. Only the middle choice, which this chapter derives, keeps it steady.
+
+```{python}
+#| label: fig-norm-init-depth
+#| echo: false
+#| fig-cap: "The spread (standard deviation) of the activations, left, and of their gradients, right, at each layer of a 30-layer ReLU network with 256 units per layer, for three initializations. Weights drawn with standard deviation 0.01 shrink the signal at every layer and weights with standard deviation 1 blow it up, both by a factor of about 10 per layer. He initialization, with standard deviation $\\sqrt{2/256}$, keeps both passes steady. Note the log scale."
+#| fig-alt: "Two line plots on a log scale against layer number from 1 to 30. In both, one line falls steadily to about 10 to the minus 29, one rises steadily to about 10 to the 31, and a third line stays flat near 1. The left plot shows activations, the right plot shows gradients, and in the right plot the lines meet at layer 30 and fan out toward layer 1."
+depth_cases = {"std 0.01 (too small)": 0.01, "He, std $\\sqrt{2/256}$": math.sqrt(2 / 256),
+               "std 1 (too large)": 1.0}
+depth_stats = {name: spread_by_layer(std, torch.relu) for name, std in depth_cases.items()}
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.7))
+layers = np.arange(1, 31)
+for (name, (a, g)), color, marker in zip(depth_stats.items(), [COLORS[1], COLORS[0], COLORS[2]], ["v", "o", "^"]):
+    axes[0].semilogy(layers, a, marker=marker, ms=2.5, color=color, label=name)
+    axes[1].semilogy(layers, g, marker=marker, ms=2.5, color=color, label=name)
+axes[0].set(xlabel="layer", ylabel="std of activations", title="forward: the signal")
+axes[1].set(xlabel="layer", ylabel="std of gradients", title="backward: the gradient")
+fig.legend(*axes[0].get_legend_handles_labels(), loc="lower center", ncol=3, frameon=False, fontsize=7,
+           bbox_to_anchor=(0.5, -0.06))
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+a_small, g_small = depth_stats["std 0.01 (too small)"]
+a_he, g_he = depth_stats["He, std $\\sqrt{2/256}$"]
+a_large, g_large = depth_stats["std 1 (too large)"]
+assert a_small[-1] < 1e-20 and a_large[-1] > 1e20 and g_small[0] < 1e-20 and g_large[0] > 1e20
+assert 0.2 < a_he.min() and a_he.max() < 5 and 0.2 < g_he.min() and g_he.max() < 5     # 24 seed variants: 0.29 to 1.5
+assert abs(0.9 ** 30 - 0.04) < 0.005 and abs(1.1 ** 30 - 17) < 0.5 and 380 < 1.1 ** 30 / 0.9 ** 30 < 420
+assert -30 < np.log10(a_small[-1]) < -28 and 30 < np.log10(a_large[-1]) < 32.5     # 'around 10^-29 or 10^31'
+```
+
+The right-hand panel shows the bigger problem. Training updates each weight using its gradient, and the gradient travels backward through the same layers, multiplied at every step. With the small weights, the gradient that reaches the first layer is about `{python} sci(g_small[0])`. Those layers barely move, no matter how long you train. With the large weights, it's about `{python} sci(g_large[0])`, and the first update throws the network into nonsense.
+
+There are two ways to keep the factor near 1, and they're the two halves of this chapter:
+
+- **Set the knobs before the show.** Choose the starting weights so that each layer neither shrinks nor grows the signal. That's *initialization*. It costs nothing, but it only controls where training starts, and the weights drift as training goes on.
+- **Add an automatic level control after each amplifier.** Measure the spread of the signal at each layer and rescale it, at every training step. That's *normalization*: BatchNorm, LayerNorm and their relatives.
+
+Most modern networks use both, plus a third trick, residual connections, which we'll meet at the end.
+
+## How it works {#sec-norm-init-how}
+
+### Normalizing the inputs {#sec-norm-init-inputs}
+
+Let's start before any hidden layer, with the input features. Suppose you predict something from two features, a person's age, between 10 and 50, and their income, between 10,000 and 100,000. A unit in the first layer computes
+
+$$
+z = w_1 \cdot \text{age} + w_2 \cdot \text{income} + b .
+$$
+
+Gradient descent nudges each weight by the error times that weight's input. A typical income, the middle of its range, is 55,000, and a typical age is 30. So the gradient for $w_2$ is about $55{,}000 / 30 \approx 1{,}800$ times bigger than the gradient for $w_1$. A learning rate small enough to keep $w_2$ from overshooting moves $w_1$ by almost nothing. You'd need a separate learning rate for each weight.
+
+The precise version of this argument is the *condition number* from @sec-linear-models-gd: the ratio of the steepest curvature of the loss to the flattest. Gradient descent zigzags across a long, narrow valley when that ratio is large. Here's the ratio for least squares on these two features, before and after standardizing them:
+
+```{python}
+#| label: norm-init-condition
+# Age (10 to 50) and income (10,000 to 100,000) for 1,000 people
+rng = np.random.default_rng(0)
+age = rng.uniform(10, 50, 1000)
+income = rng.uniform(10_000, 100_000, 1000)
+
+def condition_number(X):
+    """Steepest over flattest curvature of the least-squares loss."""
+    # The curvatures: eigenvalues of X^T X / n, in ascending order
+    curvature = np.linalg.eigvalsh(X.T @ X / len(X))
+    return curvature[-1] / curvature[0]
+
+def zscore(v):
+    """Subtract the mean, then divide by the standard deviation."""
+    return (v - v.mean()) / v.std()
+
+ones = np.ones(1000)                       # the constant feature, for b
+raw = np.c_[ones, age, income]
+scaled = np.c_[ones, zscore(age), zscore(income)]
+print(f"raw features:          {condition_number(raw):.1e}")
+print(f"standardized features: {condition_number(scaled):.2f}")
+```
+
+```{python}
+#| include: false
+assert condition_number(raw) > 1e10 and condition_number(scaled) < 1.25     # 24 seed variants: up to 1.13
+assert 1700 < 55_000 / 30 < 1900
+```
+
+A ratio of `{python} sci(condition_number(raw))` means the bowl is tens of billions of times more curved in one direction than in another, and gradient descent crawls. After standardizing, the bowl is almost perfectly round. The fix is the *z-score*:
+
+$$
+x'_j = \frac{x_j - \mu_j}{\sigma_j} ,
+$$
+
+where $\mu_j$ and $\sigma_j$ are the mean and standard deviation of feature $j$. Every feature then has mean 0 and standard deviation 1. One rule matters as much as the formula: compute $\mu_j$ and $\sigma_j$ **on the training set only**, store them, and reuse them for validation, test and serving. Computing them on all the data leaks information from the test set into training (@sec-features-fit-on-train). @sec-features-scaling covers the other scalers.
+
+The centering part, subtracting the mean, helps for a second reason [@lecun1998efficient]. The gradient of a unit's weights is its error signal times its inputs. If all the inputs are positive, every weight of that unit gets an update with the same sign as the error: they all go up together or all go down together. To reach weights with mixed signs, gradient descent has to zigzag. The same argument applies to every layer, whose inputs are the previous layer's outputs. It's one reason activations centered on zero, like tanh, train better than the sigmoid, whose outputs are all positive.
+
+For images, the usual practice is the same idea per color channel: subtract each channel's mean over the training images and divide by its standard deviation.
+
+That takes care of the first layer. But what about the hidden layers? Their inputs are the previous layer's outputs, and those keep changing as the network trains, so you can't standardize them once in preprocessing. The rest of the chapter deals with them. Initialization makes them well scaled at the start, and normalization layers keep them well scaled during training.
+
+### Signals through depth: vanishing and exploding gradients {#sec-norm-init-depth}
+
+Let's make the amplifier picture precise. We'll use this notation throughout. Layer $l$ has $d_l$ units. It takes the previous layer's activations $\mathbf{h}^{[l-1]}$, computes the *net inputs* (pre-activations)
+
+$$
+\mathbf{z}^{[l]} = \mathbf{W}^{[l]} \mathbf{h}^{[l-1]} + \mathbf{b}^{[l]},
+$$
+
+and applies the activation function $\phi$ to each entry: $\mathbf{h}^{[l]} = \phi(\mathbf{z}^{[l]})$. The input is $\mathbf{h}^{[0]} = \mathbf{x}$. The weight matrix $\mathbf{W}^{[l]}$ has $d_l$ rows and $d_{l-1}$ columns, so each unit adds up $d_{l-1}$ inputs. That number is the unit's *fan-in*, and $d_l$, the number of units each input feeds, is the *fan-out*. When the layer doesn't matter we'll write $d_{\text{in}}$ and $d_{\text{out}}$.
+
+#### The forward pass: the variance of a sum
+
+Take one unit, ignore the bias for now, and write its net input as a sum:
+
+$$
+z_j = \sum_{k=1}^{d_{\text{in}}} W_{jk}\, h_k .
+$$
+
+At initialization the weights are random numbers. Suppose they're independent of each other and of the inputs, with mean zero and variance $\operatorname{Var}(W)$. Then the $d_{\text{in}}$ terms are uncorrelated, the variance of a sum of uncorrelated terms is the sum of their variances, and each term has variance $\operatorname{Var}(W)\,\mathbb{E}[h^2]$ (the box below shows why). So
+
+$$
+\operatorname{Var}(z_j) = d_{\text{in}} \operatorname{Var}(W)\, \mathbb{E}[h^2] .
+$$ {#eq-norm-init-forward}
+
+In words: the spread of a unit's net input grows with the number of inputs it adds up, with the spread of the weights, and with the size of the inputs. Note the $\mathbb{E}[h^2]$, the average *squared* input. It equals the variance only when the inputs have mean zero.
+
+Let's plug in numbers. With $d_{\text{in}} = 256$, weights of standard deviation 0.01 (variance $10^{-4}$) and inputs with $\mathbb{E}[h^2] = 1$, we get $\operatorname{Var}(z) = 256 \times 10^{-4} = 0.0256$, a standard deviation of 0.16. The layer has cut the signal's spread by a factor of 6. With weights of standard deviation 1, $\operatorname{Var}(z) = 256$, a spread of 16: the layer has multiplied the signal by 16.
+
+The activation function then changes the spread again. The net inputs are symmetric around zero, so about half of them are negative, and ReLU turns those into zeros. That halves the average square. So for ReLU each layer multiplies the standard deviation by $\sqrt{256 \times 10^{-4} / 2} \approx 0.11$ in the first case and by $\sqrt{256/2} \approx 11$ in the second. Over 30 layers that's a factor of around $10^{-29}$ or $10^{31}$, which is what @fig-norm-init-depth shows.
+
+::: {.callout-note title="Derivation: the variance of a weighted input" collapse="true"}
+We need $\operatorname{Var}(W h)$ for a weight $W$ and an input $h$ that are independent, with $\mathbb{E}[W] = 0$.
+
+Start from the definition, $\operatorname{Var}(X) = \mathbb{E}[X^2] - (\mathbb{E}[X])^2$, with $X = W h$. Independence lets us split expectations of products into products of expectations:
+
+- the mean is $\mathbb{E}[W h] = \mathbb{E}[W]\,\mathbb{E}[h] = 0 \times \mathbb{E}[h] = 0$;
+- the mean square is $\mathbb{E}[W^2 h^2] = \mathbb{E}[W^2]\,\mathbb{E}[h^2] = \operatorname{Var}(W)\,\mathbb{E}[h^2]$, using $\mathbb{E}[W^2] = \operatorname{Var}(W)$ because $W$ has mean zero.
+
+So $\operatorname{Var}(W h) = \operatorname{Var}(W)\,\mathbb{E}[h^2]$.
+
+The terms $W_{jk} h_k$ for different $k$ are uncorrelated: the expectation of a product of two of them is $\mathbb{E}[W_{jk}]\,\mathbb{E}[W_{jk'}]\,\mathbb{E}[h_k h_{k'}] = 0$, and so is the product of their means. The variance of a sum of uncorrelated terms is the sum of their variances, which gives @eq-norm-init-forward.
+
+Two assumptions carry the argument: the weights have mean zero, and they're independent of the inputs. Both hold exactly at initialization. During training the weights adapt to the data, so the formula describes the starting point, not the whole run. That's why initialization alone isn't enough, and normalization layers exist.
+:::
+
+#### The backward pass: a product of factors
+
+Gradients flow the same way in reverse. Write $\boldsymbol\delta^{[l]} = \partial \ell / \partial \mathbf{z}^{[l]}$ for the gradient of the loss with respect to layer $l$'s net inputs. Backpropagation (@sec-nn-fundamentals) computes it from the layer above in two moves: send the gradient back through the same weights (that's the transpose $(\mathbf{W}^{[l]})^\top$), then multiply each entry by its unit's slope $\phi'$:
+
+$$
+\boldsymbol\delta^{[l-1]} = \phi'\big(\mathbf{z}^{[l-1]}\big) \odot \big(\mathbf{W}^{[l]}\big)^\top \boldsymbol\delta^{[l]} ,
+$$
+
+where $\odot$ multiplies entry by entry. Each entry of $(\mathbf{W}^{[l]})^\top \boldsymbol\delta^{[l]}$ is again a sum, now over the $d_{\text{out}}$ units that the input feeds. The same variance argument gives
+
+$$
+\operatorname{Var}\big(\delta^{[l-1]}\big) = d_{\text{out}} \operatorname{Var}(W)\; \mathbb{E}\big[\phi'(z)^2\big]\; \operatorname{Var}\big(\delta^{[l]}\big) .
+$$ {#eq-norm-init-backward}
+
+(The same weights appear in both passes, so the backward signal isn't really independent of the forward one. The analysis pretends it is, the standard simplification [@glorot2010understanding; @he2015delving], and the predictions match measurements well.) So each layer multiplies the gradient's variance by a factor $d_{\text{out}} \operatorname{Var}(W)\,\mathbb{E}[\phi'(z)^2]$. The gradient at layer 1 is the gradient at the top times the product of all those factors. A product of $L$ numbers behaves exponentially in $L$: it vanishes if the factors are below 1 and explodes if they're above 1. Depth turns a mild mismatch into a disaster.
+
+#### The activation's derivative
+
+Now look at the middle term, the derivative of the activation function. @fig-norm-init-activations plots the three classic ones next to their derivatives.
+
+```{python}
+#| label: fig-norm-init-activations
+#| echo: false
+#| fig-cap: "Left: three activation functions. Right: their derivatives. The sigmoid's slope is at most 1/4, reached at $z = 0$. Tanh's slope reaches 1 at $z = 0$. Both slopes fall toward 0 for large positive or negative inputs, where the curves flatten out (saturate). ReLU's slope is exactly 1 for positive inputs and 0 for negative ones."
+#| fig-alt: "Left panel: an S-shaped sigmoid rising from 0 to 1, an S-shaped tanh rising from minus 1 to 1, and a ReLU that is flat at 0 for negative inputs and rises linearly for positive ones. Right panel: the sigmoid's derivative is a low bell peaking at 0.25, the tanh derivative a taller bell peaking at 1, and the ReLU derivative a step from 0 to 1 at zero."
+zz = np.linspace(-5, 5, 501)
+sig = 1 / (1 + np.exp(-zz))
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.5))
+axes[0].plot(zz, sig, color=COLORS[1], label="sigmoid $\\sigma(z)$")
+axes[0].plot(zz, np.tanh(zz), color=COLORS[0], ls="--", label="tanh$(z)$")
+axes[0].plot(zz, np.maximum(zz, 0), color=COLORS[2], ls="-.", label="ReLU$(z)$")
+axes[0].set(xlabel="$z$", ylim=(-1.2, 2.2), title="activation")
+axes[0].legend(frameon=False, fontsize=7, loc="upper left")
+axes[1].plot(zz, sig * (1 - sig), color=COLORS[1], label="$\\sigma'(z) = \\sigma(z)(1 - \\sigma(z))$")
+axes[1].plot(zz, 1 - np.tanh(zz) ** 2, color=COLORS[0], ls="--", label="tanh$'(z) = 1 - $tanh$^2(z)$")
+axes[1].plot(zz[zz < 0], np.zeros((zz < 0).sum()), color=COLORS[2], ls="-.", label="ReLU$'(z)$")
+axes[1].plot(zz[zz > 0], np.ones((zz > 0).sum()), color=COLORS[2], ls="-.")
+axes[1].axhline(0.25, color="grey", lw=0.6, ls=":")
+axes[1].text(-4.9, 0.29, "0.25", fontsize=7, color="grey")
+axes[1].set(xlabel="$z$", ylim=(-0.05, 1.25), title="derivative")
+axes[1].legend(frameon=False, fontsize=7, loc="upper left")
+plt.tight_layout()
+plt.show()
+```
+
+The sigmoid, $\sigma(z) = 1/(1 + e^{-z})$, has the derivative
+
+$$
+\sigma'(z) = \frac{e^{-z}}{(1 + e^{-z})^2} = \sigma(z)\,\big(1 - \sigma(z)\big) .
+$$
+
+Writing $p = \sigma(z)$, that's $p(1 - p)$, a parabola in $p$ that peaks at $p = 1/2$ with value $1/4$. So the sigmoid's slope never exceeds 0.25, and it reaches 0.25 only at $z = 0$. Backpropagating through 10 sigmoid layers multiplies the gradient by at most $0.25^{10} \approx 10^{-6}$ from the derivatives alone, about one in a million. (The exact value is $9.5 \times 10^{-7}$.)
+
+That count leaves out the weights. The factor per layer is the weight times the slope, not the slope alone. With the small weights that are often recommended, the gradient shrinks even faster. Weights larger than 4 could in principle make up for the 0.25, but large weights push the net inputs far from zero, where the sigmoid is flat and its slope is close to 0. The sigmoid has a second problem: its outputs are all positive, with an average around 1/2. That's the zigzag issue from @sec-norm-init-inputs again, and @glorot2010understanding found that it drives the top hidden layer of a deep sigmoid network into saturation early in training. That's why the sigmoid is rarely used in hidden layers today. It's still the right choice for an output that must be a probability.
+
+Tanh, $\tanh(z) = (e^z - e^{-z})/(e^z + e^{-z})$, has derivative $1 - \tanh^2(z)$, also written $\operatorname{sech}^2(z)$, which reaches 1 at $z = 0$. It's also centered on zero. So it's much more forgiving than the sigmoid, though it still saturates: for large positive or negative inputs its slope is close to 0 too. ReLU, $\max(0, z)$, has slope exactly 1 wherever it's active, so active paths don't shrink the gradient at all. That's a big reason ReLU-family activations made deep networks trainable. It isn't free, though. ReLU zeroes half of its inputs, which halves the signal's average square at every layer, and the initialization has to make up for that (@sec-norm-init-he).
+
+#### Measuring it
+
+You can watch all of this in a few lines of PyTorch. The function below builds a plain network layer by layer, records the spread of the activations, backpropagates a stand-in loss, and records the spread of the gradients:
+
+```{python}
+#| label: norm-init-measure
+def layer_stats(weight_std, act, depth=30, width=256, seed=0):
+    """Std of activations and of their gradients, layer by layer.
+
+    weight_std: the weights' standard deviation; act: e.g. torch.relu.
+    Returns two arrays with one entry per layer.
+    """
+    torch.manual_seed(seed)
+    h = torch.randn(512, width)          # 512 inputs with unit spread
+    acts = []
+    for _ in range(depth):
+        W = torch.randn(width, width) * weight_std
+        W.requires_grad_()               # so gradients flow through h
+        h = act(h @ W.T)                 # no bias, to keep it simple
+        h.retain_grad()                  # keep d(loss)/dh here
+        acts.append(h)
+    # A stand-in loss: a fixed random weighting of the last layer
+    loss = (h * torch.randn(512, width)).sum()
+    loss.backward()
+    a_std = np.array([a.std().item() for a in acts])
+    g_std = np.array([a.grad.std().item() for a in acts])
+    return a_std, g_std
+
+he = math.sqrt(2 / 256)                  # derived in the He section
+for act in (torch.relu, torch.tanh):
+    for std in (0.01, he, 1.0):
+        a, g = layer_stats(std, act)
+        print(f"{act.__name__:4s} std={std:.3f}: activations at "
+              f"layer 30 {a[-1]:.1e}, gradients at layer 1 {g[0]:.1e}")
+```
+
+```{python}
+#| include: false
+a_r, g_r = layer_stats(0.01, torch.relu)
+np.testing.assert_allclose(a_r, a_small, rtol=1e-5)          # same experiment as the intuition figure
+np.testing.assert_allclose(g_r, g_small, rtol=1e-5)
+# The per-layer factor predicted by the variance argument: sqrt(256 x Var(W) / 2) for ReLU.
+for std, a in [(0.01, a_small), (1.0, a_large)]:
+    per_layer = np.log10(a[-1] / a[0]) / 29
+    assert abs(per_layer - np.log10(math.sqrt(256 * std ** 2 / 2))) < 0.05
+assert abs(math.sqrt(256 * 1e-4 / 2) - 0.11) < 0.005 and abs(math.sqrt(128) - 11) < 0.4
+assert abs(256 * 1e-4 - 0.0256) < 1e-12 and abs(math.sqrt(0.0256) - 0.16) < 1e-12
+assert abs(0.25 ** 10 - 9.5e-7) < 0.05e-7
+a_tl, g_tl = layer_stats(1.0, torch.tanh)
+a_tx, g_tx = layer_stats(1 / 16, torch.tanh)
+assert a_tl[-1] > 0.9 and g_tl[0] > 1e8           # tanh, std 1: saturated, yet gradients explode
+assert 0.05 < g_tx[0] < 1 and 0.05 < a_tx[-1] < 0.5   # tanh, LeCun/Xavier: mild shrinking only
+a_th, g_th = layer_stats(math.sqrt(2 / 256), torch.tanh)
+assert 1.5 < g_th[0] < 20                          # tanh with He's scale: gradient grows a few times
+tanh_var_factor = (g_tl[0] / g_tl[-1]) ** (2 / 29)  # measured per-layer variance factor, std 1
+assert 6 < tanh_var_factor < 11 and abs(16 * (4 / 3) / math.sqrt(2 * math.pi) - 8.5) < 0.05
+```
+
+For ReLU, the result matches the hand calculation: standard deviation 0.01 kills the signal, standard deviation 1 blows it up, and He's $\sqrt{2/256} \approx 0.088$ keeps both passes near 1. Tanh with standard deviation 0.01 fades the same way. With He's scale, which is meant for ReLU, tanh's gradient grows a few times over the 30 layers; tanh needs the slightly smaller scale of @sec-norm-init-variance. The last row holds a surprise. With weights of standard deviation 1, the tanh units saturate, and you'd expect their flat slopes to kill the gradient. Instead it explodes, to about `{python} sci(g_tl[0])` at layer 1. The box below explains why.
+
+::: {.callout-note title="Going deeper: do large weights make tanh gradients vanish or explode?" collapse="true"}
+The usual story says that large weights *saturate* tanh and sigmoid units: the net inputs land far out on the flat parts of the curve, where the slope is almost 0, so the gradients vanish. Saturation is real. With standard deviation 1, the tanh activations above sit at $\pm 1$ (their spread is `{python} f"{a_tl[-1]:.2f}"`). Yet the gradient reaching layer 1 is about `{python} sci(g_tl[0])`, not tiny.
+
+@eq-norm-init-backward explains why. Write the weight scale as $s = \sqrt{d \operatorname{Var}(W)}$, so that the net inputs have spread about $s$. A wide bell of net inputs puts only a fraction of about $1/s$ of them near zero, where the slope is large, so $\mathbb{E}[\phi'(z)^2]$ shrinks like $1/s$. But the factor in front, $d \operatorname{Var}(W) = s^2$, grows like $s^2$. The product grows like $s$. For tanh it works out to about $0.53\,s$ per layer. (The slope's square, $\operatorname{sech}^4(z)$, integrates to $4/3$ over the whole line, and a bell of spread $s$ has height $1/(s\sqrt{2\pi})$ near zero, so $\mathbb{E}[\phi'(z)^2] \approx 4/(3 s \sqrt{2\pi}) \approx 0.53/s$.) With $s = \sqrt{256} = 16$ that's a factor of about 8 in variance per layer.
+
+So in a wide network, large weights make tanh gradients *explode*, through the few units that aren't saturated. Training fails either way, and the network's output becomes chaotic: a tiny change in the input changes the output completely. Theory for wide random networks calls this the *chaotic phase*, and shows that gradients vanish on one side of a critical weight scale and explode on the other [@schoenholz2017deep]. The critical scale is the variance-preserving initialization of the next section. For tanh, standard deviation $1/\sqrt{256}$ gives a mild shrink: the gradient at layer 1 is `{python} f"{g_tx[0]:.2f}"` times the top one, after 30 layers.
+:::
+
+The same product of factors also appears in recurrent networks, where the "layers" are time steps and the same weight matrix is applied at every step. That's where vanishing and exploding gradients were analyzed early on [@bengio1994learning], and it's why plain RNNs struggle with long sequences (@sec-rnn-sequences).
+
+When gradients explode during training rather than at the start, a common safety net is *gradient clipping*: rescale the gradient whenever its norm passes a threshold [@pascanu2013difficulty]. It limits the damage of one bad step, but it doesn't fix the scale of the network. @sec-dl-optimization covers it.
+
+### Initializing the weights {#sec-norm-init-init}
+
+We now know what we want from the starting weights: each layer should leave the spread of the signal, and of the gradient, roughly unchanged. Before deriving the right scale, let's see why the weights must be random at all, and why the scale can't be a fixed number.
+
+#### Why random: breaking the symmetry
+
+Suppose every weight in a layer starts at the same value, say 0.5. Then every unit in that layer computes exactly the same net input from the same inputs, and produces the same output. In the backward pass each one receives the same gradient, so each one gets the same update. After the update they're still identical, and so on forever. A layer of 16 such units can only ever behave like one unit.
+
+Zero is the worst constant of all. With tanh or ReLU, a unit whose weights are all zero outputs exactly 0, and the gradient of every weight feeding the next layer is its input times the error, which is 0 too. Nothing in the hidden layers ever moves. Let's check both claims on a small network that needs several hidden units to solve its task:
+
+```{python}
+#| label: norm-init-symmetry
+def train_small(init, steps=200, seed=0):
+    """Train a 2-16-1 tanh network; return its first-layer weights
+    and its final loss."""
+    torch.manual_seed(seed)
+    X = torch.randn(256, 2)
+    y = (X[:, 0] * X[:, 1] > 0).float()    # XOR-like: needs many units
+    net = nn.Sequential(nn.Linear(2, 16), nn.Tanh(), nn.Linear(16, 1))
+    if init in ("zeros", "constant"):
+        for p in net.parameters():         # every weight and bias
+            nn.init.constant_(p, 0.0 if init == "zeros" else 0.5)
+    opt = torch.optim.SGD(net.parameters(), lr=0.5)
+    for _ in range(steps):
+        logits = net(X).squeeze(1)
+        loss = F.binary_cross_entropy_with_logits(logits, y)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    return net[0].weight.detach(), loss.item()
+
+for init in ("zeros", "constant", "random"):
+    W1, loss = train_small(init)
+    # Count the hidden units with different weights (to 3 decimals)
+    distinct = len({tuple(row) for row in (W1 * 1e3).round().tolist()})
+    print(f"{init:8s} distinct hidden units: {distinct:2d}   "
+          f"largest |weight|: {W1.abs().max():.2f}   loss: {loss:.3f}")
+```
+
+```{python}
+#| include: false
+sym = {init: train_small(init) for init in ("zeros", "constant", "random")}
+distinct_units = {k: len({tuple(r) for r in (w * 1e3).round().tolist()}) for k, (w, _) in sym.items()}
+assert distinct_units == {"zeros": 1, "constant": 1, "random": 16}
+# Robust to rounding differences between machines: the constant rows stay within 1e-3 of each other
+assert (sym["constant"][0] - sym["constant"][0][0]).abs().max().item() < 1e-3
+assert sym["zeros"][0].abs().max().item() == 0.0                 # zero weights never move
+assert sym["zeros"][1] > 0.68 and sym["constant"][1] > 0.6 and sym["random"][1] < 0.3
+```
+
+After 200 steps of training, the zero-initialized weights are still exactly zero. The constant ones have moved, but all 16 units have moved together, so the network is no better than a single unit, and its loss stays close to $\log 2 \approx 0.693$, the loss of guessing 50/50. Random weights give 16 different units, and the loss falls to `{python} f"{sym['random'][1]:.2f}"`.
+
+Two clarifications keep this from being overstated. *Biases* can start at zero, and usually do: once the weights are random, the units already differ. And a model with no hidden layer, such as linear or logistic regression, is fine starting from zeros: each weight has its own input, so each gets its own gradient, and there's no symmetry to break.
+
+#### Why the scale matters: too small and too large
+
+Random isn't enough; the size matters too. The weights should also be centered on zero: then each net input is centered on zero too, right where tanh and the sigmoid are steepest. There are two classic failures of scale, and @sec-norm-init-depth measured them:
+
+- **Too small**, such as `np.random.randn(shape) * 0.01`, a standard deviation of 0.01. Each layer shrinks the signal, the activations deep in the network are almost zero, and the gradients reaching the early layers vanish. Training is slow or stalls completely.
+- **Too large**, such as plain `np.random.randn(shape)`, a standard deviation of 1. With ReLU, the activations and gradients explode. With tanh or sigmoid, the units saturate at their extremes, and in a wide network the gradients explode as well (see the box in @sec-norm-init-depth).
+
+Older recipes used fixed ranges, such as a uniform draw from $[0, 1]$, or better, from $[-0.5, 0.5]$, or a Gaussian with a standard deviation of 0.1 or 0.01. The uniform on $[0, 1]$ makes every weight positive, the same-sign problem from @sec-norm-init-inputs. And all of them share a deeper flaw: the right scale depends on the layer's width. By @eq-norm-init-forward, a weight variance that's perfect for a unit with 16 inputs is 256 times too large for a unit with 4,096 inputs. A fixed number can't be right for both.
+
+::: {.callout-warning title="Mistake: writing N(0, 0.01) without saying what 0.01 is"}
+You'll see the same recipe written three ways: $\mathcal{N}(0, \sigma^2 = 0.01)$, "sd 0.01", and PyTorch's `normal_(0, 0.01)`. These aren't the same. In this book the second argument of $\mathcal{N}$ is the **variance**, so $\mathcal{N}(0, 0.01)$ has a standard deviation of 0.1. PyTorch's `torch.nn.init.normal_(w, mean, std)` and `Tensor.normal_(mean, std)` take the **standard deviation**, so `normal_(0, 0.01)` has a variance of $10^{-4}$, a hundred times smaller. NumPy's `rng.normal(loc, scale)` also takes the standard deviation. Always say which one you mean.
+:::
+
+### Keeping the variance constant: LeCun and Xavier {#sec-norm-init-variance}
+
+Now we can derive the right scale. The idea, from @eq-norm-init-forward and @eq-norm-init-backward, is to choose $\operatorname{Var}(W)$ so that each layer's factor is exactly 1. We set the weights' variance; what we keep constant is the spread of the *activations* and of the *gradients* from layer to layer.
+
+**The forward condition.** Suppose the activation behaves like the identity near zero, as tanh does: $\phi(z) \approx z$ and $\phi'(z) \approx 1$ for small $z$. Then $\mathbb{E}[h^2] \approx \operatorname{Var}(z)$ from the layer below, and @eq-norm-init-forward says the net input's variance is multiplied by $d_{\text{in}} \operatorname{Var}(W)$ per layer. Setting that factor to 1 gives
+
+$$
+\operatorname{Var}(W) = \frac{1}{d_{\text{in}}}, \qquad \text{standard deviation } \frac{1}{\sqrt{d_{\text{in}}}} .
+$$ {#eq-norm-init-lecun}
+
+This is the fan-in rule that @lecun1998efficient recommended, and it's often called *LeCun initialization*. The intuition is simple: a unit with many inputs needs small weights, and a unit with few inputs needs larger ones. With 256 inputs, the standard deviation is $1/16 = 0.0625$. In code, draw from a *standard* normal, whose variance is 1, and multiply by that standard deviation: `np.random.randn(d_out, d_in) / np.sqrt(d_in)`.
+
+**The backward condition.** @eq-norm-init-backward has $d_{\text{out}}$ where the forward pass had $d_{\text{in}}$, because a gradient flowing back to a unit collects contributions from all the units it feeds. With $\phi' \approx 1$, keeping the gradient's variance constant needs
+
+$$
+\operatorname{Var}(W) = \frac{1}{d_{\text{out}}} .
+$$
+
+**Xavier's compromise.** When a layer has as many outputs as inputs, the two conditions agree. When it doesn't, you can't satisfy both. @glorot2010understanding split the difference: average the two widths in the denominator,
+
+$$
+\operatorname{Var}(W) = \frac{2}{d_{\text{in}} + d_{\text{out}}} .
+$$ {#eq-norm-init-xavier}
+
+That's where the 2 comes from: $2/(d_{\text{in}} + d_{\text{out}}) = 1/\big((d_{\text{in}} + d_{\text{out}})/2\big)$, one over the average width. For a layer from 256 units to 128 units, the variance is $2/384$, a standard deviation of $\sqrt{2/384} \approx 0.072$, between the forward condition's $1/\sqrt{256} = 0.0625$ and the backward condition's $1/\sqrt{128} \approx 0.088$.
+
+**Normal or uniform.** You can draw weights with this variance from either distribution. The normal version uses the standard deviation $\sqrt{2/(d_{\text{in}} + d_{\text{out}})}$. For the uniform version you need the right range. A uniform distribution on $[-a, a]$ has width $2a$, and the variance of a uniform distribution is its width squared over 12:
+
+$$
+\operatorname{Var}\big(U[-a, a]\big) = \frac{(2a)^2}{12} = \frac{a^2}{3} .
+$$
+
+Setting $a^2/3 = 2/(d_{\text{in}} + d_{\text{out}})$ gives the limit you'll see in every library:
+
+$$
+a = \sqrt{\frac{6}{d_{\text{in}} + d_{\text{out}}}} .
+$$
+
+For the 256-to-128 layer, $a = \sqrt{6/384} = 0.125$. That's the *normalized initialization* of @glorot2010understanding. In PyTorch it's `nn.init.xavier_uniform_`, and the normal version is `nn.init.xavier_normal_`. In Keras they're `glorot_uniform`, the default for dense layers, and `glorot_normal`.
+
+Which one should you pick? It rarely matters. What matters is the variance, and the two versions have the same one.
+
+::: {.callout-note title="Going deeper: truncated normals" collapse="true"}
+A uniform draw can't produce a rare huge weight, and a normal one can. A common middle ground is a normal draw truncated at two standard deviations: values beyond them are drawn again. Cutting off the tails shrinks the standard deviation by about 12%, so a careful implementation scales it back up; Keras's normal initializers do. PyTorch's `nn.init.trunc_normal_(w, mean, std, a, b)` takes its cutoffs `a` and `b` as absolute values, not in standard deviations, and they default to $\pm 2$. With `std=0.02` nothing is cut at all, so pass `a=-2 * std, b=2 * std` if you want the cut.
+:::
+
+::: {.callout-tip title="Interview tip: say what is being kept constant"}
+"Xavier initialization sets the weight variance to $2/(\text{fan-in} + \text{fan-out})$" is the formula. The answer that impresses is the reason: the variance of a sum of $n$ independent terms grows with $n$, so the weights must shrink like $1/\sqrt{n}$ to keep the activations' variance constant going forward. The gradients need the same with fan-out going backward, and Xavier averages the two. Then add the assumption it rests on: the activation is roughly linear and centered near zero, like tanh.
+:::
+
+#### What Xavier actually fixes
+
+@glorot2010understanding measured something that surprised them. With the then-standard initialization, a uniform draw from $[-1/\sqrt{d_{\text{in}}}, 1/\sqrt{d_{\text{in}}}]$, the gradients flowing back into the early layers were much smaller than those near the output. That initialization has variance $1/(3 d_{\text{in}})$, so in the linear regime, with equal widths, each layer multiplies the gradient's variance by $1/3$. @fig-norm-init-glorot repeats the experiment in a 5-layer tanh network: narrow spikes for the first layers and wider bells for the last ones.
+
+```{python}
+#| label: fig-norm-init-glorot
+#| echo: false
+#| fig-cap: "Histograms of the back-propagated gradients (with respect to each layer's net inputs) in a tanh network with five hidden layers of 256 units, at initialization, on random inputs and labels. Left: with the old standard initialization, $U[-1/\\sqrt{d_{\\text{in}}}, 1/\\sqrt{d_{\\text{in}}}]$, the gradients shrink at every layer on their way down, so layer 1 gets a narrow spike. Right: with Xavier's normalized initialization the layers are far more alike. (After @glorot2010understanding, Figure 7.)"
+#| fig-alt: "Two panels of five overlaid histograms centered on zero, one per layer. Left: layer 1's histogram is a tall narrow spike and each later layer's histogram is lower and wider. Right: the five histograms have much more similar widths and heights."
+def glorot_gradients(init, width=256, depth=5, n=512, n_classes=10, seed=0):
+    """Back-propagated gradients d(loss)/dz at each layer of a tanh MLP."""
+    torch.manual_seed(seed)
+    def uniform(rows, cols, limit):
+        return ((torch.rand(rows, cols) * 2 - 1) * limit).requires_grad_()
+    Ws = [uniform(width, width, 1 / math.sqrt(width) if init == "standard"
+                  else math.sqrt(6 / (2 * width))) for _ in range(depth)]
+    W_out = uniform(n_classes, width, math.sqrt(6 / (width + n_classes)))
+    h, zs = torch.randn(n, width), []
+    for W in Ws:
+        z = h @ W.T
+        z.retain_grad()
+        zs.append(z)
+        h = torch.tanh(z)
+    F.cross_entropy(h @ W_out.T, torch.randint(0, n_classes, (n,)), reduction="sum").backward()
+    return [z.grad.flatten().numpy() for z in zs]
+
+glorot = {init: glorot_gradients(init) for init in ("standard", "xavier")}
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.6), sharey=True)
+bins = np.linspace(-0.25, 0.25, 81)
+shades = plt.cm.viridis(np.linspace(0.05, 0.85, 5))
+for ax, (init, grads), title in zip(axes, glorot.items(), ["standard initialization", "Xavier (normalized) initialization"]):
+    for layer, (g, shade) in enumerate(zip(grads, shades), start=1):
+        ax.hist(g, bins=bins, density=True, histtype="step", color=shade, lw=1.2, label=f"layer {layer}")
+    ax.set(title=title, xlabel="back-propagated gradient")
+axes[0].set_ylabel("density")
+axes[0].legend(frameon=False, fontsize=7)
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+spread_standard = [g.std() for g in glorot["standard"]]
+spread_xavier = [g.std() for g in glorot["xavier"]]
+ratio_standard = spread_standard[-1] / spread_standard[0]
+ratio_xavier = spread_xavier[-1] / spread_xavier[0]
+assert all(a < b for a, b in zip(spread_standard, spread_standard[1:]))   # shrinks at every layer going down
+assert ratio_standard > 8 and ratio_xavier < 4 and ratio_standard > 3 * ratio_xavier
+assert abs(256 * (2 / math.sqrt(256)) ** 2 / 12 - 1 / 3) < 1e-12      # standard init: n Var(W) = 1/3
+assert abs(math.sqrt(2 / 384) - 0.072) < 5e-4 and abs(math.sqrt(6 / 384) - 0.125) < 1e-12
+assert abs(1 / math.sqrt(128) - 0.088) < 5e-4
+```
+
+With the standard initialization, the gradients at layer 5 are `{python} f"{ratio_standard:.0f}"` times as spread out as those at layer 1. With Xavier's, the ratio is only `{python} f"{ratio_xavier:.1f}"`. It isn't exactly 1, because tanh is only approximately linear: its slope is below 1 everywhere except at zero.
+
+Glorot and Bengio also pointed out a subtlety worth knowing. What a weight actually receives is the gradient of the loss with respect to that *weight*, $\partial \ell / \partial W^{[l]}_{jk} = \delta^{[l]}_j h^{[l-1]}_k$: the back-propagated gradient times the input. With equal widths, the forward signal shrinks going up as fast as the gradient shrinks going down, and in the linear regime the two effects cancel. So the weight gradients start out about the same size in every layer, even with the standard initialization. That isn't good news, though. Each weight gradient carries the whole product of the per-layer factors, part of it from the forward pass and part from the backward pass, so with a shrinking factor *every* layer's weight gradient is small. That's what happened in @fig-norm-init-depth: with the small weights, the first layers get a tiny back-propagated gradient, and the last layers get a tiny input, so no layer learns much. Glorot and Bengio also saw the layers' weight gradients drift apart once training started, faster with the standard initialization.
+
+You'll sometimes hear Xavier initialization described as a small fix for extreme values. Its purpose is broader: to keep the variance of the activations and the gradients the same from layer to layer. Keeping the net inputs out of tanh's flat regions is a side effect.
+
+```{python}
+#| include: false
+def tanh_spread(gain, depth=50, width=256, seed=0):
+    """Std of the activations of a deep tanh MLP whose weights have std gain / sqrt(width)."""
+    torch.manual_seed(seed)
+    h, out = torch.randn(1024, width), []
+    for _ in range(depth):
+        h = torch.tanh(h @ (torch.randn(width, width) * gain / math.sqrt(width)).T)
+        out.append(h.std().item())
+    return out
+
+tanh_gain_1, tanh_gain_53 = tanh_spread(1.0), tanh_spread(5 / 3)
+tanh_53_grad = layer_stats(5 / 3 / 16, torch.tanh)[1][0]        # gain 5/3 at width 256, 30 layers
+assert 3 < tanh_53_grad < 100 and layer_stats(1 / 16, torch.tanh)[1][0] < 1
+assert tanh_gain_1[-1] < 0.5 * tanh_gain_1[0] and abs(tanh_gain_53[-1] - tanh_gain_53[4]) < 0.05
+assert nn.init.calculate_gain("tanh") == 5 / 3 and nn.init.calculate_gain("sigmoid") == 1
+assert nn.init.calculate_gain("relu") == math.sqrt(2)
+assert abs(nn.init.calculate_gain("leaky_relu", 0.2) - math.sqrt(2 / 1.04)) < 1e-12
+u_grid = torch.linspace(-12, 12, 200_001, dtype=torch.float64)
+u_pdf = torch.exp(-u_grid ** 2 / 2) / math.sqrt(2 * math.pi)
+second_moment = {name: (fn(u_grid) ** 2 * u_pdf).sum().item() * (u_grid[1] - u_grid[0]).item()
+                 for name, fn in [("relu", torch.relu), ("gelu", F.gelu), ("silu", F.silu)]}
+assert abs(second_moment["relu"] - 0.5) < 1e-6 and abs(second_moment["gelu"] - 0.43) < 0.005
+assert abs(second_moment["silu"] - 0.36) < 0.005
+z_chk = np.r_[np.linspace(-3, -0.01, 300), np.linspace(0.01, 3, 300)]
+assert np.all(np.abs(np.tanh(z_chk)) < np.abs(z_chk))          # tanh shrinks every nonzero input
+```
+
+::: {.callout-note title="Going deeper: gains, and why tanh gets 5/3 while sigmoid doesn't fit" collapse="true"}
+Libraries multiply these formulas by a *gain* that depends on the activation. PyTorch's `nn.init.calculate_gain` returns 1 for linear layers and the sigmoid, $5/3$ for tanh, $\sqrt{2}$ for ReLU, and $\sqrt{2/(1 + a^2)}$ for leaky ReLU with negative slope $a$. The weight standard deviation is the gain times the base formula.
+
+Why does tanh get more than 1? Xavier's derivation assumes $\tanh(z) \approx z$, but tanh shrinks every input that isn't tiny: $\lvert \tanh(z) \rvert < \lvert z \rvert$ for every $z \neq 0$. So a network with gain 1 loses a little spread at every layer. Over 50 tanh layers of width 256, the activations' spread falls from `{python} f"{tanh_gain_1[0]:.2f}"` to `{python} f"{tanh_gain_1[-1]:.2f}"` with gain 1, while with gain $5/3$ it holds at about `{python} f"{tanh_gain_53[-1]:.2f}"`. A gain somewhat above 1 makes up for the squashing. It isn't free, though. For the backward pass, gain 1 is the boundary between vanishing and exploding gradients that @schoenholz2017deep describe, and $5/3$ sits a little on the exploding side: in a 30-layer tanh network the gradient reaching layer 1 is about `{python} f"{tanh_53_grad:.0f}"` times the top one. Each gain trades a slow drift in one pass for a slow drift in the other, which is one more reason normalization layers took over.
+
+The sigmoid doesn't fit the derivation at all. Its slope at zero is $1/4$, not 1, and its outputs average about $1/2$ instead of 0, so $\mathbb{E}[h^2]$ is dominated by that mean rather than by the previous layer's variance. No single gain fixes both. That's why Xavier initialization is a tanh initialization, even though it's often listed for "tanh and sigmoid", and why the practical answer for sigmoid hidden layers is not to use them.
+:::
+
+
+### He initialization for ReLU {#sec-norm-init-he}
+
+Xavier's derivation leans on tanh being centered on zero, with slope 1 there. ReLU isn't like that: it zeroes every negative input, so its outputs are never negative and their average square is only half that of its inputs. That one factor of $\tfrac{1}{2}$ per layer is the whole issue, and @he2015delving built the fix into the initialization.
+
+**The forward condition.** Track the variance of the net inputs $z$, not of the activations, because ReLU's outputs don't have mean zero. If the weights are zero-mean and symmetric, the net input $z$ is symmetric around zero, so half of its probability lies below zero. ReLU replaces that half with zeros and keeps the other half:
+
+$$
+\mathbb{E}\big[\mathrm{ReLU}(z)^2\big] = \mathbb{E}\big[z^2\, \mathbb{1}\{z > 0\}\big] = \frac{1}{2}\, \mathbb{E}\big[z^2\big] = \frac{1}{2} \operatorname{Var}(z) .
+$$
+
+Here $\mathbb{1}\{z > 0\}$ is 1 when $z$ is positive and 0 otherwise, so it keeps the positive half. The middle step uses symmetry: the positive half and the negative half of $z^2$ contribute equally. Put this into @eq-norm-init-forward for the next layer:
+
+$$
+\operatorname{Var}\big(z^{[l]}\big) = d_{\text{in}} \operatorname{Var}(W)\; \frac{1}{2} \operatorname{Var}\big(z^{[l-1]}\big) .
+$$
+
+Setting the factor $\tfrac{1}{2} d_{\text{in}} \operatorname{Var}(W)$ to 1 gives
+
+$$
+\operatorname{Var}(W) = \frac{2}{d_{\text{in}}}, \qquad \text{standard deviation } \sqrt{\frac{2}{d_{\text{in}}}} .
+$$ {#eq-norm-init-he}
+
+That's *He initialization*, also called *Kaiming initialization* after its first author. It's twice LeCun's variance, which exactly cancels ReLU's halving. With 256 inputs, the standard deviation is $\sqrt{2/256} \approx 0.088$, the value we used in @fig-norm-init-depth. The uniform version uses the same trick as before, $a^2/3 = 2/d_{\text{in}}$, so the limit is
+
+$$
+a = \sqrt{\frac{6}{d_{\text{in}}}} \approx 0.153 \quad \text{for } d_{\text{in}} = 256 .
+$$
+
+**The backward condition, and why one is enough.** Going backward, ReLU's derivative is 1 for active units and 0 for the rest, so $\mathbb{E}[\phi'(z)^2] = \tfrac{1}{2}$, and @eq-norm-init-backward asks for $\tfrac{1}{2} d_{\text{out}} \operatorname{Var}(W) = 1$. He et al. noticed that you don't need both conditions. Suppose you satisfy the forward one, $\operatorname{Var}(W^{[l]}) = 2/d_{l-1}$. Then the backward factor at layer $l$ is
+
+$$
+\frac{1}{2}\, d_l\, \frac{2}{d_{l-1}} = \frac{d_l}{d_{l-1}} .
+$$
+
+Multiply these factors over all the layers and the product *telescopes*: each $d_l$ in a numerator cancels the same $d_l$ in the next denominator, leaving the last layer's width over the first layer's,
+
+$$
+\frac{d_2}{d_1} \cdot \frac{d_3}{d_2} \cdots \frac{d_L}{d_{L-1}} = \frac{d_L}{d_1} .
+$$
+
+That number doesn't grow with depth, so the gradient can't vanish or explode exponentially. It works the other way around too: satisfy the backward condition instead, and the forward signal's variance changes by the first width over the last, again a fixed number. So He initialization uses one direction only, chosen with `mode="fan_in"` (the default, which preserves the forward pass) or `mode="fan_out"` (which preserves the backward pass). He et al. trained a 30-layer ReLU network from scratch this way. With Xavier initialization, its learning stalled completely.
+
+**Leaky ReLU and its relatives.** Leaky ReLU keeps a slope $a$ for negative inputs instead of zeroing them, so the average square is $\tfrac{1}{2}(1 + a^2)$ of the input's variance, and the condition becomes $\operatorname{Var}(W) = 2/\big((1 + a^2)\, d_{\text{in}}\big)$. With $a = 0$ that's He initialization, and with $a = 1$, the identity, it's LeCun's. GELU and SiLU, smooth relatives of ReLU common in modern networks (@sec-nn-fundamentals), also push most negative inputs toward zero. They keep a bit less than half of the average square: about 0.43 and 0.36 for inputs of variance 1, against ReLU's 0.5. So in convolutional networks and MLPs, He initialization is a reasonable default for them, slightly on the small side. Transformers usually do something simpler, because their normalization layers take care of the scale; the first GPT used a plain normal distribution with standard deviation 0.02, and its authors note that this sufficed because LayerNorm is used throughout the model [@radford2018gpt].
+
+Here's the whole family in one table. Each row is a variance; the normal version uses its square root as the standard deviation, and the uniform version uses $\sqrt{3 \times \text{variance}}$ as the limit.
+
+| Activation | Initialization | $\operatorname{Var}(W)$ | Uniform limit | PyTorch |
+|---|---|---|---|---|
+| none (linear), tanh | LeCun | $1/d_{\text{in}}$ | $\sqrt{3/d_{\text{in}}}$ | `kaiming_normal_(w, nonlinearity="linear")` |
+| tanh | Xavier (Glorot) | $2/(d_{\text{in}} + d_{\text{out}})$ | $\sqrt{6/(d_{\text{in}} + d_{\text{out}})}$ | `xavier_normal_`, `xavier_uniform_` |
+| ReLU (and GELU, SiLU outside transformers) | He (Kaiming) | $2/d_{\text{in}}$ | $\sqrt{6/d_{\text{in}}}$ | `kaiming_normal_(w, nonlinearity="relu")` |
+| leaky ReLU, slope $a$ | He | $2/((1 + a^2)\, d_{\text{in}})$ | $\sqrt{6/((1 + a^2)\, d_{\text{in}})}$ | `kaiming_normal_(w, a=a)` |
+
+For convolutional layers, the fan-in is the number of input channels times the kernel's area: a $3 \times 3$ convolution on 64 channels has $d_{\text{in}} = 64 \times 9 = 576$. PyTorch's initializers compute that for you.
+
+::: {.callout-note title="Going deeper: orthogonal initialization" collapse="true"}
+The variance argument keeps the signal's size right *on average*. A random Gaussian matrix still stretches some directions and shrinks others, and over many layers those differences multiply. An *orthogonal* matrix, whose rows are perpendicular unit vectors, preserves the length of every vector exactly. @saxe2014exact showed that in deep *linear* networks, random orthogonal initialization makes the learning time independent of the depth, while scaled Gaussian initialization doesn't. In PyTorch it's `nn.init.orthogonal_(w, gain)`, with the same gains as above. It's a common choice for the recurrent weights of RNNs, where the same matrix is applied at every time step, so any stretching compounds over the whole sequence (@sec-rnn-sequences).
+:::
+
+```{python}
+#| include: false
+torch.manual_seed(0)
+W_orth = nn.init.orthogonal_(torch.empty(64, 64))
+x_orth = torch.randn(10, 64)
+torch.testing.assert_close((x_orth @ W_orth.T).norm(dim=1), x_orth.norm(dim=1), atol=1e-5, rtol=1e-5)
+```
+
+#### What PyTorch does by default
+
+If you don't initialize anything yourself, PyTorch's `nn.Linear` and convolution layers call `kaiming_uniform_(weight, a=math.sqrt(5))`. That odd-looking setting is the leaky-ReLU row of the table with $a = \sqrt{5}$: the variance is $2/\big((1 + 5)\, d_{\text{in}}\big) = 1/(3 d_{\text{in}})$, so the uniform limit is $\sqrt{3 \times 1/(3 d_{\text{in}})} = 1/\sqrt{d_{\text{in}}}$. In other words, a uniform draw from $[-1/\sqrt{d_{\text{in}}}, 1/\sqrt{d_{\text{in}}}]$. The bias is drawn from the same range. Let's check it on the installed version:
+
+```{python}
+#| label: norm-init-pytorch-default
+torch.manual_seed(0)
+layer = nn.Linear(256, 128)                  # default initialization
+w = layer.weight.detach()
+bound = 1 / math.sqrt(256)                   # 1/sqrt(fan_in)
+print(f"PyTorch {torch.__version__}")
+print(f"largest |w|: {w.abs().max():.4f}   (bound {bound:.4f})")
+print(f"std of w:    {w.std():.4f}   (bound/sqrt(3) = "
+      f"{bound / math.sqrt(3):.4f})")
+print(f"He would use {math.sqrt(2 / 256):.4f}, "
+      f"LeCun {1 / math.sqrt(256):.4f}")
+```
+
+```{python}
+#| include: false
+assert w.abs().max().item() <= bound and w.abs().max().item() > 0.99 * bound
+assert abs(w.std().item() - bound / math.sqrt(3)) < 0.02 * bound / math.sqrt(3)
+b_def = layer.bias.detach()
+assert b_def.abs().max().item() <= bound
+# The default equals kaiming_uniform_(a=sqrt(5)): gain sqrt(2/6), bound gain * sqrt(3/fan_in) = 1/sqrt(fan_in)
+assert abs(nn.init.calculate_gain("leaky_relu", math.sqrt(5)) * math.sqrt(3 / 256) - bound) < 1e-12
+default_relu_factor = 256 * (bound ** 2 / 3) / 2
+assert abs(default_relu_factor - 1 / 6) < 1e-12
+assert abs(1 / 6 ** 10 - 1.7e-8) < 0.05e-8 and abs(math.sqrt(6) - 2.45) < 0.005
+```
+
+So the default weights have variance $1/(3 d_{\text{in}})$: a third of LeCun's, and a sixth of what He initialization gives a ReLU layer. It's the same "standard initialization" that Glorot and Bengio used as their baseline. For a ReLU layer, the forward factor is $d_{\text{in}} \times \frac{1}{3 d_{\text{in}}} \times \frac{1}{2} = \frac{1}{6}$, so every layer cuts the signal's variance by 6, or its spread by $\sqrt{6} \approx 2.45$. That's harmless in a network with two or three layers, or in one with normalization layers, which undo the scale anyway. In a deep plain ReLU network it adds up: ten layers cut the variance by $6^{10}$, a factor of about 60 million. You'll see the consequence in the training experiment of @sec-norm-init-code. If you build a deep network without normalization, initialize it explicitly.
+
+Other layers have their own defaults: `nn.Embedding` draws from $\mathcal{N}(0, 1)$, and the normalization layers of the next sections start with $\gamma = 1$ and $\beta = 0$, so at initialization they only standardize.
+
+### Batch normalization {#sec-norm-init-batchnorm}
+
+A good initialization gets the scale right at step zero. But training changes the weights at every step, and with them the spread of every layer's net inputs. Could we standardize the hidden layers the way we standardized the inputs, and keep doing it throughout training? That's the idea behind *batch normalization*, or BatchNorm [@ioffe2015batchnorm].
+
+The difficulty is that a hidden unit's mean and variance over the whole training set change after every update, and recomputing them on all the data at every step would be far too slow. BatchNorm's trick is to estimate them on the current minibatch, which the forward pass is computing anyway.
+
+Here's the smallest example. One hidden unit sees a minibatch of 4 examples, and its net inputs are 2, 2, 6 and 6. Their mean is 4 and their variance is $\big((-2)^2 + (-2)^2 + 2^2 + 2^2\big)/4 = 4$, a standard deviation of 2. Subtract the mean and divide by the standard deviation, and the unit now passes on $-1, -1, 1, 1$: mean 0, standard deviation 1, whatever the scale of the weights that produced it.
+
+#### The two steps
+
+Fix one layer, and write $z_j^{(i)}$ for the net input of unit $j$ on example $i$ of a minibatch of $B$ examples. Note that $z_j$ is the *current* layer's net input, computed from the previous layer's activations. It isn't those activations themselves. BatchNorm computes one mean and one variance per unit, across the examples of the minibatch.
+
+**Step 1: normalize.**
+
+$$
+\mu_j = \frac{1}{B} \sum_{i=1}^{B} z_j^{(i)}, \qquad
+\sigma_j^2 = \frac{1}{B} \sum_{i=1}^{B} \big(z_j^{(i)} - \mu_j\big)^2, \qquad
+\hat{z}_j^{(i)} = \frac{z_j^{(i)} - \mu_j}{\sqrt{\sigma_j^2 + \varepsilon}} .
+$$ {#eq-norm-init-bn}
+
+Here $\mu_j$ and $\sigma_j^2$ are unit $j$'s mean and variance over the minibatch (this $\sigma$ is a standard deviation, not the sigmoid). The small constant $\varepsilon$, $10^{-5}$ in PyTorch, keeps the division safe when a unit outputs nearly the same value for every example, so that $\sigma_j^2 \approx 0$. Note the $1/B$: the variance used for normalizing divides by the batch size, not by $B - 1$.
+
+**Step 2: scale and shift.**
+
+$$
+\tilde{z}_j^{(i)} = \gamma_j\, \hat{z}_j^{(i)} + \beta_j .
+$$ {#eq-norm-init-bn-affine}
+
+Each unit gets two learnable parameters, a scale $\gamma_j$ and a shift $\beta_j$, trained by backpropagation along with the weights. These are BatchNorm's two extra parameters per unit. The result $\tilde{z}_j^{(i)}$ is still a net input, not an activation: the activation function comes next, $h_j^{(i)} = \phi(\tilde{z}_j^{(i)})$.
+
+Why add parameters that change the scale right after we fixed it? Because forcing every unit to have mean 0 and variance 1 restricts what the network can represent. A sigmoid fed only standardized inputs, for example, would spend its life in its nearly linear middle section. With $\gamma_j$ and $\beta_j$ the network can choose any mean and spread it likes, including the original ones. Setting
+
+$$
+\gamma_j = \sqrt{\sigma_j^2 + \varepsilon}, \qquad \beta_j = \mu_j
+$$
+
+undoes step 1 exactly, so a BatchNorm layer can always learn to do nothing, at least for a given batch's statistics. @ioffe2015batchnorm added the two parameters for exactly this reason. @fig-norm-init-bn-steps shows the two steps on one unit.
+
+```{python}
+#| label: fig-norm-init-bn-steps
+#| echo: false
+#| fig-cap: "BatchNorm's two steps on one unit, over a minibatch of 256 examples. Left: the unit's net inputs, centered near 3 with a spread of about 2. Middle: after step 1 they have mean 0 and standard deviation 1. Right: step 2 applies the learned scale and shift, here $\\gamma = 0.5$ and $\\beta = 1$, so the activation function sees mean 1 and standard deviation 0.5."
+#| fig-alt: "Three histograms of the same 256 values, each a bell shape. The first is centered near 3 and spans roughly minus 3 to 9. The second is centered at 0 and spans roughly minus 3 to 3. The third is centered at 1 and spans roughly minus 0.5 to 2.5."
+torch.manual_seed(0)
+z_unit = torch.randn(256) * 2 + 3
+z_unit_hat = (z_unit - z_unit.mean()) / torch.sqrt(z_unit.var(correction=0) + 1e-5)
+z_unit_tilde = 0.5 * z_unit_hat + 1
+fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.2), sharey=True)
+for ax, values, title, color in zip(
+        axes, [z_unit, z_unit_hat, z_unit_tilde],
+        ["net inputs $z$", "step 1: $\\hat z$", "step 2: $\\tilde z = 0.5\\,\\hat z + 1$"],
+        [COLORS[1], COLORS[0], COLORS[2]]):
+    ax.hist(values.numpy(), bins=24, color=color, alpha=0.8)
+    mean = round(values.mean().item(), 1) + 0.0                 # + 0.0 avoids printing "-0.0"
+    ax.set_title(f"{title}\nmean {mean:.1f}, std {values.std(correction=0):.1f}", fontsize=8)
+axes[0].set_ylabel("count")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+assert abs(z_unit_hat.mean().item()) < 1e-6 and abs(z_unit_hat.std(correction=0).item() - 1) < 1e-4
+assert abs(z_unit_tilde.mean().item() - 1) < 1e-6 and abs(z_unit_tilde.std(correction=0).item() - 0.5) < 1e-4
+four = torch.tensor([2.0, 2.0, 6.0, 6.0])
+assert four.mean() == 4 and four.var(correction=0) == 4
+assert torch.allclose((four - 4) / 2, torch.tensor([-1.0, -1.0, 1.0, 1.0]))
+# gamma = sqrt(var + eps), beta = mu undoes step 1
+undo = torch.sqrt(z_unit.var(correction=0) + 1e-5) * z_unit_hat + z_unit.mean()
+assert torch.allclose(undo, z_unit, atol=1e-5)
+```
+
+Putting it together, a unit's data flow through a BatchNorm layer is $\mathbf{h}^{[l-1]} \to z \to \hat{z} \to \tilde{z} \to h$, and $h$ feeds the next layer's $z$.
+
+#### The bias becomes redundant
+
+Look at step 1 again. If the layer adds a bias $b_j$ to every example's net input, the mean $\mu_j$ goes up by exactly $b_j$, and the subtraction removes it again. So the bias has no effect at all, and $\beta_j$ already does its job. That's why a layer followed by BatchNorm is usually built without a bias:
+
+```python
+model = nn.Sequential(
+    nn.Flatten(),
+    # No bias here: BatchNorm's beta does its job
+    nn.Linear(n_features, n_hidden, bias=False),
+    nn.BatchNorm1d(n_hidden),
+    nn.ReLU(),
+    # ... more layers in the same pattern
+)
+```
+
+Keeping the bias doesn't break anything; it wastes a parameter that always receives a zero gradient.
+
+#### Before or after the activation?
+
+@ioffe2015batchnorm put BatchNorm immediately before the nonlinearity, normalizing the net input $\mathbf{W}\mathbf{h} + \mathbf{b}$, and that's the most common arrangement: ResNets, for example, use convolution, then BatchNorm, then ReLU [@he2016resnet]. Some people put it after the activation instead, and some report better accuracy that way. The evidence is mixed and mostly anecdotal. Treat the placement as a design choice to test, and when you reuse an architecture, keep its arrangement.
+
+#### Convolutional layers
+
+In a convolutional layer, one filter produces a whole map of values per example, one at each position, and the same filter weights are used at every position. BatchNorm respects that: it computes one mean and one variance per *channel*, over the examples of the batch *and* all positions, so $B \times H \times W$ values for a batch of $B$ maps of height $H$ and width $W$. It also learns one $\gamma$ and one $\beta$ per channel. In PyTorch that's `nn.BatchNorm2d(n_channels)`; `nn.BatchNorm1d` is the version for plain layers and for sequences.
+
+### BatchNorm at inference {#sec-norm-init-bn-inference}
+
+BatchNorm makes each example's output depend on the other examples in its batch, through $\mu_j$ and $\sigma_j^2$. During training that's fine, and even helpful. At inference it's a problem. You may need a prediction for a single example. And a prediction shouldn't change depending on which other examples happen to share its batch.
+
+So BatchNorm behaves differently at inference. It uses fixed statistics for each unit, estimates of the mean and variance over the whole training distribution, collected while training. Because the network's weights change during training, the most recent batches matter most, so the estimate is a *running* (exponential moving) average. PyTorch updates it at every training step:
+
+$$
+\text{running mean} \leftarrow (1 - m)\,\text{running mean} + m\, \mu_{\text{batch}} ,
+$$ {#eq-norm-init-running}
+
+and the same for the variance. The *momentum* $m$ is 0.1 by default. (It has nothing to do with the momentum of SGD in @sec-dl-optimization; it's just a weight.) So each new batch gets a weight of 0.1, the batch before it $0.1 \times 0.9 = 0.09$, then $0.081$, and so on. The average remembers roughly the last $1/m = 10$ batches. After training, `model.eval()` switches every BatchNorm layer to these running statistics, which are fixed constants from then on.
+
+**The momentum convention is easy to get wrong.** You'll often see the update written as $\text{momentum} \times \text{running mean} + (1 - \text{momentum}) \times \text{batch mean}$, with "momentum usually 0.1". That mixes two libraries. Keras and TensorFlow use exactly that formula, where the momentum weights the *old* value, and their default is 0.99. PyTorch's momentum weights the *new* batch, as in @eq-norm-init-running, and its default is 0.1. So the two formulas are mirror images, PyTorch's $m$ being one minus Keras's momentum, but the defaults aren't the same average. Keras's 0.99 corresponds to a PyTorch momentum of 0.01, which remembers about 100 batches instead of 10. Mixing the conventions is worse: the formula above with 0.1 gives the latest batch 90% of the weight, so the "running" average is barely averaged at all. @fig-norm-init-running shows the difference.
+
+```{python}
+#| label: fig-norm-init-running
+#| echo: false
+#| fig-cap: "Running estimates of one unit's mean during training. The unit's true mean (black) drifts from 3 to 2 as the weights change, and each minibatch of 16 gives a noisy estimate (grey dots). PyTorch's update, with momentum 0.1 on the new batch (blue), averages about 10 batches: smooth, a little behind the drift. The mixed-up formula, with 0.1 on the *old* value (red, dashed), gives each new batch 90% of the weight, so it is nearly as noisy as the batches themselves. Both start at 0, as PyTorch's running mean does, which is why the blue line needs about 20 batches to catch up."
+#| fig-alt: "A plot of 150 training steps. Grey dots scatter around a black line that falls slowly from 3 to 2. A smooth blue line rises from 0 at the start and then follows the black line closely. A red dashed line jumps around almost as much as the grey dots."
+torch.manual_seed(1)
+n_steps = 150
+true_mean = torch.linspace(3, 2, n_steps)
+batch_means = true_mean + torch.randn(n_steps) * 2 / math.sqrt(16)   # std 2, batches of 16
+pytorch_run, misread_run = [0.0], [0.0]          # both start from 0, like PyTorch's buffers
+for bm in batch_means.tolist():
+    pytorch_run.append(0.9 * pytorch_run[-1] + 0.1 * bm)
+    misread_run.append(0.1 * misread_run[-1] + 0.9 * bm)
+fig, ax = plt.subplots(figsize=(6.2, 2.6))
+steps_axis = np.arange(1, n_steps + 1)
+ax.scatter(steps_axis, batch_means, s=5, color="grey", label="batch means")
+ax.plot(steps_axis, true_mean, color="black", lw=0.8, label="true mean")
+ax.plot(steps_axis, pytorch_run[1:], color=COLORS[0], lw=1.6, label="PyTorch, momentum 0.1 on the new batch")
+ax.plot(steps_axis, misread_run[1:], color=COLORS[1], lw=1.0, ls="--", label="0.1 on the old value")
+ax.set(xlabel="training step", ylabel="estimate of the unit's mean", ylim=(-0.2, 4.6))
+ax.legend(frameon=False, fontsize=7, loc="lower right", ncol=2)
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+pt_err = (torch.tensor(pytorch_run[51:]) - true_mean[50:]).abs().mean().item()
+bad_err = (torch.tensor(misread_run[51:]) - true_mean[50:]).abs().mean().item()
+batch_err = (batch_means[50:] - true_mean[50:]).abs().mean().item()
+assert pt_err < 0.5 * bad_err and bad_err > 0.8 * batch_err
+# PyTorch's own buffers follow the same update: (1 - m) * running + m * batch mean
+bn_check = nn.BatchNorm1d(1)
+batch_check = torch.randn(16, 1) * 2 + 3
+bn_check(batch_check)
+assert torch.allclose(bn_check.running_mean, 0.1 * batch_check.mean(0))
+assert abs(0.1 * 0.9 - 0.09) < 1e-12 and abs(0.1 * 0.9 ** 2 - 0.081) < 1e-12
+```
+
+::: {.callout-note title="Going deeper: the running variance is unbiased" collapse="true"}
+While training, BatchNorm normalizes with the batch variance that divides by $B$ (@eq-norm-init-bn). For the running estimate, PyTorch stores the *unbiased* batch variance instead, which divides by $B - 1$, so that on average it equals the true variance; the original paper specifies the same [@ioffe2015batchnorm]. With $B = 64$ the two differ by less than 2%, but if you write BatchNorm yourself and compare against PyTorch, this is the detail that makes your running variance disagree. And with `momentum=None`, PyTorch keeps a plain average over all the batches it has seen instead of a running one.
+:::
+
+#### `model.train()` and `model.eval()`
+
+In PyTorch, `model.train()` puts every BatchNorm layer in training mode: normalize with the batch's statistics, and update the running averages. `model.eval()` switches to the running averages and stops updating them. Forgetting the switch causes three classic bugs:
+
+- **Predictions depend on the batch.** In training mode, the same example gets a different output depending on its batchmates. For a plain layer, a batch of one fails outright: `nn.BatchNorm1d` raises an error on an input of shape (1, features), because one value has no variance. (With a sequence or an image, a batch of one still has several positions to average over, so it runs, quietly normalizing each example on its own.)
+- **Evaluating in training mode corrupts the statistics.** Every forward pass in training mode updates the running averages, so running validation data through a model in training mode overwrites them with validation statistics.
+- **`torch.no_grad()` doesn't switch modes.** It only stops PyTorch from recording gradients, which saves memory. You need it *and* `model.eval()` for inference. The same switch also turns dropout off (@sec-dl-regularization).
+
+#### Small batches
+
+The batch statistics are estimates, and estimates from few examples are noisy. The batch mean of $B$ values typically misses the true mean by about $\sigma/\sqrt{B}$ (its *standard error*), so a batch of 4 estimates a unit's mean with half the noise of a single example, and a batch of 64 with an eighth. With tiny batches the normalization itself becomes erratic. At the extreme, with $B = 2$, every normalized value is exactly $\pm 1$ (up to $\varepsilon$), whatever the two inputs were: subtracting the mean of two numbers leaves $\pm$ half their difference, and dividing by the standard deviation, which is that same half-difference, leaves $\pm 1$. Only the order of the two examples survives.
+
+A common rule of thumb says batches of 32 or 64 work well and 8 doesn't. Large experiments agree on the trend. @wu2018group trained ResNet-50 on ImageNet with BatchNorm computed separately on each GPU: its validation error was 23.6% with 32 images per GPU, 24.8% with 8, and 34.7% with 2. When you can't use large batches, as in object detection or segmentation with big images, you have four options:
+
+- **Normalize without the batch dimension.** GroupNorm and LayerNorm compute their statistics within each example, so the batch size doesn't matter (@sec-norm-init-layernorm). In the same experiment, GroupNorm's error stayed at 24.0–24.2% at every batch size.
+- **Synchronize across devices.** If each GPU has 2 images but there are 16 GPUs, compute the statistics over all 32 images. That's *synchronized* or cross-GPU BatchNorm [@peng2018megdet], `nn.SyncBatchNorm` in PyTorch. It costs a communication step per BatchNorm layer.
+- **Batch renormalization** [@ioffe2017batch] corrects the batch statistics toward the running ones during training, so the training and inference computations agree more closely.
+- **Freeze it.** When fine-tuning a pretrained network with small batches, keep its BatchNorm layers in evaluation mode, using the running statistics learned during pretraining, and don't update them.
+
+Batches whose examples aren't independent cause a related problem. If a batch holds one user's clicks or one class's images, the batch statistics describe that group rather than the data, which leaks information between examples and makes training statistics differ from inference statistics.
+
+#### Folding BatchNorm into the previous layer
+
+At inference, a BatchNorm layer with fixed running statistics is a fixed scale and shift per unit. Write $\bar{\mu}_j$ and $\bar{\sigma}_j^2$ for unit $j$'s running mean and variance. Then
+
+$$
+\tilde{z}_j = \gamma_j \frac{z_j - \bar{\mu}_j}{\sqrt{\bar{\sigma}_j^2 + \varepsilon}} + \beta_j = s_j\, (z_j - \bar{\mu}_j) + \beta_j,
+\qquad s_j = \frac{\gamma_j}{\sqrt{\bar{\sigma}_j^2 + \varepsilon}} .
+$$
+
+Since $z_j = \mathbf{w}_j^\top \mathbf{h} + b_j$, where $\mathbf{w}_j^\top$ is row $j$ of $\mathbf{W}$, we can substitute and regroup:
+
+$$
+\tilde{z}_j = \big(s_j\, \mathbf{w}_j\big)^\top \mathbf{h} + \big(s_j\, (b_j - \bar{\mu}_j) + \beta_j\big) .
+$$
+
+That's an ordinary layer with weights $\mathbf{W}' = \operatorname{diag}(\mathbf{s})\, \mathbf{W}$, each row scaled by its own $s_j$, and bias $\mathbf{b}' = \mathbf{s} \odot (\mathbf{b} - \bar{\boldsymbol\mu}) + \boldsymbol\beta$. So you can fold BatchNorm into the layer before it and delete it from the inference graph: same outputs, one less pass over memory. Deployment tools do this routinely. It's called *batch normalization folding* in work on quantization, which runs models with low-precision integers instead of floats (@sec-efficient-inference) [@jacob2018quantization], and PyTorch has `torch.nn.utils.fusion.fuse_linear_bn_eval` and `fuse_conv_bn_eval`. For a convolution, each output channel's filter is scaled by that channel's $s_j$. @sec-norm-init-code checks the formula against PyTorch.
+
+### Why does BatchNorm work? {#sec-norm-init-why-bn}
+
+BatchNorm's effect is not in doubt. It let networks train with much larger learning rates and with far less care about initialization. On ImageNet, its authors matched a strong model's accuracy with 14 times fewer training steps [@ioffe2015batchnorm]. *Why* it helps is a different question, and the answer has changed since 2015. Interviewers like this question because a strong answer has to say what changed.
+
+#### The original story: internal covariate shift
+
+@ioffe2015batchnorm explained BatchNorm with *internal covariate shift*: as the earlier layers' weights change during training, the distribution of each layer's inputs keeps shifting, so each layer has to keep adapting to a moving target. Normalizing each layer's inputs, they argued, removes the shift and speeds up training. The paper's title still carries this story.
+
+#### The evidence against it
+
+@santurkar2018how tested the story directly, with two experiments that are worth remembering.
+
+- **Adding shift on purpose.** They trained networks with BatchNorm and then added random noise right after each BatchNorm layer: a different, non-zero mean and non-unit variance for every activation at every step. That creates far more distributional shift than a network without BatchNorm has. Yet the noisy BatchNorm network trained almost exactly as well as the ordinary one, and both trained much faster than a network without BatchNorm.
+- **Measuring the shift.** With a measure of internal covariate shift based on how much a layer's gradient changes when the layers below it update, BatchNorm networks often showed *more* of it, not less.
+
+So reducing internal covariate shift isn't what makes BatchNorm work. There's no strong evidence for that story.
+
+#### A smoother loss landscape, and larger learning rates
+
+@santurkar2018how argued instead that BatchNorm makes the loss surface *smoother*. The loss, and its gradient, change more slowly as the weights move. That makes the gradient a more reliable guide for a longer step: the direction you computed stays roughly right for a while, so you can take a bigger step without overshooting. @bjorck2018understanding came to a similar conclusion from the other side: BatchNorm's main effect is that it allows larger learning rates, and without it, large steps make the activations grow out of control with depth and the loss diverges.
+
+In short: BatchNorm smooths the optimization landscape, which allows larger learning rates and so faster convergence. The training experiment in @sec-norm-init-code shows it on a small scale: at a learning rate of 0.3, the network without BatchNorm fails, while the same network with BatchNorm trains.
+
+#### Scale invariance: why initialization matters less
+
+One property explains a lot of BatchNorm's convenience, and it's exact. Suppose a unit's weights $\mathbf{w}_j$ are multiplied by any constant $c > 0$. Every example's net input is multiplied by $c$, so the batch mean is multiplied by $c$, the batch standard deviation is multiplied by $c$, and the normalized value doesn't change:
+
+$$
+\frac{c\, z - c\, \mu}{\sqrt{c^2 \sigma^2}} = \frac{z - \mu}{\sigma} .
+$$
+
+(With $\varepsilon > 0$ this holds up to a tiny correction.) So with BatchNorm after a layer, *the scale of that layer's weights has no effect on the network's output*. That's the precise reason initialization matters less with BatchNorm. It isn't that BatchNorm normalizes the weights, as it's sometimes put. It normalizes the signals flowing through the layer, the net inputs, and that makes the weights' scale irrelevant to the output. (Normalizing the weights themselves is a different technique, *weight normalization* [@salimans2016weight].) Take the same random draw and scale it to standard deviation 1, or 0.01, or He's value: as long as BatchNorm follows the layer, all three give the same forward pass, up to the tiny $\varepsilon$.
+
+The scale still matters for training, in a different way. The loss doesn't change when $\mathbf{w}_j$ is scaled by $c$: $\ell(c\,\mathbf{w}_j) = \ell(\mathbf{w}_j)$ for every $\mathbf{w}_j$. Differentiate both sides with respect to $\mathbf{w}_j$. By the chain rule the left side gives $c\, \nabla \ell\,(c\,\mathbf{w}_j)$, the gradient evaluated at the scaled weights times the inner derivative $c$, so
+
+$$
+\nabla \ell\,(c\,\mathbf{w}_j) = \frac{1}{c}\, \nabla \ell\,(\mathbf{w}_j) :
+$$
+
+weights ten times larger get gradients ten times smaller. Large weights act like a small learning rate, and small weights like a large one.
+
+::: {.callout-note title="Going deeper: BatchNorm tunes its own learning rate" collapse="true"}
+Two more consequences follow from scale invariance. First, a step of fixed learning rate changes large weights' *direction* even more slowly than the factor $1/c$ suggests: the step is $c$ times smaller, and it's measured against weights $c$ times longer, so the relative change shrinks like $1/c^2$.
+
+Second, the gradient is perpendicular to the weights. Moving along $\mathbf{w}_j$ itself only rescales it, which doesn't change the loss, so the slope of the loss in that direction is zero. And a step perpendicular to a vector always makes it longer, by Pythagoras. So plain gradient descent slowly grows the scale-invariant weights, which slowly lowers their effective learning rate. @arora2019theoretical showed that this automatic tuning lets gradient descent converge for those weights even with a learning rate that isn't tuned for them; the other parameters still need a tuned rate. It also means weight decay interacts with BatchNorm in a surprising way: it can't change what a scale-invariant layer computes, only how fast it learns (@sec-dl-regularization).
+:::
+
+#### What it isn't, and what else it does
+
+- **It isn't the two extra parameters.** Could the gain come from $\gamma$ and $\beta$? No: they add only two numbers per unit, and in the experiment of @sec-norm-init-code, BatchNorm *without* them (`affine=False`) trains just as well at the high learning rate.
+- **It regularizes a little.** Each example is normalized with statistics that depend on its random batchmates, so the network sees a slightly different version of every example each time. That noise acts like a mild regularizer: the original paper found it could sometimes replace dropout. @sec-dl-regularization covers this side.
+- **In residual networks, it keeps each block close to the identity at the start**, which @sec-norm-init-residual returns to [@de2020batch].
+
+Here's the honest summary to give in an interview. There's no single agreed explanation. The robust facts are that BatchNorm allows much larger learning rates, makes training insensitive to the scale of the weights, smooths the loss landscape, and adds a little noise. Internal covariate shift was the original motivation, but experiments contradict it as the reason.
+
+::: {.callout-note title="Derivation: the backward pass of BatchNorm" collapse="true"}
+Implementing BatchNorm's backward pass by hand is a classic exercise, and the result explains the invariances above. Work with one unit and drop the index $j$. The forward pass is
+
+$$
+\mu = \frac{1}{B}\sum_k z_k, \quad v = \frac{1}{B}\sum_k (z_k - \mu)^2, \quad s = \sqrt{v + \varepsilon}, \quad \hat{z}_k = \frac{z_k - \mu}{s}, \quad \tilde{z}_k = \gamma\, \hat{z}_k + \beta .
+$$
+
+Suppose backpropagation hands us $g_k = \partial \ell / \partial \tilde{z}_k$ for every example $k$. We want $\partial \ell / \partial z_i$, $\partial \ell / \partial \gamma$ and $\partial \ell / \partial \beta$.
+
+**The parameters.** $\beta$ is added to every example, and $\gamma$ multiplies every $\hat{z}_k$, so
+
+$$
+\frac{\partial \ell}{\partial \beta} = \sum_k g_k, \qquad \frac{\partial \ell}{\partial \gamma} = \sum_k g_k\, \hat{z}_k .
+$$
+
+**The net inputs.** This is the tricky part, because $z_i$ affects *every* $\hat{z}_k$, through $\mu$ and $s$. The chain rule sums over all of them:
+
+$$
+\frac{\partial \ell}{\partial z_i} = \sum_k \frac{\partial \ell}{\partial \hat{z}_k}\, \frac{\partial \hat{z}_k}{\partial z_i} = \sum_k \gamma\, g_k\, \frac{\partial \hat{z}_k}{\partial z_i} .
+$$
+
+We need three small derivatives. The mean: $\partial \mu / \partial z_i = 1/B$. The variance: $\partial v / \partial z_i = \frac{2}{B}(z_i - \mu)$. (The term from $\mu$ drops out, because the deviations $z_k - \mu$ sum to zero.) The standard deviation: $\partial s / \partial z_i = \frac{1}{2s}\, \partial v / \partial z_i = (z_i - \mu)/(B s)$. Now differentiate $\hat{z}_k = (z_k - \mu)/s$ with the quotient rule, writing $\mathbb{1}\{k = i\}$ for 1 when $k = i$ and 0 otherwise:
+
+$$
+\frac{\partial \hat{z}_k}{\partial z_i} = \frac{\mathbb{1}\{k = i\} - 1/B}{s} - \frac{(z_k - \mu)}{s^2}\, \frac{(z_i - \mu)}{B s} = \frac{1}{s} \Big( \mathbb{1}\{k = i\} - \frac{1}{B} - \frac{\hat{z}_k\, \hat{z}_i}{B} \Big) .
+$$
+
+Put it back into the sum. The three terms give $g_i$, the average of the $g_k$, and $\hat{z}_i$ times the average of $g_k \hat{z}_k$:
+
+$$
+\frac{\partial \ell}{\partial z_i} = \frac{\gamma}{s} \Big( g_i - \frac{1}{B}\sum_k g_k - \hat{z}_i\, \frac{1}{B}\sum_k g_k\, \hat{z}_k \Big) .
+$$ {#eq-norm-init-bn-backward}
+
+In words: take the incoming gradient, remove its average over the batch, remove its component along $\hat{z}$, and scale by $\gamma/s$. Two consequences follow, and both are invariances in disguise:
+
+- **The gradients sum to zero over the batch**, $\sum_i \partial \ell / \partial z_i = 0$, because $\sum_i \hat{z}_i = 0$. Shifting every $z_i$ by the same amount doesn't change the output, so the gradient can't push in that direction. That's why the bias before BatchNorm gets no gradient.
+- **They're uncorrelated with $\hat{z}$**: $\sum_i \hat{z}_i\, \partial \ell / \partial z_i = 0$, up to a tiny term from $\varepsilon$, because $\sum_i \hat{z}_i^2 = B$ when $\varepsilon = 0$. Scaling every $z_i$ doesn't change the output either.
+
+The factor $1/s$ is the $1/c$ from the scale-invariance argument: a unit whose net inputs are spread wide gets small gradients. @sec-norm-init-code checks @eq-norm-init-bn-backward against PyTorch's autograd.
+:::
+
+### LayerNorm, GroupNorm, InstanceNorm and RMSNorm {#sec-norm-init-layernorm}
+
+BatchNorm's statistics come from the batch, and that's the source of all its trouble at inference and with small batches. What if we computed the statistics *within* each example instead?
+
+Every normalizer in this section does the same two steps as BatchNorm, subtract a mean and divide by a standard deviation, then apply a learned scale and shift. They differ only in *which numbers share a mean and a variance*. Picture the activations of a convolutional layer as a block with three axes: the examples of the batch ($N$), the channels ($C$), and the spatial positions ($H, W$). @fig-norm-init-norms shades, for each method, one set of numbers that are normalized together.
+
+```{python}
+#| label: fig-norm-init-norms
+#| echo: false
+#| fig-cap: "Which activations share one mean and one variance. Each block is a batch of activations: $N$ examples, $C$ channels, and the spatial positions $H, W$ flattened into one axis. BatchNorm averages one channel over the whole batch. LayerNorm averages one example over all its channels and positions. InstanceNorm averages one channel of one example. GroupNorm averages one group of channels of one example. (After @wu2018group, Figure 2.)"
+#| fig-alt: "Four drawings of the same grey block of small cubes. In the first, one vertical slice through all examples is shaded blue. In the second, the whole front face, one example across all channels, is shaded red. In the third, a single column of the front face, one channel of one example, is shaded green. In the fourth, three adjacent columns of the front face are shaded purple."
+def norm_mask(kind, n=4, c=6, s=4):
+    """Boolean block (N, C, S): True where one set of statistics is shared."""
+    m = np.zeros((n, c, s), bool)
+    if kind == "BatchNorm":
+        m[:, 2, :] = True
+    elif kind == "LayerNorm":
+        m[0, :, :] = True
+    elif kind == "InstanceNorm":
+        m[0, 2, :] = True
+    else:
+        m[0, 0:3, :] = True                      # GroupNorm: 2 groups of 3 channels
+    return m
+
+fig = plt.figure(figsize=(7.2, 2.3))
+for k, (kind, color) in enumerate(zip(["BatchNorm", "LayerNorm", "InstanceNorm", "GroupNorm"],
+                                       [COLORS[0], COLORS[1], COLORS[2], COLORS[5]])):
+    ax = fig.add_subplot(1, 4, k + 1, projection="3d")
+    mask = norm_mask(kind)
+    faces = np.full(mask.shape, "#F2F2F2", dtype=object)
+    faces[mask] = color
+    # Plot axes: x = channels, y = examples, z = spatial positions
+    ax.voxels(np.ones((6, 4, 4), bool), facecolors=np.transpose(faces, (1, 0, 2)),
+              edgecolor="#9A9A9A", linewidth=0.3)
+    ax.set_box_aspect((6, 4, 4))
+    ax.set(xticks=[], yticks=[], zticks=[])
+    ax.set_xlabel("C", labelpad=-14, fontsize=7)
+    ax.set_ylabel("N", labelpad=-14, fontsize=7)
+    if k == 3:
+        ax.set_zlabel("H, W", labelpad=-14, fontsize=7)
+    ax.set_title(kind, fontsize=8, pad=0)
+    ax.view_init(elev=22, azim=-58)
+    ax.xaxis.pane.fill = ax.yaxis.pane.fill = ax.zaxis.pane.fill = False
+    ax.grid(False)
+plt.subplots_adjust(wspace=0.02, left=0.0, right=1.0, bottom=0.02, top=0.92)
+plt.show()
+```
+
+#### LayerNorm
+
+*Layer normalization* [@ba2016layernorm] normalizes each example over its own features. For one example with features $z_1, \dots, z_d$,
+
+$$
+\mu = \frac{1}{d} \sum_{k=1}^{d} z_k, \qquad
+\sigma^2 = \frac{1}{d} \sum_{k=1}^{d} (z_k - \mu)^2, \qquad
+\tilde{z}_k = \gamma_k\, \frac{z_k - \mu}{\sqrt{\sigma^2 + \varepsilon}} + \beta_k .
+$$ {#eq-norm-init-ln}
+
+Compare it with @eq-norm-init-bn. The sums now run over the $d$ features of one example, not over the $B$ examples of one feature, so $\mu$ and $\sigma^2$ are single numbers for that example. Don't forget the $\frac{1}{d}$ in the mean, which is easy to drop: without it, $\mu$ is a sum, not an average. The learned $\gamma_k$ and $\beta_k$ still come one per feature, $d$ of each, shared by every example.
+
+Three consequences make LayerNorm the default for sequences:
+
+- **No dependence on the batch.** Each example is normalized on its own, so a batch of one works, and the batch size doesn't matter.
+- **The same computation in training and at inference.** There are no running statistics, so there's no `model.eval()` trap and no mismatch between the two.
+- **It handles sequences naturally.** It normalizes each time step, or each token, separately.
+
+#### LayerNorm in a transformer
+
+In a transformer, a batch of $B$ sentences of $T$ tokens each produces activations of shape $B \times T \times d_{\text{model}}$: one vector of $d_{\text{model}}$ features per token. Picture one sentence's activations as a $T \times d$ matrix with one row per token. That picture makes the difference between the two normalizers easy to state:
+
+- **LayerNorm** normalizes each *row*: for every token, it computes one mean and one variance over that token's $d_{\text{model}}$ features. A sentence of $T$ tokens gets $T$ means.
+- **BatchNorm** would normalize each *column*: for every feature, one mean and one variance over all the tokens of all the sentences in the batch, $B \times T$ values. That's a row of $d_{\text{model}}$ means. (It's easy to swap the two sums: BatchNorm's runs over the tokens, LayerNorm's over the features.)
+
+In both cases each feature has its own $\gamma$ and $\beta$, shared by every token. You'll sometimes see the transformer's LayerNorm described as normalizing "across the attention heads". That's the wrong picture. It normalizes each token's whole vector of $d_{\text{model}}$ features, the output of the residual sum, in which the heads' outputs have already been mixed together (@sec-transformers explains heads).
+
+Why don't transformers use BatchNorm? Partly for the reasons above: batch statistics would mix different sentences and positions, the *padding* tokens added so that sentences of different lengths fit in one batch would pollute them, and text generation produces one token at a time, where there's no batch of positions to average over. There's also a measured reason: in language data, the statistics across the batch fluctuate strongly during training, which makes naive BatchNorm unstable in transformers [@shen2020powernorm].
+
+#### GroupNorm and InstanceNorm
+
+For images, normalizing over *all* channels at once, as LayerNorm does, can be too blunt, because different channels detect different things. *Group normalization* [@wu2018group] splits the channels into groups and normalizes each group of each example separately, over its channels and all positions. The paper's default is 32 groups. GroupNorm ignores the batch, so it works with any batch size, which is why it's popular in detection, segmentation and video models that can only fit a few images per GPU. Its two extremes are familiar: with one group it's LayerNorm, and with one channel per group it's InstanceNorm.
+
+*Instance normalization* [@ulyanov2016instance] normalizes each channel of each example over its spatial positions. That removes each image's overall contrast and brightness per channel, which turned out to be what fast style transfer needed. In PyTorch, `nn.InstanceNorm2d` has no learned scale and shift by default (`affine=False`), unlike the others.
+
+#### RMSNorm
+
+*Root mean square normalization* [@zhang2019root] asks whether LayerNorm needs both of its steps. It drops the mean. Each example is divided by the root mean square of its features, and scaled:
+
+$$
+\tilde{z}_k = \gamma_k\, \frac{z_k}{\sqrt{\frac{1}{d}\sum_{m=1}^{d} z_m^2 + \varepsilon}} .
+$$ {#eq-norm-init-rms}
+
+There's no mean subtraction and no shift $\beta$. Zhang and Sennrich argued that LayerNorm's benefit comes mostly from the rescaling, and found that RMSNorm matched LayerNorm's accuracy while cutting the running time by 7% to 64% across their models. When the features already have mean zero, the root mean square *is* the standard deviation, and the two normalizers agree. RMSNorm is the normalizer in most recent large language models, such as LLaMA [@touvron2023llama]. In PyTorch it's `nn.RMSNorm(d)`, with $\gamma$ starting at 1. Its default $\varepsilon$ is tiny (float32's machine epsilon, about $1.2 \times 10^{-7}$), so set it explicitly to match the model you load; $10^{-6}$ and $10^{-5}$ are common.
+
+### Residual connections and initialization {#sec-norm-init-residual}
+
+A *residual connection* adds a block's input to its output, $\mathbf{x}_{l+1} = \mathbf{x}_l + F_l(\mathbf{x}_l)$ [@he2016resnet]. The gradient then has a direct path back through the additions, so it can't vanish the way it does through a long chain of multiplications. @sec-cnn covers residual networks themselves. Here's the part that concerns initialization.
+
+Look at the variance of the stream. If the block's output is uncorrelated with its input, which is roughly true at initialization, then the variances add:
+
+$$
+\operatorname{Var}(\mathbf{x}_{l+1}) = \operatorname{Var}(\mathbf{x}_l) + \operatorname{Var}\big(F_l(\mathbf{x}_l)\big) .
+$$
+
+Three cases follow, and @fig-norm-init-residual measures all of them.
+
+- **A variance-preserving block with no normalization.** If each block, initialized as in @sec-norm-init-he, outputs as much variance as it receives, the stream's variance *doubles* at every block. After 50 blocks the variance has grown by $2^{50}$, so the spread, its square root, has grown by $2^{25}$, about $3 \times 10^7$. Residual connections cure vanishing gradients, but on their own they let the signal explode.
+- **Pre-norm.** If each block normalizes its input first, its output has a fixed variance, say 1, whatever the size of the stream. The variances then add up linearly: after $l$ blocks, $1 + l$. The spread grows like $\sqrt{l}$, about 7 after 50 blocks. You'll meet this growth again in pre-norm transformers (@sec-norm-init-transformers).
+- **Scaled or zero-initialized blocks.** Scale each block's last layer down by $1/\sqrt{L}$, for $L$ blocks, and each block adds only $1/L$ of the variance. After all $L$ blocks the variance is $(1 + 1/L)^L$, at most $e \approx 2.7$. That's GPT-2's initialization, which scales the weights of the residual layers by $1/\sqrt{N}$, with $N$ the number of residual layers [@radford2019gpt2]. Go further and start each block's last layer at zero: every block then outputs zero, the whole network starts as the identity function, and the stream doesn't grow at all.
+
+```{python}
+#| label: fig-norm-init-residual
+#| echo: false
+#| fig-cap: "The spread of the residual stream along 50 residual blocks at initialization, each block a two-layer ReLU network of width 512 on a 128-wide stream. Without normalization, variance-preserving blocks double the variance at every step (red). Pre-norm blocks add a fixed amount, so the spread grows like $\\sqrt{1 + l}$ (blue). Scaling each block's last layer by $1/\\sqrt{50}$ keeps it near $\\sqrt{e} \\approx 1.6$ (green), and zero-initializing that layer keeps it exactly at its starting value (purple). Dashed lines show the predicted values. Note the log scale."
+#| fig-alt: "A log-scale plot of the stream's standard deviation against block number from 0 to 50. A red line rises in a straight line to about 10 to the 7. A blue line curves up to about 7. A green line rises slowly to about 1.6. A purple line stays flat at 1. Thin dashed lines follow each of the first three."
+def residual_stream(kind, n_blocks=50, d=128, n=512, seed=0):
+    """Std of the residual stream after each block, at initialization."""
+    torch.manual_seed(seed)
+    x = torch.randn(n, d)
+    out = [x.std().item()]
+    for _ in range(n_blocks):
+        W1 = torch.randn(4 * d, d) * math.sqrt(2 / d)           # He, for the ReLU layer
+        W2 = torch.randn(d, 4 * d) * math.sqrt(1 / (4 * d))     # LeCun, for the linear output
+        if kind == "scaled":
+            W2 = W2 / math.sqrt(n_blocks)
+        elif kind == "zero":
+            W2 = torch.zeros_like(W2)
+        inp = F.layer_norm(x, (d,)) if kind == "pre-norm" else x
+        x = x + torch.relu(inp @ W1.T) @ W2.T
+        out.append(x.std().item())
+    return np.array(out)
+
+stream = {kind: residual_stream(kind) for kind in ("plain", "pre-norm", "scaled", "zero")}
+l_axis = np.arange(0, 51)
+predicted = {"plain": 2 ** (l_axis / 2), "pre-norm": np.sqrt(1 + l_axis),
+             "scaled": (1 + 1 / 50) ** (l_axis / 2)}
+fig, ax = plt.subplots(figsize=(5.2, 2.8))
+labels = {"plain": "no normalization", "pre-norm": "pre-norm",
+          "scaled": "last layer scaled by $1/\\sqrt{50}$", "zero": "last layer zero"}
+for (kind, values), color in zip(stream.items(), [COLORS[1], COLORS[0], COLORS[2], COLORS[5]]):
+    ax.semilogy(l_axis, values, color=color, lw=1.5, label=labels[kind])
+    if kind in predicted:
+        ax.semilogy(l_axis, predicted[kind], color=color, lw=0.8, ls="--")
+ax.set(xlabel="residual block $l$", ylabel="std of the stream")
+ax.legend(frameon=False, fontsize=7, loc="upper left")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+# Within 15% of the prediction for pre-norm and scaled blocks; the doubling compounds its noise over
+# 50 blocks (24 seed variants: up to a factor of 2.3), so allow a factor of e there.
+for kind, tol in (("plain", 1.0), ("pre-norm", 0.15), ("scaled", 0.15)):
+    assert np.max(np.abs(np.log(stream[kind] / predicted[kind]))) < tol
+assert np.all(stream["zero"] == stream["zero"][0])                        # exactly the identity at the start
+assert 1e7 < stream["plain"][-1] < 1e8 and 6 < stream["pre-norm"][-1] < 8.5 and stream["scaled"][-1] < 1.9
+assert abs(2 ** 25 - 3.4e7) < 0.05e7 and abs(math.sqrt(51) - 7.1) < 0.05 and (1 + 1 / 50) ** 50 < math.e
+```
+
+Zero-initializing the end of each residual branch has become a standard trick. In ResNets with BatchNorm it's done through the last BatchNorm of each block: @goyal2017accurate set that layer's $\gamma$ to 0 and the others to 1, so each block starts as the identity. The common thread with the rest of the chapter: start every block close to doing nothing, so the signal and its gradient pass through a deep network unchanged.
+
+::: {.callout-note title="Going deeper: residual networks without normalization" collapse="true"}
+Several methods drop normalization altogether and rely on initialization alone. *Fixup* [@zhang2019fixup] rescales the weights in each residual branch by an amount that depends on the depth and zero-initializes the last layer, and trained networks with 10,000 layers without normalization. *SkipInit* [@de2020batch] multiplies each residual branch by a learnable scalar that starts at zero. Its authors also explained why BatchNorm helps residual networks: at initialization, the normalized branch's contribution is small compared with the stream, by a factor on the order of the square root of the depth, so each block starts close to the identity. *ReZero* [@bachlechner2021rezero] does the same with a learnable gate on each branch, also starting at zero, and trained transformers of 120 layers.
+:::
+
+### Normalization in transformers: post-norm and pre-norm {#sec-norm-init-transformers}
+
+A transformer layer has two sublayers, attention and a small feed-forward network, each wrapped in a residual connection: the sublayer's output is added to its input. Where should the normalization go? The original transformer [@vaswani2017attention] put it after the addition. That's the "Add & Norm" box in its diagram:
+
+$$
+\mathbf{x} \leftarrow \mathrm{LN}\big(\mathbf{x} + \mathrm{Sublayer}(\mathbf{x})\big) \qquad \text{(post-norm)} .
+$$
+
+GPT-2 moved it to the input of each sublayer, and added one final LayerNorm after the last block [@radford2019gpt2]:
+
+$$
+\mathbf{x} \leftarrow \mathbf{x} + \mathrm{Sublayer}\big(\mathrm{LN}(\mathbf{x})\big) \qquad \text{(pre-norm)} .
+$$
+
+The difference looks cosmetic. It isn't. In pre-norm, the residual stream $\mathbf{x}$ is never normalized on the way through: each block adds its contribution, and only the copy going *into* each sublayer is normalized. In post-norm, the stream itself is renormalized after every block, so every gradient flowing back to an early layer passes through every LayerNorm above it.
+
+@xiong2020layer analyzed both at initialization. In a post-norm transformer the expected gradients of the parameters near the output are large, so a large learning rate at the start makes training unstable. The usual cure is a *learning-rate warmup*: start with a tiny learning rate and raise it over the first few thousand steps (@sec-dl-optimization). In a pre-norm transformer the gradients are well behaved from the start, and Xiong et al. trained one without any warmup. (Large pre-norm models still use a short warmup in practice; LLaMA's was 2,000 steps [@touvron2023llama].) @fig-norm-init-prepost shows the contrast in a toy stack of residual feed-forward blocks.
+
+```{python}
+#| label: fig-norm-init-prepost
+#| echo: false
+#| fig-cap: "A toy version of the post-norm versus pre-norm comparison: 24 residual blocks, each a two-layer feed-forward network with Xavier initialization, at initialization (averaged over 5 random draws). Left: the size of the gradient of each block's output weights. Post-norm gives the blocks near the output larger gradients than pre-norm does, several times larger at block 24. Right: the spread of the residual stream after each block. Post-norm resets it to 1 after every block; in pre-norm it keeps growing. Real transformers add attention. @xiong2020layer found the same contrast near the output, larger gradients there with post-norm than with pre-norm, although in their models pre-norm's gradients stayed roughly level across layers rather than falling."
+#| fig-alt: "Two line plots against block number from 1 to 24. Left: two lines of gradient size. The post-norm line rises toward the last blocks, and the pre-norm line falls steadily, ending several times lower. Right: the post-norm stream spread is flat at 1, while the pre-norm spread rises from about 1.2 to about 3."
+class ToyBlock(nn.Module):
+    """A residual feed-forward block in post-norm or pre-norm arrangement."""
+    def __init__(self, d, pre):
+        super().__init__()
+        self.pre, self.norm = pre, nn.LayerNorm(d)
+        self.ff = nn.Sequential(nn.Linear(d, 4 * d), nn.ReLU(), nn.Linear(4 * d, d))
+        for m in self.ff:
+            if isinstance(m, nn.Linear):
+                nn.init.xavier_normal_(m.weight)
+                nn.init.zeros_(m.bias)
+
+    def forward(self, x):
+        return x + self.ff(self.norm(x)) if self.pre else self.norm(x + self.ff(x))
+
+
+def toy_stack(pre, n_blocks=24, d=64, n=256, seed=0):
+    """Gradient norm of each block's last weight matrix, and the stream's spread."""
+    torch.manual_seed(seed)
+    blocks = [ToyBlock(d, pre) for _ in range(n_blocks)]
+    final_norm, head = nn.LayerNorm(d), nn.Linear(d, 10)
+    h, spread = torch.randn(n, d), []
+    for block in blocks:
+        h = block(h)
+        spread.append(h.std().item())
+    if pre:
+        h = final_norm(h)                       # pre-norm adds one LayerNorm at the end
+    F.cross_entropy(head(h), torch.randint(0, 10, (n,))).backward()
+    return np.array([b.ff[2].weight.grad.norm().item() for b in blocks]), np.array(spread)
+
+prepost = {pre: [toy_stack(pre, seed=s) for s in range(5)] for pre in (False, True)}
+grad_post = np.mean([g for g, _ in prepost[False]], axis=0)
+grad_pre = np.mean([g for g, _ in prepost[True]], axis=0)
+spread_post = np.mean([s for _, s in prepost[False]], axis=0)
+spread_pre = np.mean([s for _, s in prepost[True]], axis=0)
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.5))
+blocks_axis = np.arange(1, 25)
+axes[0].plot(blocks_axis, grad_post, "o-", ms=2.5, color=COLORS[1], label="post-norm")
+axes[0].plot(blocks_axis, grad_pre, "s-", ms=2.5, color=COLORS[0], label="pre-norm")
+axes[0].set(xlabel="block", ylabel="gradient norm, output weights", ylim=(0, None))
+axes[0].legend(frameon=False, fontsize=7)
+axes[1].plot(blocks_axis, spread_post, "o-", ms=2.5, color=COLORS[1], label="post-norm")
+axes[1].plot(blocks_axis, spread_pre, "s-", ms=2.5, color=COLORS[0], label="pre-norm")
+axes[1].set(xlabel="block", ylabel="std of the residual stream", ylim=(0, None))
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+last_ratio = grad_post[-1] / grad_pre[-1]
+assert last_ratio > 1.5 and grad_pre[-1] < grad_pre[0]           # pre-norm's last blocks get smaller gradients
+assert abs(spread_post - 1).max() < 0.01 and spread_pre[-1] > 2 and spread_pre[-1] > spread_pre[0] + 1
+```
+
+In the toy, post-norm's last block gets a gradient `{python} f"{last_ratio:.1f}"` times larger than pre-norm's, and pre-norm's residual stream grows to a spread of `{python} f"{spread_pre[-1]:.1f}"` by block 24. That growth, the same $\sqrt{1 + l}$ as in @sec-norm-init-residual, is pre-norm's trade-off. Each new block adds an output of fixed size, computed from a normalized copy of the stream, to an ever larger stream, so the late blocks change the stream relatively little, and a pre-norm network can make less use of its depth. Post-norm, when it does train stably, can end up better [@liu2020understanding], which has motivated hybrids and better initializations for it. Pre-norm's stability usually wins in practice. @wang2019learning found that a post-norm translation model failed to train with a 20-layer encoder while a pre-norm one trained, and, adding a method that combines the outputs of earlier layers, went on to 30-layer encoders. Pre-norm is the arrangement in GPT-2, in GPT-3 [@brown2020gpt3], and in LLaMA, which combines it with RMSNorm [@touvron2023llama].
+
+That's all this chapter needs about transformers. @sec-transformers covers attention, the full architecture and where these blocks fit.
+
+## Worked example {#sec-norm-init-example}
+
+Let's do the main calculations of the chapter by hand on one small batch, then check every number with PyTorch.
+
+**1. BatchNorm on a minibatch.** A layer with 3 units sees a minibatch of 4 examples. Its net inputs, one row per example and one column per unit, are
+
+$$
+\mathbf{Z} = \begin{pmatrix} 2 & 3 & 4 \\ 2 & 5 & 0 \\ 6 & 5 & 4 \\ 6 & 7 & 8 \end{pmatrix} .
+$$
+
+BatchNorm works column by column.
+
+- Unit 1: the values 2, 2, 6, 6 have mean 4. The deviations are $-2, -2, 2, 2$, so the variance is $(4 + 4 + 4 + 4)/4 = 4$ and the standard deviation is 2. The normalized values are $-1, -1, 1, 1$.
+- Unit 2: 3, 5, 5, 7 have mean 5 and deviations $-2, 0, 0, 2$, so the variance is $8/4 = 2$ and the standard deviation is $\sqrt{2} \approx 1.414$. The normalized values are $-1.414, 0, 0, 1.414$.
+- Unit 3: 4, 0, 4, 8 have mean 4 and deviations $0, -4, 0, 4$, so the variance is $32/4 = 8$ and the standard deviation is $\sqrt{8} \approx 2.828$. The normalized values are $0, -1.414, 0, 1.414$.
+
+PyTorch starts with $\gamma = 1$ and $\beta = 0$, so these are the layer's outputs. The $\varepsilon = 10^{-5}$ changes them only in the sixth decimal place.
+
+**2. The running statistics.** PyTorch's running averages start at mean 0 and variance 1. After this batch, with momentum 0.1, the running means are $0.1 \times (4, 5, 4) = (0.4, 0.5, 0.4)$. For the variances it uses the unbiased batch variances, which divide the squared deviations by $B - 1 = 3$: $16/3$, $8/3$ and $32/3$. So the running variances are $0.9 \times 1 + 0.1 \times (5.333, 2.667, 10.667) = (1.433, 1.167, 1.967)$.
+
+**3. LayerNorm and RMSNorm on one example.** LayerNorm works row by row instead. The first example is $(2, 3, 4)$. Its mean is 3, its deviations are $-1, 0, 1$, and its variance is $2/3$, a standard deviation of 0.816. So LayerNorm outputs $(-1.225, 0, 1.225)$. RMSNorm skips the mean: the root mean square is $\sqrt{(4 + 9 + 16)/3} = \sqrt{29/3} \approx 3.109$, so it outputs $(0.643, 0.965, 1.287)$. Without centering, all three stay positive.
+
+**4. Initialization scales.** For a layer from 256 units to 128:
+
+| Scheme | Formula | Value |
+|---|---|---|
+| LeCun, standard deviation | $\sqrt{1/d_{\text{in}}}$ | $1/16 = 0.0625$ |
+| Xavier normal, standard deviation | $\sqrt{2/(d_{\text{in}} + d_{\text{out}})}$ | $\sqrt{2/384} \approx 0.0722$ |
+| Xavier uniform, limit | $\sqrt{6/(d_{\text{in}} + d_{\text{out}})}$ | $\sqrt{6/384} = 0.125$ |
+| He normal, standard deviation | $\sqrt{2/d_{\text{in}}}$ | $\sqrt{2/256} \approx 0.0884$ |
+| He uniform, limit | $\sqrt{6/d_{\text{in}}}$ | $\sqrt{6/256} \approx 0.153$ |
+| PyTorch default, limit | $1/\sqrt{d_{\text{in}}}$ | $0.0625$ (standard deviation 0.0361) |
+
+Now let's check all of it:
+
+```{python}
+#| label: norm-init-example
+Z = torch.tensor([[2., 3., 4.],
+                  [2., 5., 0.],
+                  [6., 5., 4.],
+                  [6., 7., 8.]])         # 4 examples, 3 units
+
+bn = nn.BatchNorm1d(3)                   # starts with gamma=1, beta=0
+print("BatchNorm output:\n", bn(Z).detach().round(decimals=3))
+print("running mean:", bn.running_mean.round(decimals=3))
+print("running var: ", bn.running_var.round(decimals=3))
+
+first = Z[0]                             # the first example, (2, 3, 4)
+print("LayerNorm:", nn.LayerNorm(3)(first).detach().round(decimals=3))
+print("RMSNorm:  ", nn.RMSNorm(3)(first).detach().round(decimals=3))
+
+# Initializers fill a weight of shape (fan_out, fan_in) in place
+w = torch.empty(128, 256)
+nn.init.xavier_uniform_(w)
+print(f"Xavier uniform: largest |w| = {w.abs().max():.4f}")
+nn.init.kaiming_normal_(w, nonlinearity="relu")
+print(f"He normal:      std of w    = {w.std():.4f}")
+```
+
+```{python}
+#| include: false
+r2, r8 = math.sqrt(2), math.sqrt(8)
+bn_hand = torch.tensor([[-1, -2 / r2, 0], [-1, 0, -4 / r8], [1, 0, 0], [1, 2 / r2, 4 / r8]])
+bn_chk = nn.BatchNorm1d(3)
+torch.testing.assert_close(bn_chk(Z).detach(), bn_hand, atol=1e-5, rtol=0)
+torch.testing.assert_close(bn_chk.running_mean, torch.tensor([0.4, 0.5, 0.4]))
+torch.testing.assert_close(bn_chk.running_var, torch.tensor([0.9 + 1.6 / 3, 0.9 + 0.8 / 3, 0.9 + 3.2 / 3]))
+np.testing.assert_allclose([0.9 + 1.6 / 3, 0.9 + 0.8 / 3, 0.9 + 3.2 / 3], [1.433, 1.167, 1.967], atol=5e-4)
+assert abs(Z[:, 0].var(correction=0) - 4) < 1e-6 and abs(Z[:, 1].var(correction=0) - 2) < 1e-6
+assert abs(Z[:, 2].var(correction=0) - 8) < 1e-6
+# epsilon only moves the sixth decimal place
+assert abs(2 / math.sqrt(4 + 1e-5) - 1) < 2e-6
+ln_hand = torch.tensor([-1.0, 0.0, 1.0]) / math.sqrt(2 / 3)
+torch.testing.assert_close(nn.LayerNorm(3)(Z[0]).detach(), ln_hand, atol=1e-4, rtol=0)
+np.testing.assert_allclose(ln_hand.numpy(), [-1.225, 0, 1.225], atol=5e-4)
+rms_hand = torch.tensor([2.0, 3.0, 4.0]) / math.sqrt(29 / 3)
+torch.testing.assert_close(nn.RMSNorm(3)(Z[0]).detach(), rms_hand, atol=1e-5, rtol=0)
+np.testing.assert_allclose(rms_hand.numpy(), [0.643, 0.965, 1.287], atol=5e-4)
+assert abs(math.sqrt(29 / 3) - 3.109) < 5e-4 and abs(math.sqrt(2 / 3) - 0.816) < 5e-4
+w_x = nn.init.xavier_uniform_(torch.empty(128, 256))
+assert 0.99 * 0.125 < w_x.abs().max().item() <= 0.125
+w_h = nn.init.kaiming_normal_(torch.empty(128, 256), nonlinearity="relu")
+assert abs(w_h.std().item() - math.sqrt(2 / 256)) < 0.02 * math.sqrt(2 / 256)
+w_hu = nn.init.kaiming_uniform_(torch.empty(128, 256), nonlinearity="relu")
+assert 0.99 * math.sqrt(6 / 256) < w_hu.abs().max().item() <= math.sqrt(6 / 256)
+w_xn = nn.init.xavier_normal_(torch.empty(128, 256))
+assert abs(w_xn.std().item() - math.sqrt(2 / 384)) < 0.02 * math.sqrt(2 / 384)
+np.testing.assert_allclose([1 / 16, math.sqrt(2 / 384), math.sqrt(6 / 384), math.sqrt(2 / 256), math.sqrt(6 / 256),
+                            1 / 16 / math.sqrt(3)], [0.0625, 0.0722, 0.125, 0.0884, 0.153, 0.0361], atol=5e-4)
+```
+
+Every number matches the hand calculation, including the running variances, which confirms that PyTorch stores the unbiased batch variance there while normalizing with the biased one.
+
+## In code {#sec-norm-init-code}
+
+### BatchNorm from scratch, forward and backward
+
+This is the version you might be asked to write in an interview. The forward pass follows @eq-norm-init-bn and @eq-norm-init-bn-affine and keeps what the backward pass needs. The backward pass is @eq-norm-init-bn-backward:
+
+```{python}
+#| label: norm-init-bn-scratch
+def batchnorm_forward(z, gamma, beta, eps=1e-5):
+    """Training-mode BatchNorm of z, shape (batch, units).
+
+    Returns the output and a cache for the backward pass.
+    """
+    mu = z.mean(dim=0)                     # one mean per unit
+    var = z.var(dim=0, correction=0)       # divides by B, not B - 1
+    s = torch.sqrt(var + eps)
+    z_hat = (z - mu) / s                   # step 1: normalize
+    return gamma * z_hat + beta, (z_hat, s, gamma)   # step 2
+
+def batchnorm_backward(grad_out, cache):
+    """Gradients w.r.t. z, gamma and beta, given d(loss)/d(output)."""
+    z_hat, s, gamma = cache
+    g = grad_out
+    grad_beta = g.sum(dim=0)
+    grad_gamma = (g * z_hat).sum(dim=0)
+    # Remove the batch mean of g and its component along z_hat
+    grad_z = gamma / s * (g - g.mean(dim=0)
+                          - z_hat * (g * z_hat).mean(dim=0))
+    return grad_z, grad_gamma, grad_beta
+```
+
+To check it, run the same batch through `nn.BatchNorm1d`, let autograd compute the gradients, and compare:
+
+```{python}
+#| label: norm-init-bn-check
+torch.manual_seed(0)
+z = (torch.randn(32, 4) * 3 + 2).requires_grad_()   # 32 examples
+bn = nn.BatchNorm1d(4)
+with torch.no_grad():                    # pick a nontrivial gamma, beta
+    bn.weight.uniform_(0.5, 2.0)
+    bn.bias.uniform_(-1.0, 1.0)
+
+out = bn(z)                              # PyTorch, training mode
+grad_out = torch.randn_like(out)         # some upstream gradient
+out.backward(grad_out)                   # autograd fills the .grad's
+
+ours, cache = batchnorm_forward(z.detach(), bn.weight.detach(),
+                                bn.bias.detach())
+grad_z, grad_gamma, grad_beta = batchnorm_backward(grad_out, cache)
+print("forward matches:   ", torch.allclose(ours, out, atol=1e-6))
+print("grad z matches:    ", torch.allclose(grad_z, z.grad, atol=1e-5))
+print("grad gamma matches:",
+      torch.allclose(grad_gamma, bn.weight.grad, atol=1e-5))
+print("grad beta matches: ",
+      torch.allclose(grad_beta, bn.bias.grad, atol=1e-5))
+print(f"sum of grad z over the batch: "
+      f"{grad_z.sum(dim=0).abs().max():.1e}")
+```
+
+```{python}
+#| include: false
+assert torch.allclose(ours, out, atol=1e-6) and torch.allclose(grad_z, z.grad, atol=1e-5)
+assert torch.allclose(grad_gamma, bn.weight.grad, atol=1e-5) and torch.allclose(grad_beta, bn.bias.grad, atol=1e-5)
+assert grad_z.sum(dim=0).abs().max().item() < 1e-4
+# grad z is uncorrelated with z_hat (up to the epsilon term)
+assert (grad_z * cache[0]).sum(dim=0).abs().max().item() < 1e-3
+# Batch of 2: every normalized value is +-1 (up to epsilon)
+two = torch.tensor([[0.3, -5.0, 100.0], [2.1, 7.0, 100.5]])
+torch.testing.assert_close(nn.BatchNorm1d(3)(two).detach().abs(), torch.ones(2, 3), atol=1e-4, rtol=0)
+# Batch of 1 in training mode raises an error
+try:
+    nn.BatchNorm1d(3)(torch.randn(1, 3))
+    raise AssertionError("expected an error")
+except ValueError:
+    pass
+```
+
+All four match, and the gradients with respect to $z$ sum to zero over the batch, up to rounding, as the derivation predicts. Two more facts from @sec-norm-init-bn-inference are easy to try the same way: with a batch of 2, every output is $\pm 1$, and a (1, features) batch in training mode raises an error.
+
+### LayerNorm and RMSNorm from scratch
+
+These are even shorter, because the statistics come from each example's own features. In PyTorch the features are the last dimension, so the same code works for a batch of vectors or a batch of token sequences:
+
+```{python}
+#| label: norm-init-ln-scratch
+def layernorm(x, gamma, beta, eps=1e-5):
+    """Normalize each example (or token) over its last dimension."""
+    mu = x.mean(dim=-1, keepdim=True)            # one mean per row
+    var = x.var(dim=-1, keepdim=True, correction=0)
+    return gamma * (x - mu) / torch.sqrt(var + eps) + beta
+
+def rmsnorm(x, gamma, eps=1e-6):
+    """Divide each row by its root mean square: no mean, no shift."""
+    rms = torch.sqrt(x.pow(2).mean(dim=-1, keepdim=True) + eps)
+    return gamma * x / rms
+
+torch.manual_seed(0)
+tokens = torch.randn(2, 5, 8) * 4 + 1    # 2 sentences, 5 tokens, d=8
+ln, rms = nn.LayerNorm(8), nn.RMSNorm(8, eps=1e-6)
+with torch.no_grad():                    # nontrivial gamma and beta
+    ln.weight.uniform_(0.5, 2.0)
+    ln.bias.uniform_(-1.0, 1.0)
+    rms.weight.uniform_(0.5, 2.0)
+print("LayerNorm matches:", torch.allclose(
+    layernorm(tokens, ln.weight, ln.bias), ln(tokens), atol=1e-5))
+print("RMSNorm matches:  ", torch.allclose(
+    rmsnorm(tokens, rms.weight), rms(tokens), atol=1e-5))
+```
+
+```{python}
+#| include: false
+assert torch.allclose(layernorm(tokens, ln.weight, ln.bias), ln(tokens), atol=1e-5)
+assert torch.allclose(rmsnorm(tokens, rms.weight), rms(tokens), atol=1e-5)
+# LayerNorm gives the same output in training and evaluation mode, and for a batch of one
+ln.eval()
+assert torch.allclose(ln(tokens[:1]), ln(tokens)[:1])
+# RMSNorm equals LayerNorm without beta when each row already has mean zero
+centered = tokens - tokens.mean(dim=-1, keepdim=True)
+assert torch.allclose(rmsnorm(centered, rms.weight, eps=1e-5), layernorm(centered, rms.weight, 0.0), atol=1e-5)
+assert abs(torch.finfo(torch.float32).eps - 1.2e-7) < 0.01e-7 and nn.RMSNorm(8).eps is None
+```
+
+### Initializing a network in PyTorch
+
+To change PyTorch's default initialization, loop over the model's modules and overwrite each layer's weights with `torch.nn.init`. Its functions modify the tensor in place without recording the change for backpropagation: they run under `torch.no_grad()`. (Older code does the same with `m.weight.detach().normal_(...)`; the `.detach()` is there to keep the initialization out of the graph.) Here's a hand-written loop first, then the idiomatic version:
+
+```{python}
+#| label: norm-init-pytorch-init
+def init_weights(module):
+    """He init for every Linear layer's weights, zeros for biases."""
+    if isinstance(module, nn.Linear):
+        nn.init.kaiming_normal_(module.weight, nonlinearity="relu")
+        if module.bias is not None:
+            nn.init.zeros_(module.bias)
+
+mlp = nn.Sequential(nn.Linear(784, 256), nn.ReLU(),
+                    nn.Linear(256, 10))
+
+# By hand: visit every module and reinitialize the Linear ones.
+# Here N(0, 0.01^2) for illustration; it's too small for a deep net.
+for m in mlp.modules():
+    if isinstance(m, nn.Linear):
+        nn.init.normal_(m.weight, mean=0.0, std=0.01)  # std, not var
+        nn.init.zeros_(m.bias)
+print(f"by hand:  std {mlp[0].weight.std():.4f}")
+
+# The idiomatic way: apply() calls init_weights on every submodule
+mlp.apply(init_weights)
+print(f"He init:  std {mlp[0].weight.std():.4f} "
+      f"(sqrt(2/784) = {math.sqrt(2 / 784):.4f}), "
+      f"bias {mlp[0].bias.abs().max():.1f}")
+```
+
+```{python}
+#| include: false
+assert abs(mlp[0].weight.std().item() - math.sqrt(2 / 784)) < 0.02 * math.sqrt(2 / 784)
+assert mlp[0].bias.abs().max().item() == 0 and not mlp[0].weight.grad_fn and mlp[0].weight.requires_grad
+for m in mlp.modules():
+    if isinstance(m, nn.Linear):
+        nn.init.normal_(m.weight, mean=0.0, std=0.01)
+assert abs(mlp[0].weight.std().item() - 0.01) < 0.0005                   # the by-hand loop's std
+```
+
+`model.apply(fn)` is the idiomatic way to visit every layer. Call it once, right after building the model and before creating the optimizer.
+
+### Initialization and BatchNorm in a deep network
+
+Now let's see the chapter's claims in an actual training run. The task is synthetic: 512 points in 16 dimensions, labeled by a random two-layer "teacher" network, so a student network can learn it. The student is a plain ReLU network with 16 hidden layers of 32 units, trained with SGD and momentum:
+
+```{python}
+#| label: norm-init-experiment-setup
+# The task: labels from a random teacher network, so it's learnable
+gen = torch.Generator().manual_seed(1)
+X = torch.randn(512, 16, generator=gen)
+W1 = torch.randn(16, 32, generator=gen)
+w2 = torch.randn(32, generator=gen)
+y = (torch.tanh(X @ W1) @ w2 > 0).long()        # two classes
+
+def make_mlp(init=None, batchnorm=False, depth=16, width=32):
+    """A deep ReLU network; init(weight) sets each hidden layer."""
+    layers, fan_in = [], X.shape[1]
+    for _ in range(depth):
+        linear = nn.Linear(fan_in, width, bias=not batchnorm)
+        if init is not None:
+            init(linear.weight)
+            if linear.bias is not None:
+                nn.init.zeros_(linear.bias)
+        layers.append(linear)
+        if batchnorm:
+            layers.append(nn.BatchNorm1d(width))
+        layers.append(nn.ReLU())
+        fan_in = width
+    layers.append(nn.Linear(width, 2))          # two output logits
+    return nn.Sequential(*layers)
+
+def train(model, lr, steps=300, batch=64, seed=0):
+    """SGD with momentum on random minibatches. Returns the loss at
+    each step and the final training accuracy (in eval mode)."""
+    opt = torch.optim.SGD(model.parameters(), lr=lr, momentum=0.9)
+    gen = torch.Generator().manual_seed(seed)
+    losses = []
+    model.train()
+    for _ in range(steps):
+        idx = torch.randint(0, len(X), (batch,), generator=gen)
+        loss = F.cross_entropy(model(X[idx]), y[idx])
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        losses.append(loss.item())
+    model.eval()
+    with torch.no_grad():
+        acc = (model(X).argmax(dim=1) == y).float().mean().item()
+    return np.array(losses), acc
+```
+
+First, four starting points at the same small learning rate, 0.01: weights with standard deviation 0.01, PyTorch's default, He initialization, and PyTorch's default followed by BatchNorm in every layer.
+
+```{python}
+#| label: norm-init-experiment-run
+def he(w):
+    """He (Kaiming) normal initialization for a ReLU layer."""
+    nn.init.kaiming_normal_(w, nonlinearity="relu")
+
+def small(w):
+    """The classic 'randn * 0.01': standard deviation 0.01."""
+    nn.init.normal_(w, std=0.01)
+
+def repeat(lr, seeds=(0, 1, 2), **kwargs):
+    """Train one setup from several random starts; return results."""
+    results = []
+    for seed in seeds:
+        torch.manual_seed(seed)          # sets the starting weights
+        results.append(train(make_mlp(**kwargs), lr=lr, seed=seed))
+    return results
+
+setups = {"std 0.01": dict(init=small),
+          "PyTorch default": dict(),
+          "He": dict(init=he),
+          "default + BatchNorm": dict(batchnorm=True)}
+runs = {name: repeat(0.01, **kw) for name, kw in setups.items()}
+for name, results in runs.items():
+    loss = np.mean([losses[-50:].mean() for losses, _ in results])
+    acc = np.mean([acc for _, acc in results])
+    print(f"{name:20s} final loss {loss:.3f}, "
+          f"training accuracy {acc:.2f}")
+```
+
+Each setup trains three times, from three random starts, and we average the results, because a single run of a small network is noisy. Then the learning rate. We train the He-initialized network with and without BatchNorm at five learning rates, from 0.01 to 1, three times each, and keep the final training accuracy. @fig-norm-init-training shows both experiments.
+
+```{python}
+#| label: fig-norm-init-training
+#| echo: false
+#| fig-cap: "Training a 16-layer ReLU network on a synthetic two-class task, averaged over three random starts. Left: the training loss (smoothed over 20 steps) at learning rate 0.01. Starting from weights with standard deviation 0.01, or from PyTorch's default, the loss never leaves $\\log 2 \\approx 0.693$, the loss of guessing 50/50. He initialization trains, and so does BatchNorm on top of the default. Right: final training accuracy against the learning rate. Without BatchNorm, training collapses to chance from a learning rate of 0.3; with BatchNorm it still trains at 0.3."
+#| fig-alt: "Left: four loss curves over 300 steps. Two stay flat at about 0.69. Two fall steadily, to between about 0.1 and 0.3. Right: two lines of accuracy against learning rate on a log axis from 0.01 to 1, with a dotted line at 0.5 marking chance. The line without BatchNorm is high at 0.01 and 0.03 and drops to about 0.5 at 0.3 and 1. The line with BatchNorm stays high up to 0.3."
+lrs = [0.01, 0.03, 0.1, 0.3, 1.0]
+sweep = {bn_on: [np.mean([acc for _, acc in repeat(lr, init=he, batchnorm=bn_on)]) for lr in lrs]
+         for bn_on in (False, True)}
+no_affine_accs = []
+for seed in (0, 1, 2):                       # BatchNorm without gamma and beta, at lr 0.3
+    torch.manual_seed(seed)
+    net = nn.Sequential(*[nn.BatchNorm1d(32, affine=False) if isinstance(m, nn.BatchNorm1d) else m
+                          for m in make_mlp(init=he, batchnorm=True)])
+    no_affine_accs.append(train(net, lr=0.3, seed=seed)[1])
+acc_no_affine = float(np.mean(no_affine_accs))
+
+fig, axes = plt.subplots(1, 2, figsize=(7.0, 2.7))
+kernel = np.ones(20) / 20
+for (name, results), color, ls in zip(runs.items(), [COLORS[1], COLORS[3], COLORS[0], COLORS[2]],
+                                      ["-", "--", "-", "-."]):
+    mean_losses = np.mean([losses for losses, _ in results], axis=0)
+    axes[0].plot(np.arange(len(mean_losses) - 19) + 20, np.convolve(mean_losses, kernel, mode="valid"),
+                 color=color, ls=ls, label=name)
+axes[0].set(xlabel="training step", ylabel="training loss", ylim=(0, 0.8), title="learning rate 0.01")
+axes[0].legend(frameon=False, fontsize=7, loc="lower left")
+axes[1].semilogx(lrs, sweep[False], "o-", color=COLORS[0], label="He, no BatchNorm")
+axes[1].semilogx(lrs, sweep[True], "s-", color=COLORS[2], label="He + BatchNorm")
+axes[1].axhline(0.5, color="grey", lw=0.6, ls=":")
+axes[1].text(0.0105, 0.515, "chance", fontsize=7, color="grey")
+axes[1].set(xlabel="learning rate", ylabel="final training accuracy", ylim=(0.4, 1.06),
+            title="300 steps at each rate")
+axes[1].legend(frameon=False, fontsize=7, loc="upper right")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+final_loss = {name: np.mean([losses[-50:].mean() for losses, _ in r]) for name, r in runs.items()}
+accs = {name: np.mean([acc for _, acc in r]) for name, r in runs.items()}
+assert final_loss["std 0.01"] > 0.68 and final_loss["PyTorch default"] > 0.68
+assert accs["std 0.01"] < 0.6 and accs["PyTorch default"] < 0.6
+assert accs["He"] > 0.85 and accs["default + BatchNorm"] > 0.85
+assert final_loss["He"] < 0.4 and final_loss["default + BatchNorm"] < 0.4
+lr_03 = lrs.index(0.3)
+assert sweep[False][lr_03] < 0.6 and sweep[True][lr_03] > 0.75        # the high learning rate
+assert sweep[False][0] > 0.85 and sweep[True][0] > 0.75 and sweep[False][1] > 0.8   # both train at 0.01, plain at 0.03
+assert acc_no_affine > 0.75                                            # gamma and beta aren't the reason
+assert sweep[True][0] < sweep[False][0] + 0.03                         # at 0.01, BatchNorm isn't better
+assert sweep[True][-1] < max(sweep[True][:-1]) - 0.03                   # at 1, BatchNorm is past its best
+```
+
+The left panel is @fig-norm-init-depth turned into a training failure. With weights of standard deviation 0.01, the signal reaching the last layer is almost zero, so the network predicts the same thing for every input and its loss stays at `{python} f"{final_loss['std 0.01']:.3f}"`. PyTorch's default fails the same way in this deep, unnormalized network: each layer cuts the variance by 6, as @sec-norm-init-he computed. He initialization reaches `{python} f"{accs['He']:.0%}"` training accuracy on average, and BatchNorm rescues even the default initialization, reaching `{python} f"{accs['default + BatchNorm']:.0%}"`, because it undoes the bad scale at every layer.
+
+The right panel shows BatchNorm's other gift. Without it, the network trains well at learning rates 0.01 and 0.03, but at 0.3 its accuracy collapses to `{python} f"{sweep[False][lr_03]:.0%}"`, no better than guessing. With BatchNorm it still reaches `{python} f"{sweep[True][lr_03]:.0%}"` at 0.3. And BatchNorm without its learned scale and shift (`affine=False`) does about as well there, `{python} f"{acc_no_affine:.0%}"`: the two extra parameters aren't what makes the difference. At the smallest learning rate, BatchNorm isn't better at all. Its advantage is that it lets you train faster without falling apart. Even that has a limit: at a learning rate of 1, its accuracy falls to `{python} f"{sweep[True][-1]:.0%}"`, below its best. These are 300 steps on a toy task, and the exact numbers move from run to run, but the pattern is the one large experiments report [@bjorck2018understanding].
+
+### Folding BatchNorm into a Linear layer
+
+Finally, let's fold a trained BatchNorm layer into the layer before it, using the formula from @sec-norm-init-bn-inference, and check it against PyTorch's own utility:
+
+```{python}
+#| label: norm-init-fold
+from torch.nn.utils.fusion import fuse_linear_bn_eval
+
+def fold_bn(linear, bn):
+    """A Linear layer equal to linear followed by bn in eval mode."""
+    s = bn.weight / torch.sqrt(bn.running_var + bn.eps)  # per unit
+    folded = nn.Linear(linear.in_features, linear.out_features)
+    with torch.no_grad():
+        folded.weight.copy_(linear.weight * s[:, None])  # scale rows
+        bias = linear.bias if linear.bias is not None else 0.0
+        folded.bias.copy_((bias - bn.running_mean) * s + bn.bias)
+    return folded
+
+torch.manual_seed(0)
+linear, bn = nn.Linear(16, 8), nn.BatchNorm1d(8)
+for _ in range(20):                      # gather running statistics
+    bn(linear(torch.randn(64, 16) * 2 + 1))
+with torch.no_grad():
+    bn.weight.uniform_(0.5, 2.0)         # pretend gamma, beta trained
+    bn.bias.uniform_(-1.0, 1.0)
+bn.eval()
+
+x = torch.randn(5, 16)
+with torch.no_grad():
+    reference = bn(linear(x))            # the two layers, eval mode
+    ours = fold_bn(linear, bn)(x)
+    pytorch = fuse_linear_bn_eval(linear.eval(), bn)(x)
+print("ours matches:   ", torch.allclose(ours, reference, atol=1e-5))
+print("PyTorch matches:", torch.allclose(pytorch, reference, atol=1e-5))
+```
+
+```{python}
+#| include: false
+assert torch.allclose(ours, reference, atol=1e-5) and torch.allclose(pytorch, reference, atol=1e-5)
+# Scale invariance: with BatchNorm after a layer, scaling its weights changes nothing in the forward pass,
+# and the gradient shrinks by the same factor.
+torch.manual_seed(0)
+xs = torch.randn(64, 16)
+W_a = torch.randn(8, 16, requires_grad=True)
+W_b = (10 * W_a.detach()).requires_grad_()
+target = torch.randn(64, 8)
+outs = []
+for W in (W_a, W_b):
+    o = F.batch_norm(xs @ W.T, None, None, training=True, eps=1e-10)
+    ((o - target) ** 2).mean().backward()
+    outs.append(o.detach())
+torch.testing.assert_close(outs[0], outs[1], atol=1e-5, rtol=0)
+torch.testing.assert_close(W_b.grad * 10, W_a.grad, atol=1e-5, rtol=1e-4)
+# The gradient is perpendicular to each unit's weight vector
+assert (W_a.grad * W_a.detach()).sum(dim=1).abs().max().item() < 1e-4
+# requires_grad=False does not freeze the running statistics: only eval mode does
+bn_frozen = nn.BatchNorm1d(4)
+for p in bn_frozen.parameters():
+    p.requires_grad_(False)
+bn_frozen(torch.randn(16, 4) + 3)
+assert bn_frozen.running_mean.abs().min().item() > 0.1
+bn_frozen.eval()
+before = bn_frozen.running_mean.clone()
+bn_frozen(torch.randn(16, 4) - 3)
+assert torch.equal(before, bn_frozen.running_mean)
+```
+
+Both folded layers reproduce the two-layer computation. In deployment the BatchNorm layer then disappears, along with its memory traffic.
+
+## Practical notes {#sec-norm-init-practical}
+
+### When a deep network won't train
+
+Most training failures in deep networks show up in the numbers long before they show up in the loss. A short checklist:
+
+1. **Look at each layer.** Print the mean and standard deviation of every layer's activations, and the norm of every layer's gradient, at initialization and over the first few hundred steps. Forward hooks (`register_forward_hook`) make this a few lines. Spreads that shrink layer by layer mean vanishing signals; spreads that grow mean exploding ones.
+2. **Match the initialization to the activation.** He for ReLU and its relatives, Xavier or LeCun for tanh. In a deep network without normalization, don't rely on PyTorch's default.
+3. **Add normalization.** BatchNorm for convolutional networks with reasonable batches, LayerNorm or RMSNorm for sequences and transformers, GroupNorm when batches are small.
+4. **Add residual connections** for depth, and start each block near the identity: zero-initialize its last layer or its last BatchNorm's $\gamma$ (@sec-norm-init-residual).
+5. **Then tune the optimizer.** Lower the learning rate, add a warmup, and clip gradients as a safety net (@sec-dl-optimization).
+6. **Check for dead ReLUs.** A ReLU unit whose net input is negative for every example outputs 0, gets a zero gradient, and never recovers. Count the units that are inactive on a whole batch. Large learning rates and large negative biases are the usual causes.
+
+### Using BatchNorm well
+
+- **Placement.** Linear or convolution, then BatchNorm, then the activation, with `bias=False` on the layer before BatchNorm. Putting it after the activation is a legitimate variant; test it rather than assume it.
+- **Batch size.** Aim for at least 16 to 32 examples per device for the statistics. Below that, use GroupNorm, synchronized BatchNorm, or frozen statistics. Gradient accumulation doesn't help: it enlarges the batch for the gradient, but each forward pass, and so each set of BatchNorm statistics, still sees the small batch.
+- **Modes.** Call `model.train()` before training and `model.eval()` before validation, testing and export. To freeze BatchNorm during fine-tuning, put those layers in evaluation mode. Setting `requires_grad=False` on $\gamma$ and $\beta$ only stops their updates: the running statistics keep changing in training mode.
+- **Batches.** Shuffle the training data, so that batches are representative. Batches that hold a single class, user or video make the statistics, and the training signal, misleading.
+- **With dropout.** Dropout before a BatchNorm layer changes the variance that BatchNorm sees between training and testing, because dropout is switched off at test time while the running variance was collected with it on. @li2019understanding showed that this *variance shift* hurts accuracy, and that placing dropout after the last BatchNorm layer avoids it (@sec-dl-regularization).
+- **Export.** Fold BatchNorm into the previous layer for inference (@sec-norm-init-bn-inference).
+- **Weight decay.** Many training recipes exclude normalization parameters and biases from weight decay. For weights feeding a BatchNorm layer, weight decay doesn't change what the layer computes, only how fast it learns (@sec-dl-regularization).
+
+### Using LayerNorm and RMSNorm well
+
+- In transformers, use pre-norm with one final normalization after the last block, as GPT-2 does.
+- Keep $\varepsilon$ consistent with the model you load: 1e-5 and 1e-6 are both common, and a pretrained model's outputs shift slightly if you change it.
+- LayerNorm works at any batch size and behaves the same in training and inference, so it's also a good choice for MLPs in reinforcement learning or online learning, where batches are small or correlated.
+
+::: {.callout-note title="Going deeper: why are batch sizes powers of two?" collapse="true"}
+A common explanation is that "the number of processing cores on a GPU is a power of 2". That isn't true: an NVIDIA A100, for example, has 108 streaming multiprocessors [@nvidia2023matmul]. The real hardware argument is about matrix shapes. Tensor Cores, the units that do most of the arithmetic in modern GPUs, run fastest when matrix dimensions are multiples of 8 for 16-bit floats, or of 64 on an A100, and the batch size is one of those dimensions. Powers of two satisfy that, but so do 24, 40 or 96.
+
+How much does it matter? @raschka2022batch timed training with batch sizes of 127, 128 and 129, and 511, 512 and 513, on V100 GPUs, and found no difference that mattered. Larger changes in batch size changed the time per epoch mainly because they changed the number of batches. So choose the batch size for the training dynamics and the memory you have (@sec-dl-optimization). Powers of two remain a convenient grid for a search, not a requirement.
+:::
+
+## How it compares {#sec-norm-init-compare}
+
+The normalizers side by side:
+
+| | BatchNorm | LayerNorm | RMSNorm | GroupNorm | InstanceNorm |
+|---|---|---|---|---|---|
+| Statistics over | one feature, across the batch (and positions) | one example, across its features | one example, across its features (root mean square only) | one example, across a group of channels and positions | one example and one channel, across positions |
+| Depends on the batch | yes | no | no | no | no |
+| Training vs inference | different: running averages | the same | the same | the same | the same (by default) |
+| Learned parameters | $\gamma$, $\beta$ per feature | $\gamma$, $\beta$ per feature | $\gamma$ per feature | $\gamma$, $\beta$ per channel | none by default in PyTorch |
+| Typical use | convolutional networks with batches of 16 or more | transformers, RNNs | most recent LLMs | detection, segmentation, video, small batches | style transfer |
+
+And the initializations:
+
+| | Zeros or a constant | Fixed small (std 0.01) | LeCun | Xavier (Glorot) | He (Kaiming) | PyTorch default |
+|---|---|---|---|---|---|---|
+| $\operatorname{Var}(W)$ | 0 | $10^{-4}$ | $1/d_{\text{in}}$ | $2/(d_{\text{in}} + d_{\text{out}})$ | $2/d_{\text{in}}$ | $1/(3 d_{\text{in}})$ |
+| Breaks symmetry | no | yes | yes | yes | yes | yes |
+| Keeps the scale through depth | no | no: the signal fades | for linear layers; roughly for tanh | roughly, for tanh | for ReLU | no, for deep ReLU networks without normalization |
+| Use it for | biases, and the last layer of residual branches | nothing, in deep networks | linear and tanh layers | tanh networks | ReLU networks (and GELU or SiLU ones outside transformers) | shallow networks, or networks with normalization |
+
+## Interview questions {#sec-norm-init-questions}
+
+::: {.callout-tip title="Q1 (easy). Why do we normalize input features before training a neural network?" collapse="true"}
+**Answer.** Because gradient descent uses one learning rate for every weight, and a weight's gradient is proportional to its input. If one feature is an income in the tens of thousands and another is an age in the tens, the income weight's gradient is thousands of times bigger, and the loss surface is a long, narrow valley. A learning rate small enough for that weight barely moves the other one. Standardizing each feature, subtracting its mean and dividing by its standard deviation, makes the curvatures similar, so gradient descent converges much faster. Centering helps on its own too: if every input is positive, all of a unit's weight updates share one sign, which forces a zigzag. I'd compute the statistics on the training set only and reuse them for validation, test and serving.
+
+**Likely follow-up.** *Does a decision tree need this?* No. A tree's splits depend only on the order of a feature's values, so rescaling doesn't change which examples go left or right (@sec-decision-trees).
+:::
+
+::: {.callout-tip title="Q2 (easy). Why can't you initialize all the weights to zero? What about the biases?" collapse="true"}
+**Answer.** Because of symmetry. Units in a layer that start with identical weights compute identical outputs, receive identical gradients and get identical updates, so they stay identical forever, and a layer of 100 units behaves like one. Zeros are the extreme case: with tanh or ReLU the hidden activations are all zero, so the gradients of the weights after them are zero too, and nothing in the hidden layers moves. Random initialization breaks the symmetry. The biases can start at zero, because the random weights already make the units different. And a model without hidden layers, such as logistic regression, is fine starting from zeros.
+
+**Likely follow-up.** *Is there any layer you'd deliberately start at zero?* Yes: the last layer of each residual branch, or that branch's last BatchNorm $\gamma$, so every block starts as the identity. That's safe for two reasons. The layer's inputs already differ from unit to unit, so its weights get different gradients and no symmetry survives. And although zero weights pass no gradient back to the layers below them, they receive one themselves, so they move off zero on the very first step, and from then on the gradient flows.
+:::
+
+::: {.callout-tip title="Q3 (easy). What does BatchNorm do differently during training and at inference?" collapse="true"}
+**Answer.** During training, it normalizes each unit with the mean and variance of the current minibatch, then applies the learned scale $\gamma$ and shift $\beta$. It also updates running averages of each unit's mean and variance; in PyTorch the new batch gets a weight of 0.1. At inference it uses those running averages instead of batch statistics, so a prediction doesn't depend on the other examples in the batch, and a batch of one works. In PyTorch, `model.train()` and `model.eval()` switch between the two. Forgetting `eval()` gives batch-dependent predictions, and every forward pass in training mode overwrites the running statistics.
+
+**Likely follow-up.** *Why not use the test batch's statistics?* A single example has no variance to normalize by, predictions would change depending on the batchmates, and a test batch may be much less varied than a training batch, for example all from one user.
+:::
+
+::: {.callout-tip title="Q4 (medium). Derive Xavier initialization. Where does the 2/(fan-in + fan-out) come from?" collapse="true"}
+**Answer.** A unit's net input is a sum of fan-in terms, $z = \sum_k W_k h_k$. With zero-mean weights independent of the inputs, its variance is $\text{fan-in} \times \operatorname{Var}(W) \times \mathbb{E}[h^2]$. For tanh near zero, $h \approx z$, so the activations keep their variance from layer to layer when $\text{fan-in} \times \operatorname{Var}(W) = 1$. The backward pass sums over the units each input feeds, so the gradients keep their variance when $\text{fan-out} \times \operatorname{Var}(W) = 1$. When the widths differ you can't satisfy both, so Glorot and Bengio averaged the widths: $\operatorname{Var}(W) = 2/(\text{fan-in} + \text{fan-out})$. For a uniform draw on $[-a, a]$ the variance is $a^2/3$, which gives the limit $\sqrt{6/(\text{fan-in} + \text{fan-out})}$. It assumes an activation that's roughly linear and centered near zero, like tanh.
+
+**Likely follow-up.** *Why does it fail for ReLU?* ReLU zeroes half of its inputs, which halves the average square at every layer. Over 30 layers that's a factor of $2^{30}$, about $10^9$, so the signal fades. He initialization doubles the variance to compensate.
+
+**Red flag.** Saying that Xavier keeps the variance of the *weights* constant. We *set* the weights' variance; what stays constant is the variance of the activations and the gradients.
+:::
+
+::: {.callout-tip title="Q5 (medium). Why does He initialization use 2/fan-in for ReLU networks?" collapse="true"}
+**Answer.** With zero-mean, symmetric weights, a unit's net input $z$ is symmetric around zero, and ReLU keeps only the positive half, so $\mathbb{E}[\mathrm{ReLU}(z)^2] = \operatorname{Var}(z)/2$. The next layer's net input then has variance $\text{fan-in} \times \operatorname{Var}(W) \times \operatorname{Var}(z)/2$, so keeping it constant needs $\operatorname{Var}(W) = 2/\text{fan-in}$: twice LeCun's value, to cancel the halving. He et al. also showed that one direction is enough. If the forward condition holds, the gradient's variance changes by each layer's ratio of widths, and those ratios multiply to the last width over the first, which doesn't grow with depth. The uniform version uses the limit $\sqrt{6/\text{fan-in}}$, and leaky ReLU with slope $a$ uses $2/\big((1 + a^2)\,\text{fan-in}\big)$.
+
+**Likely follow-up.** *Is PyTorch's default He initialization?* No. `nn.Linear` draws from $U(-1/\sqrt{\text{fan-in}}, 1/\sqrt{\text{fan-in}})$, a variance of $1/(3\,\text{fan-in})$, a sixth of He's. That's fine for shallow networks or networks with normalization, but for a deep plain ReLU network I'd call `nn.init.kaiming_normal_` myself.
+:::
+
+::: {.callout-tip title="Q6 (medium). Your model with BatchNorm validates well, but in production it gives erratic predictions on single requests. What would you check?" collapse="true"}
+**Answer.** First, whether the model is in evaluation mode at serving time. In training mode BatchNorm normalizes with the statistics of whatever batch it gets, so single requests or small, odd batches give unstable outputs. Second, whether the running statistics are right: forward passes in training mode, for example during an evaluation run or an export script, overwrite them with other data. Third, whether production data looks like training data: if a feature's distribution has shifted, the running statistics no longer standardize it, and every downstream layer sees out-of-range inputs. I'd test it offline by running the same inputs one at a time and as one batch in evaluation mode: the outputs must match, up to floating-point rounding (`torch.allclose`).
+
+**Likely follow-up.** *How do you avoid the issue entirely?* Export the model in evaluation mode with BatchNorm folded into the previous layers, so there are no batch statistics left to get wrong. Or use a normalizer that doesn't depend on the batch, such as LayerNorm or GroupNorm.
+:::
+
+::: {.callout-tip title="Q7 (medium). Why do transformers use LayerNorm instead of BatchNorm?" collapse="true"}
+**Answer.** LayerNorm normalizes each token over its own features, so it doesn't depend on the batch at all. There are no running statistics, training and inference compute the same thing, and it works with a batch of one, which matters when a model generates text one token at a time. BatchNorm would average each feature over every token of every sentence in the batch, mixing positions and sentences, and the padding tokens of variable-length sentences would pollute the statistics. There's empirical evidence too: in language data, the statistics across the batch fluctuate strongly during training, which makes naive BatchNorm unstable in transformers. Many recent LLMs use RMSNorm, a cheaper LayerNorm without the mean.
+
+**Likely follow-up.** *What exactly is RMSNorm?* It divides each token's vector by its root mean square, $\sqrt{\frac{1}{d}\sum_k z_k^2 + \varepsilon}$, and multiplies by a learned $\gamma$. There's no mean subtraction and no shift $\beta$. It keeps LayerNorm's rescaling and matches its accuracy while being faster.
+:::
+
+::: {.callout-tip title="Q8 (medium). Why does BatchNorm make training faster? Is it internal covariate shift?" collapse="true"}
+**Answer.** The original paper said it reduces internal covariate shift, the drift in each layer's input distribution as the layers below it change. That explanation hasn't held up. Santurkar et al. added random, time-varying shifts after every BatchNorm layer and the network trained just as well, and by a gradient-based measure BatchNorm networks often had *more* covariate shift, not less. The better-supported explanation is that BatchNorm makes the loss landscape smoother, so the gradient stays a reliable guide over a longer step and much larger learning rates become stable. It also makes each layer's output independent of the scale of its weights, so initialization matters less, and it adds a little noise that regularizes. The safe summary: no single agreed explanation, but larger stable learning rates are the main practical effect.
+
+**Likely follow-up.** *What happens if you multiply the weights before a BatchNorm layer by 10?* The forward pass doesn't change at all, and the gradient with respect to those weights becomes 10 times smaller. That's why large weights behave as if the learning rate were smaller.
+:::
+
+::: {.callout-tip title="Q9 (medium). You have to train a segmentation model with 2 images per GPU. What do you do about BatchNorm?" collapse="true"}
+**Answer.** Statistics from 2 images are far too noisy; Wu and He measured ResNet-50's ImageNet error rising from 23.6% at 32 images per GPU to 34.7% at 2. I'd switch to GroupNorm, whose statistics come from each image's own channels and which stayed at about 24% at every batch size in the same study. If I need BatchNorm, say to reuse a pretrained backbone, I'd either synchronize it across GPUs, so the statistics come from all GPUs' images at the cost of some communication, or freeze it: keep the pretrained running statistics and put those layers in evaluation mode. Batch renormalization is another option.
+
+**Likely follow-up.** *Would gradient accumulation fix it?* No. It makes the effective batch larger for the gradient, but each forward pass still computes BatchNorm's statistics from 2 images.
+:::
+
+::: {.callout-tip title="Q10 (hard). What's the difference between post-norm and pre-norm transformers, and why do most LLMs use pre-norm?" collapse="true"}
+**Answer.** Post-norm, the original design, normalizes after each residual addition: $\mathbf{x} \leftarrow \mathrm{LN}(\mathbf{x} + F(\mathbf{x}))$. Pre-norm, used from GPT-2 on, normalizes only the sublayer's input: $\mathbf{x} \leftarrow \mathbf{x} + F(\mathrm{LN}(\mathbf{x}))$, plus one final LayerNorm. The intuition: in pre-norm, the gradient has a path back to every block made only of additions, while in post-norm it has to pass through a LayerNorm at every block on the way down. Xiong et al. showed that at initialization a post-norm transformer has large expected gradients for the parameters near the output, so it needs a learning-rate warmup to train stably, while a pre-norm transformer's gradients are well behaved and it can train with little or no warmup; large models still use a short one. Pre-norm also makes deep stacks easier to train. The trade-off is that pre-norm's residual stream keeps growing with depth, so later blocks change it relatively little, and a post-norm model that does train stably can end up slightly better. LLaMA-style models use pre-norm with RMSNorm.
+
+**Likely follow-up.** *Why does a pre-norm model need that final LayerNorm?* Because the residual stream itself is never normalized: its scale grows with depth, so the output layer needs a normalized input.
+:::
+
+::: {.callout-tip title="Q11 (hard). How do you fold BatchNorm into the previous layer for inference? Derive it." collapse="true"}
+**Answer.** In evaluation mode BatchNorm is a fixed scale and shift per unit: $\tilde{z} = \gamma (z - \bar{\mu})/\sqrt{\bar{\sigma}^2 + \varepsilon} + \beta = s\,(z - \bar{\mu}) + \beta$, with $s = \gamma/\sqrt{\bar{\sigma}^2 + \varepsilon}$. Substituting $z = \mathbf{w}^\top \mathbf{h} + b$ gives $\tilde{z} = (s\,\mathbf{w})^\top \mathbf{h} + s\,(b - \bar{\mu}) + \beta$. So the folded layer has weights $\operatorname{diag}(\mathbf{s})\,\mathbf{W}$, each unit's row (or each convolution filter) scaled by its own $s$, and bias $\mathbf{s} \odot (\mathbf{b} - \bar{\boldsymbol\mu}) + \boldsymbol\beta$. The outputs are identical, one layer and one pass over memory disappear, and models that run on integers only, after quantization, need it. It's only valid with frozen running statistics, never during training.
+
+**Likely follow-up.** *Can you fold LayerNorm the same way?* Not completely. Its mean and variance are computed from each input at inference, so the normalization itself must stay. Only its $\gamma$ and $\beta$ can be folded, into the weights of the layer that follows it.
+:::
+
+::: {.callout-tip title="Q12 (hard). Derive the backward pass of BatchNorm. Why do the input gradients sum to zero over the batch?" collapse="true"}
+**Answer.** With $g_k = \partial \ell / \partial \tilde{z}_k$, the parameter gradients are $\partial \ell / \partial \beta = \sum_k g_k$ and $\partial \ell / \partial \gamma = \sum_k g_k \hat{z}_k$. The input gradient is harder, because each $z_i$ affects every example's output through the batch mean and variance, so the chain rule sums over all $k$: $\partial \ell / \partial z_i = \sum_k \gamma\, g_k\, \partial \hat{z}_k / \partial z_i$. Three small derivatives do the work: $\partial \mu / \partial z_i = 1/B$, $\partial \sigma^2 / \partial z_i = 2(z_i - \mu)/B$, and so $\partial s / \partial z_i = (z_i - \mu)/(B s)$ for $s = \sqrt{\sigma^2 + \varepsilon}$. The quotient rule then gives $\partial \hat{z}_k / \partial z_i = \big(\mathbb{1}\{k = i\} - 1/B - \hat{z}_k \hat{z}_i / B\big)/s$, and summing, $\partial \ell / \partial z_i = (\gamma/s)\big(g_i - \bar{g} - \hat{z}_i\, \overline{g \hat{z}}\big)$, where the bars are averages over the batch. Summing over $i$ gives zero, because the $\hat{z}_i$ sum to zero. The reason is an invariance: adding the same constant to every $z_i$ doesn't change BatchNorm's output, so the gradient can have no component in that direction. For the same reason, the layer's bias before BatchNorm gets no gradient.
+
+**Likely follow-up.** *Is the gradient orthogonal to anything else?* To $\hat{z}$ itself, up to a tiny term from $\varepsilon$, because scaling all the $z_i$ doesn't change the output either. And the factor $1/s$ means units with widely spread inputs get proportionally smaller gradients.
+:::
+
+## Common mistakes {#sec-norm-init-mistakes}
+
+I made each of these mistakes in my own notes while preparing for interviews. They're common, so here they are in one place, each with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: shrinking a draw that's already small"}
+"Draw small random numbers, then scale by $\sqrt{1/\text{fan-in}}$" sounds like two safety measures. But the factor already sets the size: draw from a *standard* normal, with variance 1, and multiply. Starting from $\mathcal{N}(0, 0.01)$ instead makes the variance $0.01/\text{fan-in}$, a hundred times too small, and each layer shrinks the signal about tenfold (@sec-norm-init-variance).
+:::
+
+::: {.callout-warning title="Mistake: dropping the 2 in Xavier initialization"}
+$1/(\text{fan-in} + \text{fan-out})$ looks like the natural extension of $1/\text{fan-in}$. But Xavier averages the two widths, so the variance is $2/(\text{fan-in} + \text{fan-out})$; without the 2 it's halved (@eq-norm-init-xavier).
+:::
+
+::: {.callout-warning title="Mistake: using Xavier initialization for sigmoid or ReLU networks"}
+Sigmoid and tanh look alike, and Xavier is famous, so it gets applied everywhere. But its derivation needs slope 1 and mean 0 at zero. The sigmoid has slope $1/4$ and outputs averaging $1/2$, and ReLU halves the signal at every layer, which needs He's $2/\text{fan-in}$ (@sec-norm-init-he).
+:::
+
+::: {.callout-warning title="Mistake: blaming vanishing gradients on the sigmoid's 0.25 alone"}
+$0.25^{10} \approx 10^{-6}$ is memorable, so it's quoted as the whole story. The per-layer factor is the weight times the slope, so small weights make the gradient vanish even faster, and large weights saturate the sigmoid (@sec-norm-init-depth).
+:::
+
+::: {.callout-warning title="Mistake: saying large weights make tanh gradients vanish"}
+Saturated units have almost no slope, so vanishing sounds right. Measured in a wide network, the gradients explode instead: the few unsaturated units multiply the gradient by large weights at every layer (@sec-norm-init-depth).
+:::
+
+::: {.callout-warning title="Mistake: mixing the two momentum conventions"}
+Both libraries call the parameter "momentum", so their formulas get combined. PyTorch's `momentum=0.1` weights the new batch, while Keras's `momentum=0.99` weights the old average, and the two defaults remember about 10 and 100 batches. Writing the formula with 0.1 on the old value keeps only 10% of the history (@fig-norm-init-running).
+:::
+
+::: {.callout-warning title="Mistake: saying BatchNorm normalizes the weights"}
+Its effect, that the weights' scale stops mattering, makes it sound that way. BatchNorm normalizes each unit's net inputs over the batch. Normalizing the weights themselves is weight normalization, a different method (@sec-norm-init-why-bn).
+:::
+
+::: {.callout-warning title="Mistake: averaging over the wrong axis"}
+The two formulas look identical, so the sums get swapped. BatchNorm averages each feature over the examples of the batch, one mean per feature. LayerNorm averages each example over its $d$ features, one mean per example, and the average needs its $\frac{1}{d}$ (@sec-norm-init-layernorm).
+:::
+
+::: {.callout-warning title="Mistake: thinking LayerNorm in a transformer normalizes across heads"}
+LayerNorm sits right after multi-head attention in the diagram, so "across heads" sounds plausible. It normalizes each token's whole vector of $d_{\text{model}}$ features after the residual sum, where the features no longer belong to separate heads.
+:::
+
+::: {.callout-warning title="Mistake: expecting the gradient switches to freeze BatchNorm"}
+Both sound like "stop training". `torch.no_grad()` only stops gradient tracking, and frozen $\gamma$ and $\beta$ still leave the running averages updating in training mode. Only `model.eval()`, or `eval()` on the BatchNorm layers, switches to fixed running statistics (@sec-norm-init-bn-inference).
+:::
+
+::: {.callout-warning title="Mistake: choosing powers-of-two batch sizes because GPUs have power-of-two cores"}
+Powers of two are everywhere in computing, so the explanation sounds right. GPU core counts aren't powers of two, and measured speed differences between 127, 128 and 129 are negligible; Tensor Cores care about multiples of 8 (@sec-norm-init-practical).
+:::
+
+## Cheat sheet {#sec-norm-init-cheatsheet}
+
+| Concept | Formula or fact |
+|---|---|
+| The problem | each layer multiplies the signal's variance by a factor; over $L$ layers the factors multiply, so signals and gradients vanish or explode |
+| Variance of a sum | forward $\operatorname{Var}(z) = d_{\text{in}} \operatorname{Var}(W)\, \mathbb{E}[h^2]$; backward factor $d_{\text{out}} \operatorname{Var}(W)\, \mathbb{E}[\phi'^2]$ |
+| Symmetry | constant or zero weights keep units identical forever; biases may start at zero |
+| LeCun | $\operatorname{Var}(W) = 1/d_{\text{in}}$ |
+| Xavier (Glorot), for tanh | $\operatorname{Var}(W) = 2/(d_{\text{in}} + d_{\text{out}})$; uniform limit $\sqrt{6/(d_{\text{in}} + d_{\text{out}})}$ |
+| He (Kaiming), for ReLU | $\operatorname{Var}(W) = 2/d_{\text{in}}$, because $\mathbb{E}[\mathrm{ReLU}(z)^2] = \operatorname{Var}(z)/2$; uniform limit $\sqrt{6/d_{\text{in}}}$; one direction suffices |
+| PyTorch's default | `nn.Linear`, convolutions: $U(\pm 1/\sqrt{d_{\text{in}}})$, $\operatorname{Var}(W) = 1/(3 d_{\text{in}})$ |
+| BatchNorm | per unit, over the batch: $\hat{z} = (z - \mu_B)/\sqrt{\sigma_B^2 + \varepsilon}$, then $\gamma \hat{z} + \beta$; the bias before it is redundant |
+| BatchNorm at inference | running averages, $(1 - m)\,\text{running} + m\,\text{batch}$ with $m = 0.1$ in PyTorch, about 10 batches (Keras: 0.99 on the old value, about 100); unbiased running variance; `model.eval()` |
+| Small batches | GroupNorm, synchronized BatchNorm, batch renormalization, or frozen statistics; gradient accumulation doesn't help |
+| Why BatchNorm helps | larger stable learning rates and a smoother loss; scale invariance, $\nabla \ell(c\,\mathbf{w}) = \nabla \ell(\mathbf{w})/c$; mild regularization; not internal covariate shift |
+| LayerNorm, RMSNorm | per example over its $d$ features; RMSNorm divides by $\sqrt{\frac{1}{d}\sum z_k^2 + \varepsilon}$, no mean, no $\beta$ |
+| Pre-norm vs post-norm | $\mathbf{x} + F(\mathrm{LN}(\mathbf{x}))$ vs $\mathrm{LN}(\mathbf{x} + F(\mathbf{x}))$; pre-norm needs little or no warmup, and a final LN |
+| Residual initialization | scale each branch's last layer by $1/\sqrt{L}$, or start it (or its $\gamma$) at zero |
+| Five things to remember | choose the weights' variance to keep the activations' and gradients' variance constant; He for ReLU, Xavier for tanh; call `model.eval()`; BatchNorm's gift is larger learning rates; LayerNorm or RMSNorm for sequences |
+
+## Further reading {#sec-norm-init-reading}
+
+- @glorot2010understanding and @he2015delving derive the Xavier and He initializations; both are short and readable. @lecun1998efficient collects the practical tricks behind input normalization and the fan-in rule.
+- @ioffe2015batchnorm introduced BatchNorm. Read @santurkar2018how and @bjorck2018understanding for the debate about why it works, and @wu2018group for its small-batch problem and GroupNorm.
+- @ba2016layernorm and @zhang2019root describe LayerNorm and RMSNorm, and @xiong2020layer analyzes pre-norm and post-norm transformers.
+- @goodfellow2016dl, Sections 8.4 and 8.7.1, and @zhang2023d2l, Sections 5.4 and 8.5, cover initialization and BatchNorm in textbook form. @prince2023udl, Chapters 7 and 11, explains initialization and residual networks with clear figures.
+- Sebastian Raschka's lecture notes [@raschka-stat453-2021], lecture 11, cover the same ground, with many worked figures.

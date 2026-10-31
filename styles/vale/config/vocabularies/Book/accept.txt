@@ -332,3 +332,14 @@ Frobenius
 autograd
 Keras
 Sennrich
+[Cc]ovariates?
+Glorot('s)?
+[Ss]ublayers?('s)?
+Keras('s)?
+[Bb]atchmates
+(tanh|sigmoid)'s
+[Ii]nvariances?
+[Aa]utograd('s)?
+Xiong
+Santurkar
+Fixup
