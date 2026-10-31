@@ -164,6 +164,15 @@ def after_anchor(result, anchor):
     return len(result)
 
 
+def section_at(result, at):
+    """The section header in force just before index `at`."""
+    for kind, _, text in reversed(result[:at]):
+        heads = [line.rstrip() for line in text.splitlines() if SECTION.match(line)]
+        if kind == "glue" and heads:
+            return heads[-1]
+    return None
+
+
 def merge_bib(base, ours, theirs, log):
     norm = lambda s: "\n".join(line.rstrip() for line in s.strip().splitlines())
     base_entries = {k: t for kind, k, t in parse_bib(base) if kind == "entry"}
@@ -172,13 +181,16 @@ def merge_bib(base, ours, theirs, log):
                     for line in t.splitlines() if line.startswith("%")}
     # A new entry goes after whatever precedes it on the branch: the previous entry, or a
     # section header both sides have, so that an entry opening a section stays inside it.
-    # Comment lines we lack (a new block's header) go with the next new entry, even when
-    # the block starts with entries we already have.
-    anchor, pending = None, ""
+    # If that previous entry sits in another section here, the new entry goes to the top
+    # of its own section instead. Comment lines we lack (a new block's header) go with the
+    # next new entry, even when the block starts with entries we already have.
+    anchor, pending, section = None, "", None
     for kind, key, text in parse_bib(theirs):
         if kind == "glue":
             new = ""
             for line in text.rstrip().splitlines():
+                if SECTION.match(line):
+                    section = line.rstrip()
                 if SECTION.match(line) and line.rstrip() in our_comments:
                     anchor = ("header", line.rstrip())
                 elif line.startswith("%") and line.rstrip() not in our_comments:
@@ -191,6 +203,8 @@ def merge_bib(base, ours, theirs, log):
         i = next((i for i, (k, kk, _) in enumerate(result) if k == "entry" and kk == key), None)
         if i is None:
             at = after_anchor(result, anchor)
+            if section in our_comments and section_at(result, at) != section:
+                at = after_anchor(result, ("header", section))
             glue = "\n" + (pending + "\n" if pending else "")
             result[at:at] = [("glue", None, glue), ("entry", key, text.rstrip("\n") + "\n")]
             log.append(f"  {key}: new entry from the branch")
