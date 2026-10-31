@@ -3979,14 +3979,17 @@
   volume  = {9},
   number  = {8},
   pages   = {1735--1780},
-  year    = {1997}
+  year    = {1997},
+  doi     = {10.1162/neco.1997.9.8.1735}
 }
 
 @inproceedings{cho2014gru,
   author    = {Cho, Kyunghyun and van Merri{\"e}nboer, Bart and Gulcehre, Caglar and Bahdanau, Dzmitry and Bougares, Fethi and Schwenk, Holger and Bengio, Yoshua},
   title     = {Learning Phrase Representations using {RNN} Encoder--Decoder for Statistical Machine Translation},
-  booktitle = {Proceedings of EMNLP},
-  year      = {2014}
+  booktitle = {Proceedings of the 2014 Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  pages     = {1724--1734},
+  year      = {2014},
+  doi       = {10.3115/v1/D14-1179}
 }
 
 @misc{karpathy2015rnn,
@@ -3995,6 +3998,268 @@
   howpublished = {Blog post},
   year         = {2015},
   url          = {https://karpathy.github.io/2015/05/21/rnn-effectiveness/}
+}
+
+% Recurrent networks and sequence models (chapter rnn-sequences); checked 2026-10-30 against
+% Crossref, the ACL Anthology, PMLR, the NeurIPS proceedings (archived papers.nips.cc pages for the
+% NIPS 2014-2016 page numbers), iclr.cc, JMLR, CVF Open Access and arXiv. hochreiter1997lstm,
+% cho2014gru and karpathy2015rnn above were completed at the same time.
+
+@article{elman1990finding,
+  author  = {Elman, Jeffrey L.},
+  title   = {Finding Structure in Time},
+  journal = {Cognitive Science},
+  volume  = {14},
+  number  = {2},
+  pages   = {179--211},
+  year    = {1990},
+  doi     = {10.1207/s15516709cog1402_1}
+}
+
+@article{werbos1990backpropagation,
+  author  = {Werbos, Paul J.},
+  title   = {Backpropagation Through Time: What It Does and How to Do It},
+  journal = {Proceedings of the IEEE},
+  volume  = {78},
+  number  = {10},
+  pages   = {1550--1560},
+  year    = {1990},
+  doi     = {10.1109/5.58337}
+}
+
+@article{williams1990efficient,
+  author  = {Williams, Ronald J. and Peng, Jing},
+  title   = {An Efficient Gradient-Based Algorithm for On-Line Training of Recurrent Network Trajectories},
+  journal = {Neural Computation},
+  volume  = {2},
+  number  = {4},
+  pages   = {490--501},
+  year    = {1990},
+  doi     = {10.1162/neco.1990.2.4.490}
+}
+
+@article{williams1989learning,
+  author  = {Williams, Ronald J. and Zipser, David},
+  title   = {A Learning Algorithm for Continually Running Fully Recurrent Neural Networks},
+  journal = {Neural Computation},
+  volume  = {1},
+  number  = {2},
+  pages   = {270--280},
+  year    = {1989},
+  doi     = {10.1162/neco.1989.1.2.270}
+}
+
+@article{gers2000learning,
+  author  = {Gers, Felix A. and Schmidhuber, J{\"u}rgen and Cummins, Fred},
+  title   = {Learning to Forget: Continual Prediction with {LSTM}},
+  journal = {Neural Computation},
+  volume  = {12},
+  number  = {10},
+  pages   = {2451--2471},
+  year    = {2000},
+  doi     = {10.1162/089976600300015015}
+}
+
+@article{greff2017lstm,
+  author  = {Greff, Klaus and Srivastava, Rupesh K. and Koutn{\'i}k, Jan and Steunebrink, Bas R. and Schmidhuber, J{\"u}rgen},
+  title   = {{LSTM}: A Search Space Odyssey},
+  journal = {IEEE Transactions on Neural Networks and Learning Systems},
+  volume  = {28},
+  number  = {10},
+  pages   = {2222--2232},
+  year    = {2017},
+  doi     = {10.1109/TNNLS.2016.2582924}
+}
+
+@inproceedings{jozefowicz2015empirical,
+  author    = {Jozefowicz, Rafal and Zaremba, Wojciech and Sutskever, Ilya},
+  title     = {An Empirical Exploration of Recurrent Network Architectures},
+  booktitle = {Proceedings of the 32nd International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {37},
+  pages     = {2342--2350},
+  year      = {2015},
+  url       = {https://proceedings.mlr.press/v37/jozefowicz15.html}
+}
+
+@misc{chung2014empirical,
+  author        = {Chung, Junyoung and Gulcehre, Caglar and Cho, KyungHyun and Bengio, Yoshua},
+  title         = {Empirical Evaluation of Gated Recurrent Neural Networks on Sequence Modeling},
+  year          = {2014},
+  eprint        = {1412.3555},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1412.3555}
+}
+
+@article{schuster1997bidirectional,
+  author  = {Schuster, Mike and Paliwal, Kuldip K.},
+  title   = {Bidirectional Recurrent Neural Networks},
+  journal = {IEEE Transactions on Signal Processing},
+  volume  = {45},
+  number  = {11},
+  pages   = {2673--2681},
+  year    = {1997},
+  doi     = {10.1109/78.650093}
+}
+
+@misc{le2015simple,
+  author        = {Le, Quoc V. and Jaitly, Navdeep and Hinton, Geoffrey E.},
+  title         = {A Simple Way to Initialize Recurrent Networks of Rectified Linear Units},
+  year          = {2015},
+  eprint        = {1504.00941},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1504.00941}
+}
+
+@misc{zaremba2014recurrent,
+  author        = {Zaremba, Wojciech and Sutskever, Ilya and Vinyals, Oriol},
+  title         = {Recurrent Neural Network Regularization},
+  year          = {2014},
+  eprint        = {1409.2329},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1409.2329}
+}
+
+@inproceedings{gal2016theoretically,
+  author    = {Gal, Yarin and Ghahramani, Zoubin},
+  title     = {A Theoretically Grounded Application of Dropout in Recurrent Neural Networks},
+  booktitle = {Advances in Neural Information Processing Systems 29 (NIPS 2016)},
+  pages     = {1019--1027},
+  year      = {2016},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2016/hash/076a0c97d09cf1a0ec3e19c7f2529f2b-Abstract.html}
+}
+
+@inproceedings{merity2018regularizing,
+  author    = {Merity, Stephen and Keskar, Nitish Shirish and Socher, Richard},
+  title     = {Regularizing and Optimizing {LSTM} Language Models},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2018},
+  url       = {https://openreview.net/forum?id=SyyGPP0TZ}
+}
+
+@inproceedings{press2017using,
+  author    = {Press, Ofir and Wolf, Lior},
+  title     = {Using the Output Embedding to Improve Language Models},
+  booktitle = {Proceedings of the 15th Conference of the European Chapter of the Association for Computational Linguistics (EACL): Volume 2, Short Papers},
+  pages     = {157--163},
+  year      = {2017},
+  doi       = {10.18653/v1/E17-2025}
+}
+
+@misc{graves2013generating,
+  author        = {Graves, Alex},
+  title         = {Generating Sequences With Recurrent Neural Networks},
+  year          = {2013},
+  eprint        = {1308.0850},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1308.0850}
+}
+
+@article{bengio2003neural,
+  author  = {Bengio, Yoshua and Ducharme, R{\'e}jean and Vincent, Pascal and Jauvin, Christian},
+  title   = {A Neural Probabilistic Language Model},
+  journal = {Journal of Machine Learning Research},
+  volume  = {3},
+  pages   = {1137--1155},
+  year    = {2003},
+  url     = {https://www.jmlr.org/papers/v3/bengio03a.html}
+}
+
+@inproceedings{khandelwal2018sharp,
+  author    = {Khandelwal, Urvashi and He, He and Qi, Peng and Jurafsky, Dan},
+  title     = {Sharp Nearby, Fuzzy Far Away: How Neural Language Models Use Context},
+  booktitle = {Proceedings of the 56th Annual Meeting of the Association for Computational Linguistics (ACL)},
+  pages     = {284--294},
+  year      = {2018},
+  doi       = {10.18653/v1/P18-1027}
+}
+
+@inproceedings{sutskever2014sequence,
+  author    = {Sutskever, Ilya and Vinyals, Oriol and Le, Quoc V.},
+  title     = {Sequence to Sequence Learning with Neural Networks},
+  booktitle = {Advances in Neural Information Processing Systems 27 (NIPS 2014)},
+  pages     = {3104--3112},
+  year      = {2014},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2014/hash/5a18e133cbf9f257297f410bb7eca942-Abstract.html}
+}
+
+@inproceedings{cho2014properties,
+  author    = {Cho, Kyunghyun and van Merri{\"e}nboer, Bart and Bahdanau, Dzmitry and Bengio, Yoshua},
+  title     = {On the Properties of Neural Machine Translation: Encoder--Decoder Approaches},
+  booktitle = {Proceedings of SSST-8, Eighth Workshop on Syntax, Semantics and Structure in Statistical Translation},
+  pages     = {103--111},
+  year      = {2014},
+  doi       = {10.3115/v1/W14-4012}
+}
+
+@inproceedings{bengio2015scheduled,
+  author    = {Bengio, Samy and Vinyals, Oriol and Jaitly, Navdeep and Shazeer, Noam},
+  title     = {Scheduled Sampling for Sequence Prediction with Recurrent Neural Networks},
+  booktitle = {Advances in Neural Information Processing Systems 28 (NIPS 2015)},
+  pages     = {1171--1179},
+  year      = {2015},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2015/hash/e995f98d56967d946471af29d7bf99f1-Abstract.html}
+}
+
+@inproceedings{ranzato2016sequence,
+  author    = {Ranzato, Marc'Aurelio and Chopra, Sumit and Auli, Michael and Zaremba, Wojciech},
+  title     = {Sequence Level Training with Recurrent Neural Networks},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2016},
+  url       = {https://arxiv.org/abs/1511.06732}
+}
+
+@inproceedings{vinyals2015show,
+  author    = {Vinyals, Oriol and Toshev, Alexander and Bengio, Samy and Erhan, Dumitru},
+  title     = {Show and Tell: A Neural Image Caption Generator},
+  booktitle = {Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {3156--3164},
+  year      = {2015},
+  doi       = {10.1109/CVPR.2015.7298935}
+}
+
+@inproceedings{venugopalan2015sequence,
+  author    = {Venugopalan, Subhashini and Rohrbach, Marcus and Donahue, Jeffrey and Mooney, Raymond and Darrell, Trevor and Saenko, Kate},
+  title     = {Sequence to Sequence -- Video to Text},
+  booktitle = {Proceedings of the IEEE International Conference on Computer Vision (ICCV)},
+  pages     = {4534--4542},
+  year      = {2015},
+  doi       = {10.1109/ICCV.2015.515}
+}
+
+@misc{bai2018empirical,
+  author        = {Bai, Shaojie and Kolter, J. Zico and Koltun, Vladlen},
+  title         = {An Empirical Evaluation of Generic Convolutional and Recurrent Networks for Sequence Modeling},
+  year          = {2018},
+  eprint        = {1803.01271},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1803.01271}
+}
+
+@misc{hard2018federated,
+  author        = {Hard, Andrew and Rao, Kanishka and Mathews, Rajiv and Ramaswamy, Swaroop and Beaufays, Fran{\c{c}}oise and Augenstein, Sean and Eichner, Hubert and Kiddon, Chlo{\'e} and Ramage, Daniel},
+  title         = {Federated Learning for Mobile Keyboard Prediction},
+  year          = {2018},
+  eprint        = {1811.03604},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1811.03604}
+}
+
+@inproceedings{he2019streaming,
+  author    = {He, Yanzhang and Sainath, Tara N. and Prabhavalkar, Rohit and McGraw, Ian and Alvarez, Raziel and Zhao, Ding and Rybach, David and Kannan, Anjuli and Wu, Yonghui and Pang, Ruoming and Liang, Qiao and Bhatia, Deepti and Shangguan, Yuan and Li, Bo and Pundak, Golan and Sim, Khe Chai and Bagby, Tom and Chang, Shuo-yiin and Rao, Kanishka and Gruenstein, Alexander},
+  title     = {Streaming End-to-End Speech Recognition for Mobile Devices},
+  booktitle = {Proceedings of the IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP)},
+  pages     = {6381--6385},
+  year      = {2019},
+  doi       = {10.1109/ICASSP.2019.8682336}
+}
+
+@misc{olah2015understanding,
+  author       = {Olah, Christopher},
+  title        = {Understanding {LSTM} Networks},
+  howpublished = {Blog post},
+  year         = {2015},
+  url          = {https://colah.github.io/posts/2015-08-Understanding-LSTMs/}
 }
 
 @inproceedings{glorot2010understanding,
@@ -4948,7 +5213,8 @@
   author    = {Bahdanau, Dzmitry and Cho, Kyunghyun and Bengio, Yoshua},
   title     = {Neural Machine Translation by Jointly Learning to Align and Translate},
   booktitle = {International Conference on Learning Representations (ICLR)},
-  year      = {2015}
+  year      = {2015},
+  url       = {https://arxiv.org/abs/1409.0473}
 }
 
 @inproceedings{papineni2002bleu,
@@ -5125,6 +5391,164 @@
   pages     = {1810--1822},
   year      = {2019},
   doi       = {10.18653/v1/P19-1176}
+}
+
+% Attention, decoding and recurrent alternatives to transformers (chapter rnn-sequences); checked
+% 2026-10-30 against Crossref, the ACL Anthology, PMLR, the NeurIPS proceedings, iclr.cc, colmweb.org
+% and arXiv. peng2023rwkv follows the byline of the published PDF, which lists three more authors than
+% the Anthology metadata. bahdanau2015attention above was completed at the same time.
+
+@inproceedings{luong2015effective,
+  author    = {Luong, Minh-Thang and Pham, Hieu and Manning, Christopher D.},
+  title     = {Effective Approaches to Attention-based Neural Machine Translation},
+  booktitle = {Proceedings of the 2015 Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  pages     = {1412--1421},
+  year      = {2015},
+  doi       = {10.18653/v1/D15-1166}
+}
+
+@misc{wu2016google,
+  author        = {Wu, Yonghui and Schuster, Mike and Chen, Zhifeng and Le, Quoc V. and Norouzi, Mohammad and Macherey, Wolfgang and Krikun, Maxim and Cao, Yuan and Gao, Qin and Macherey, Klaus and Klingner, Jeff and Shah, Apurva and Johnson, Melvin and Liu, Xiaobing and Kaiser, {\L}ukasz and Gouws, Stephan and Kato, Yoshikiyo and Kudo, Taku and Kazawa, Hideto and Stevens, Keith and Kurian, George and Patil, Nishant and Wang, Wei and Young, Cliff and Smith, Jason and Riesa, Jason and Rudnick, Alex and Vinyals, Oriol and Corrado, Greg and Hughes, Macduff and Dean, Jeffrey},
+  title         = {{Google}'s Neural Machine Translation System: Bridging the Gap between Human and Machine Translation},
+  year          = {2016},
+  eprint        = {1609.08144},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1609.08144}
+}
+
+@inproceedings{koehn2017six,
+  author    = {Koehn, Philipp and Knowles, Rebecca},
+  title     = {Six Challenges for Neural Machine Translation},
+  booktitle = {Proceedings of the First Workshop on Neural Machine Translation},
+  pages     = {28--39},
+  year      = {2017},
+  doi       = {10.18653/v1/W17-3204}
+}
+
+@inproceedings{stahlberg2019nmt,
+  author    = {Stahlberg, Felix and Byrne, Bill},
+  title     = {On {NMT} Search Errors and Model Errors: Cat Got Your Tongue?},
+  booktitle = {Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP)},
+  pages     = {3356--3362},
+  year      = {2019},
+  doi       = {10.18653/v1/D19-1331}
+}
+
+@inproceedings{holtzman2020curious,
+  author    = {Holtzman, Ari and Buys, Jan and Du, Li and Forbes, Maxwell and Choi, Yejin},
+  title     = {The Curious Case of Neural Text Degeneration},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2020},
+  url       = {https://openreview.net/forum?id=rygGQyrFvH}
+}
+
+@inproceedings{fan2018hierarchical,
+  author    = {Fan, Angela and Lewis, Mike and Dauphin, Yann},
+  title     = {Hierarchical Neural Story Generation},
+  booktitle = {Proceedings of the 56th Annual Meeting of the Association for Computational Linguistics (ACL)},
+  pages     = {889--898},
+  year      = {2018},
+  doi       = {10.18653/v1/P18-1082}
+}
+
+@inproceedings{sennrich2016neural,
+  author    = {Sennrich, Rico and Haddow, Barry and Birch, Alexandra},
+  title     = {Neural Machine Translation of Rare Words with Subword Units},
+  booktitle = {Proceedings of the 54th Annual Meeting of the Association for Computational Linguistics (ACL)},
+  pages     = {1715--1725},
+  year      = {2016},
+  doi       = {10.18653/v1/P16-1162}
+}
+
+@inproceedings{gu2022efficiently,
+  author    = {Gu, Albert and Goel, Karan and R{\'e}, Christopher},
+  title     = {Efficiently Modeling Long Sequences with Structured State Spaces},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2022},
+  url       = {https://openreview.net/forum?id=uYLFoz1vlAC}
+}
+
+@inproceedings{gu2024mamba,
+  author    = {Gu, Albert and Dao, Tri},
+  title     = {{Mamba}: Linear-Time Sequence Modeling with Selective State Spaces},
+  booktitle = {Conference on Language Modeling (COLM)},
+  year      = {2024},
+  url       = {https://openreview.net/forum?id=tEYskw1VY2}
+}
+
+@inproceedings{peng2023rwkv,
+  author    = {Peng, Bo and Alcaide, Eric and Anthony, Quentin and Albalak, Alon and Arcadinho, Samuel and Biderman, Stella and Cao, Huanqi and Cheng, Xin and Chung, Michael and Du, Xingjian and Grella, Matteo and GV, Kranthi Kiran and He, Xuzheng and Hou, Haowen and Lin, Jiaju and Kazienko, Przemys{\l}aw and Koco{\'n}, Jan and Kong, Jiaming and Koptyra, Bart{\l}omiej and Lau, Hayden and Mantri, Krishna Sri Ipsit and Mom, Ferdinand and Saito, Atsushi and Song, Guangyu and Tang, Xiangru and Wang, Bolun and Wind, Johan S. and Wo{\'z}niak, Stanis{\l}aw and Zhang, Ruichong and Zhang, Zhenyuan and Zhao, Qihang and Zhou, Peng and Zhou, Qinghua and Zhu, Jian and Zhu, Rui-Jie},
+  title     = {{RWKV}: Reinventing {RNN}s for the Transformer Era},
+  booktitle = {Findings of the Association for Computational Linguistics: EMNLP 2023},
+  pages     = {14048--14077},
+  year      = {2023},
+  doi       = {10.18653/v1/2023.findings-emnlp.936}
+}
+
+@inproceedings{katharopoulos2020transformers,
+  author    = {Katharopoulos, Angelos and Vyas, Apoorv and Pappas, Nikolaos and Fleuret, Fran{\c{c}}ois},
+  title     = {Transformers are {RNN}s: Fast Autoregressive Transformers with Linear Attention},
+  booktitle = {Proceedings of the 37th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {119},
+  pages     = {5156--5165},
+  year      = {2020},
+  url       = {https://proceedings.mlr.press/v119/katharopoulos20a.html}
+}
+
+@inproceedings{martin2018parallelizing,
+  author    = {Martin, Eric and Cundy, Chris},
+  title     = {Parallelizing Linear Recurrent Neural Nets Over Sequence Length},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2018},
+  url       = {https://openreview.net/forum?id=HyUNwulC-}
+}
+
+@inproceedings{beck2024xlstm,
+  author    = {Beck, Maximilian and P{\"o}ppel, Korbinian and Spanring, Markus and Auer, Andreas and Prudnikova, Oleksandra and Kopp, Michael and Klambauer, G{\"u}nter and Brandstetter, Johannes and Hochreiter, Sepp},
+  title     = {{xLSTM}: Extended Long Short-Term Memory},
+  booktitle = {Advances in Neural Information Processing Systems 37 (NeurIPS 2024)},
+  pages     = {107547--107603},
+  year      = {2024},
+  doi       = {10.52202/079017-3417}
+}
+
+@misc{feng2024were,
+  author        = {Feng, Leo and Tung, Frederick and Ahmed, Mohamed Osama and Bengio, Yoshua and Hajimirsadeghi, Hossein},
+  title         = {Were {RNN}s All We Needed?},
+  year          = {2024},
+  eprint        = {2410.01201},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2410.01201}
+}
+
+@misc{de2024griffin,
+  author        = {De, Soham and Smith, Samuel L. and Fernando, Anushan and Botev, Aleksandar and Cristian-Muraru, George and Gu, Albert and Haroun, Ruba and Berrada, Leonard and Chen, Yutian and Srinivasan, Srivatsan and Desjardins, Guillaume and Doucet, Arnaud and Budden, David and Teh, Yee Whye and Pascanu, Razvan and De Freitas, Nando and Gulcehre, Caglar},
+  title         = {{Griffin}: Mixing Gated Linear Recurrences with Local Attention for Efficient Language Models},
+  year          = {2024},
+  eprint        = {2402.19427},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2402.19427}
+}
+
+@misc{waleffe2024empirical,
+  author        = {Waleffe, Roger and Byeon, Wonmin and Riach, Duncan and Norick, Brandon and Korthikanti, Vijay and Dao, Tri and Gu, Albert and Hatamizadeh, Ali and Singh, Sudhakar and Narayanan, Deepak and Kulshreshtha, Garvit and Singh, Vartika and Casper, Jared and Kautz, Jan and Shoeybi, Mohammad and Catanzaro, Bryan},
+  title         = {An Empirical Study of {Mamba}-based Language Models},
+  year          = {2024},
+  eprint        = {2406.07887},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2406.07887}
+}
+
+@inproceedings{jelassi2024repeat,
+  author    = {Jelassi, Samy and Brandfonbrener, David and Kakade, Sham M. and Malach, Eran},
+  title     = {Repeat After Me: Transformers are Better than State Space Models at Copying},
+  booktitle = {Proceedings of the 41st International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {235},
+  pages     = {21502--21521},
+  year      = {2024},
+  url       = {https://proceedings.mlr.press/v235/jelassi24a.html}
 }
 
 % ---------------------------------------------------------------- retrieval, search, recommender systems
