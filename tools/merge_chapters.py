@@ -32,6 +32,7 @@ VALE = "styles/vale/config/vocabularies/Book/accept.txt"
 BIB = "references.bib"
 ENTRY = re.compile(r"@(\w+)\s*\{\s*([^,\s]+)\s*,")
 FIELD = re.compile(r"\s*,?\s*([A-Za-z][\w-]*)\s*=\s*")
+SECTION = re.compile(r"% -{10,} \S")        # a section header, e.g. "% ------ deep learning"
 
 
 def git(repo, *args, check=True):
@@ -149,33 +150,62 @@ def union_entry(ours, theirs, log):
     return format_entry(etype, key, [(name, merged[name]) for name in order])
 
 
+def after_anchor(result, anchor):
+    """Index just after the anchor: an entry, or a section header (whose glue is split there)."""
+    kind, name = anchor or (None, None)
+    for i, (k, key, text) in enumerate(result):
+        if kind == "entry" and k == "entry" and key == name:
+            return i + 1
+        lines = text.splitlines(keepends=True)
+        if kind == "header" and k == "glue" and name + "\n" in lines:
+            n = lines.index(name + "\n") + 1
+            result[i:i + 1] = [("glue", None, "".join(lines[:n])), ("glue", None, "".join(lines[n:]))]
+            return i + 1
+    return len(result)
+
+
 def merge_bib(base, ours, theirs, log):
     norm = lambda s: "\n".join(line.rstrip() for line in s.strip().splitlines())
     base_entries = {k: t for kind, k, t in parse_bib(base) if kind == "entry"}
     result = parse_bib(ours)
-    our_comments = {line.strip() for kind, _, t in result if kind == "glue"
-                    for line in t.splitlines() if line.strip().startswith("%")}
+    our_comments = {line.rstrip() for kind, _, t in result if kind == "glue"
+                    for line in t.splitlines() if line.startswith("%")}
+    # A new entry goes after whatever precedes it on the branch: the previous entry, or a
+    # section header both sides have, so that an entry opening a section stays inside it.
+    # Comment lines we lack (a new block's header) go with the next new entry, even when
+    # the block starts with entries we already have.
     anchor, pending = None, ""
     for kind, key, text in parse_bib(theirs):
-        if kind == "glue":       # carry over comment lines we don't have (new section headers)
-            pending += "".join(line + "\n" for line in text.splitlines()
-                               if line.strip().startswith("%") and line.strip() not in our_comments)
+        if kind == "glue":
+            new = ""
+            for line in text.rstrip().splitlines():
+                if SECTION.match(line) and line.rstrip() in our_comments:
+                    anchor = ("header", line.rstrip())
+                elif line.startswith("%") and line.rstrip() not in our_comments:
+                    new += line.rstrip() + "\n"
+            if new:
+                if pending:
+                    log.append(f"  dropped comment lines with no new entry after them: {clip(pending.strip())}")
+                pending = new
             continue
-        pos = {k: i for i, (kd, k, _) in enumerate(result) if kd == "entry"}
-        if key not in pos:
-            at = pos[anchor] + 1 if anchor in pos else len(result)
+        i = next((i for i, (k, kk, _) in enumerate(result) if k == "entry" and kk == key), None)
+        if i is None:
+            at = after_anchor(result, anchor)
             glue = "\n" + (pending + "\n" if pending else "")
             result[at:at] = [("glue", None, glue), ("entry", key, text.rstrip("\n") + "\n")]
             log.append(f"  {key}: new entry from the branch")
+            pending = ""
         else:
-            mine, old = result[pos[key]][2], base_entries.get(key)
+            mine, old = result[i][2], base_entries.get(key)
             if norm(text) == norm(mine) or (old is not None and norm(text) == norm(old)):
                 pass
             elif old is not None and norm(mine) == norm(old):
-                result[pos[key]] = ("entry", key, text.rstrip("\n") + "\n")
+                result[i] = ("entry", key, text.rstrip("\n") + "\n")
             else:
-                result[pos[key]] = ("entry", key, union_entry(mine, text, log))
-        anchor, pending = key, ""
+                result[i] = ("entry", key, union_entry(mine, text, log))
+        anchor = ("entry", key)
+    if pending:
+        log.append(f"  dropped comment lines with no new entry after them: {clip(pending.strip())}")
     return "".join(text for _, _, text in result)
 
 
