@@ -105,3 +105,7 @@ Every printed number reproduced and every hidden assert passed on their machine 
 4. **Two listings don't run** (MNIST training needs torchvision and a download; the torchmetrics FID needs Inception weights). Both are checked on random tensors in hidden cells.
 5. **Products.** "In production" describes current image generators generically and names no product or model version. Should it name some (Stable Diffusion 3, Flux, SDXL-Turbo)?
 6. **Mode collapse is provoked** with a tenfold smaller discriminator learning rate, because the balanced GAN never collapsed on the ring. The text says so.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 22–24. The questions above are still open.

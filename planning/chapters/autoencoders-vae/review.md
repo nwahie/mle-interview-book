@@ -82,3 +82,7 @@ The reader scored the autoencoder half 4 to 5 out of 5 and the first VAE section
 3. **The interpolation effect is modest at 8 x 8**, and the chapter now says so, with a measurement (about 9% vs 3% "confident" halfway images). A more striking demo would need larger images (MNIST or faces), which means a download, so it isn't run.
 4. **Common mistakes has 14 entries.** The test reader found five of them repetitive of the main text (positional arguments, concavity, half-BCE, deconvolution, the multivariate Gaussian). I kept them because each is an error from the notes; trim if you prefer.
 5. **Length.** About 140 minutes of reading and 86 printed pages, the longest chapter so far. The test reader would need three sittings; the full-depth decision says that's fine, but the VAE half (from "The variational autoencoder as a latent-variable model" to "Beyond the Gaussian VAE") would also stand as a chapter of its own if the compact edition ever splits it.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 22, 23 and 25. The questions above are still open.

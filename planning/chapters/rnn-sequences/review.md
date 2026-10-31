@@ -68,3 +68,7 @@ The reader found the core path (loop, BPTT, vanishing gradients, LSTM, GRU) clea
 5. **Notation clashes.** The chapter keeps the standard letters (PyTorch's $\mathbf{o}_t$ and $\mathbf{z}_t$ for the output and update gates, Bahdanau's $\mathbf{c}_t$ for the context, $T$ for the temperature) with a one-line note wherever a letter means something else than earlier in the chapter. The test reader found the notes helpful; say if you'd rather have distinct letters.
 6. **Machine-dependent numbers.** Training results (the adding problem, the sentiment model, the char-RNN samples, the reversal accuracies and heat map) print from the run and assert only the claims, with margins checked on 24 seed variants, so CI's PDF can show slightly different numbers and samples from your Mac's.
 7. **For later chapters.** ch26 (`transformers`) can build on this chapter's query/key/value mapping and Bahdanau's $\mathbf{s}_t$, $\mathbf{c}_t$ notation; ch27 (`pretrained-lms`) owns tokenizers (BPE, WordPiece, unigram) and pretrained embeddings, which this chapter only points to.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 22, 24 and 25. The questions above are still open.

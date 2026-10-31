@@ -75,3 +75,7 @@ The reviewer confirmed the rest: every cell runs and matches the reader copy; th
 5. **references.bib on main.** The ch18, ch20 and ch21 blocks sit between the "classical ML" and "deep learning" headers (lines ~2850–3968), apparently a merge artifact, and `krizhevsky2012imagenet` has no pages. I didn't touch other chapters' entries, to keep the merge clean. Worth a small cleanup commit on main?
 6. **YOLOv5 is cited as software** (Ultralytics, Zenodo concept DOI 10.5281/zenodo.3908559, which resolves to the latest release, v7.0), since it has no paper. Fine, or would you rather cite the GitHub repository alone?
 7. **Machine-dependent numbers.** The digits accuracies print from the run and move by about a point between machines and seeds (only the claims are asserted, with margins checked on 24 seed variants), so CI's PDF may show slightly different percentages from your Mac's.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 23–25. Half of question 5 is settled: the misfiled references were moved back into their sections on main (commit 43b5b99, no entry changed), and the merge tool now keeps new references in their branch's section. The AlexNet entry still has no pages, and the other questions are still open.
