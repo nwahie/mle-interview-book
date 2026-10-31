@@ -248,7 +248,12 @@ def merge_branch(repo, branch, trailer):
     base_rev = git(repo, "merge-base", "HEAD", branch).strip()
     base, ours, theirs = (git(repo, "show", f"{rev}:{BIB}") for rev in (base_rev, "HEAD", branch))
     must_have = [k for t in (ours, theirs) for kind, k, _ in parse_bib(t) if kind == "entry"]
-    git(repo, "merge", "--no-ff", "--no-commit", branch, check=False)
+    merge = subprocess.run(["git", "-C", str(repo), "merge", "--no-ff", "--no-commit", branch],
+                           capture_output=True, text=True)
+    if not git(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).strip():
+        # Conflicts are expected, but anything else (a held index lock, an untracked file
+        # in the way, a branch already merged) means there is no merge to finish.
+        sys.exit(f"{branch}: git didn't start the merge:\n{(merge.stdout + merge.stderr).strip()}")
     conflicted = git(repo, "diff", "--name-only", "--diff-filter=U").split()
     other = set(conflicted) - {STATUS, VALE, BIB}
     if other:
@@ -268,6 +273,8 @@ def merge_branch(repo, branch, trailer):
     git(repo, "add", BIB)
     paragraphs = [f"Merge {branch}", chapter_line(branch), trailer]
     git(repo, "commit", "-q", *[arg for p in paragraphs if p for arg in ("-m", p)])
+    if not git(repo, "rev-parse", "-q", "--verify", "HEAD^2", check=False).strip():
+        sys.exit(f"{branch}: the commit isn't a merge; check `git log -1` before going on")
     print(f"merged {branch} ({chapter_line(branch) or 'no chapter row'}): "
           f"resolved {', '.join(conflicted) or 'no conflicts'}; bibliography has {n} entries, all checked")
     for line in log:
