@@ -251,3 +251,17 @@ Bourlard
 Kamp
 [Uu]nmix(es|ed|ing)?
 [Uu]ncentered
+[Mm]ixup
+CutMix
+Srivastava
+Ghahramani
+Goodfellow
+Kornblith
+Arpit
+Frobenius
+[Pp]retraining
+[Dd]roppable
+[Uu]nnormalized
+autograd
+Keras
+Sennrich

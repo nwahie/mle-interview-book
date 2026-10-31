@@ -1,9 +1,2067 @@
 # Regularizing deep networks: augmentation, early stopping, weight decay & dropout {#sec-dl-regularization}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** overfitting, generalization techniques overview; learning curves, data augmentation; augmentation, early stopping, L2/weight decay, dropout.
+```{python}
+#| include: false
+import copy
+import itertools
+import math
+import pathlib
+import re
 
-**Source notes:** d001–d002, d003, d004–d010 (deep-learning notebook).
+import numpy as np
+import matplotlib.pyplot as plt
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from sklearn.datasets import load_digits
+from sklearn.model_selection import train_test_split
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377", "#BBBBBB"]  # Paul Tol "bright"
+torch.set_num_threads(1)          # tiny networks run faster, and more reproducibly, on one thread
+
+def pct(v, digits=0):
+    """A fraction as a percentage string: pct(0.8734) -> '87%'."""
+    return f"{100 * v:.{digits}f}%"
+
+def pts(v, digits=0):
+    """A difference of two fractions in percentage points: pts(0.0512) -> '5'."""
+    return f"{100 * v:.{digits}f}"
+```
+
+```{python}
+#| label: dl-regularization-data
+#| include: false
+# 1,797 images of handwritten digits, 8 x 8 pixels, values 0 to 16
+X_all, y_all = load_digits(return_X_y=True)
+X_all = (X_all / 16).astype(np.float32)          # pixels from 0 to 1
+
+# 300 training, 500 validation and 997 test images
+X_tr, X_rest, y_tr, y_rest = train_test_split(
+    X_all, y_all, train_size=300, stratify=y_all, random_state=0)
+X_va, X_te, y_va, y_te = train_test_split(
+    X_rest, y_rest, train_size=500, stratify=y_rest, random_state=0)
+
+# Give 75 training images (a quarter) a wrong label: adding 1 to 9
+# and wrapping around past 9 always lands on a different digit
+rng = np.random.default_rng(0)
+bad = rng.choice(len(y_tr), size=75, replace=False)
+y_given = y_tr.copy()
+y_given[bad] = (y_tr[bad] + rng.integers(1, 10, size=75)) % 10
+
+# The same data as PyTorch tensors (X_tr is NumPy, Xtr is a tensor);
+# class labels must be integers
+Xtr, Xva, Xte = (torch.tensor(a) for a in (X_tr, X_va, X_te))
+ytr, yva, yte = (torch.tensor(a) for a in (y_given, y_va, y_te))
+```
+
+```{python}
+#| label: dl-regularization-loop
+#| include: false
+def make_net(p_drop=0.0, width=256):
+    """An MLP: 64 pixels in, two hidden layers, 10 logits out."""
+    return nn.Sequential(
+        nn.Linear(64, width), nn.ReLU(), nn.Dropout(p_drop),
+        nn.Linear(width, width), nn.ReLU(), nn.Dropout(p_drop),
+        nn.Linear(width, 10))
+
+def evaluate(net, X, y):
+    """Return (loss, accuracy) of net on X, y with dropout off."""
+    net.eval()                       # evaluation mode: no dropout
+    with torch.no_grad():            # no gradients needed here
+        logits = net(X)
+        loss = F.cross_entropy(logits, y).item()
+        acc = (logits.argmax(dim=1) == y).float().mean().item()
+    return loss, acc
+
+def train(p_drop=0.0, weight_decay=0.0, augment=None, smoothing=0.0,
+          epochs=200, patience=None, seed=0, X=Xtr, y=ytr, watch=None):
+    """Train a fresh network; return it, its best copy, its history."""
+    torch.manual_seed(seed)                  # same starting weights
+    gen = torch.Generator().manual_seed(seed)   # shuffles, augments
+    net = make_net(p_drop)
+    opt = torch.optim.SGD(net.parameters(), lr=0.02, momentum=0.9,
+                          weight_decay=weight_decay)
+    watch = {"train": (X, y), "val": (Xva, yva), **(watch or {})}
+    history = {name: [] for name in watch}
+    best_loss, best_state, waited = float("inf"), None, 0
+    for epoch in range(epochs):
+        net.train()                          # training mode
+        for idx in torch.randperm(len(y), generator=gen).split(32):
+            xb = X[idx] if augment is None else augment(X[idx], gen)
+            loss = F.cross_entropy(net(xb), y[idx],
+                                   label_smoothing=smoothing)
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+        for name, (Xw, yw) in watch.items():
+            history[name].append(evaluate(net, Xw, yw))
+        # Early stopping: keep the weights with the lowest validation
+        # loss so far; stop after `patience` epochs without progress
+        val_loss = history["val"][-1][0]
+        if val_loss < best_loss:
+            best_loss, waited = val_loss, 0
+            best_state = copy.deepcopy(net.state_dict())
+        else:
+            waited += 1
+            if patience is not None and waited >= patience:
+                break
+    best = copy.deepcopy(net)                # same architecture
+    best.load_state_dict(best_state)
+    best.eval()                              # ready to predict
+    return net, best, history
+```
+
+```{python}
+#| include: false
+def curves(history, name):
+    """(losses, accuracies) of one watched set, as arrays over epochs."""
+    a = np.array(history[name])
+    return a[:, 0], a[:, 1]
+
+def test_acc(net):
+    """Accuracy on the 997 test images."""
+    return evaluate(net, Xte, yte)[1]
+
+# The baseline run: no regularization. Besides the training and validation sets, watch the
+# 225 correctly labeled and the 75 mislabeled training images separately.
+good = np.setdiff1d(np.arange(len(y_tr)), bad)
+watch_sets = {"clean": (Xtr[good], ytr[good]),
+              "wrong_given": (Xtr[bad], ytr[bad]),                      # the wrong label it was given
+              "wrong_true": (Xtr[bad], torch.tensor(y_tr[bad]))}       # the digit it really is
+base_net, base_best, base_hist = train(watch=watch_sets)
+base_tr_loss, base_tr_acc = curves(base_hist, "train")
+base_va_loss, base_va_acc = curves(base_hist, "val")
+base_stop = int(np.argmin(base_va_loss))            # 0-based epoch with the lowest validation loss
+base_peak = int(np.argmax(base_va_acc))
+base_final_test, base_best_test = test_acc(base_net), test_acc(base_best)
+n_params = sum(p.numel() for p in make_net().parameters())
+```
+
+```{python}
+#| include: false
+assert len(y_tr) == 300 and len(y_va) == 500 and len(y_te) == 997 and len(bad) == 75
+assert np.all(y_given[bad] != y_tr[bad]) and np.array_equal(y_given[good], y_tr[good])
+assert n_params == 64 * 256 + 256 + 256 * 256 + 256 + 256 * 10 + 10 == 85_002
+assert X_all.min() == 0 and X_all.max() == 1
+# The two acts of the baseline run, checked loosely enough to hold on any machine
+assert base_tr_acc[-1] == 1.0                                   # it memorizes every given label
+assert base_stop < 60 and base_peak < 60                        # the validation peak comes early...
+assert base_va_acc.max() > base_va_acc[-1] + 0.05               # ...and accuracy then slides down
+assert base_va_loss[-1] > 1.5 * base_va_loss.min()              # validation loss climbs back up
+assert base_best_test > base_final_test + 0.05                  # early stopping pays off on test data
+assert 0.6 < base_tr_acc[base_peak] < 0.8                      # act 1: training accuracy stalls near 75%
+```
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** every deep-learning project runs into overfitting, and the standard fixes are full of small traps: dropout's training and evaluation modes, what weight decay means under Adam, the optimistic score you get from early stopping. A few questions quickly show whether you've trained networks yourself.\
+**You should be able to:** read overfitting from training curves; choose augmentations that keep the label; implement dropout from scratch and explain why it scales by $1/(1 - p)$; say what `model.eval()` changes and what `torch.no_grad()` changes; explain when an L2 penalty and weight decay are the same and when they aren't; run early stopping with patience and report the result honestly; explain label smoothing and mixup.\
+**Prerequisites:** overfitting, bias–variance and L2 regularization (@sec-generalization); how a network is trained (@sec-nn-fundamentals, @sec-dl-optimization).\
+**How often it comes up:** in nearly every deep-learning round · **Reading time:** about 2 hours
 :::
+
+## The 60-second answer {#sec-dl-regularization-short}
+
+Big networks can memorize their training data, even labels that are pure noise. So they overfit easily: the training loss heads to zero while the validation loss turns back up. *Regularization* is anything you change about training to lower the error on new data rather than on the training data. For networks it's rarely a single penalty term. It's a toolbox.
+
+Four tools do most of the work. *Data augmentation* trains on randomly changed copies of each example. A flipped, cropped or slightly darker photo of a cat is still a cat, so you get more data for free. *Early stopping* watches the validation score during training and keeps the weights from the best epoch. *Weight decay* shrinks every weight slightly at each step. With plain SGD it's the same as an L2 penalty, but with Adam it isn't, which is why AdamW exists. *Dropout* switches off each hidden unit at random during training, each with some probability $p$, so no unit can rely on any particular other one. It scales the surviving units up by $1/(1 - p)$, so each unit's expected output doesn't change, and it's turned off at test time by `model.eval()`. It behaves like an average over a huge number of thinned networks that share their weights.
+
+Around those four sit label smoothing, mixup and CutMix, which soften the targets; normalization layers, whose minibatch noise regularizes mildly; and the biggest lever of all, more real data. In practice you combine several. Augmentation and weight decay are almost always on. Dropout is common in fully connected networks and transformers, less so in modern convolutional networks. A validation set chooses when to stop, and the number you report is the test score, not the best validation score.
+
+## Intuition {#sec-dl-regularization-intuition}
+
+Let's start with an experiment that runs on a laptop in about a second. Take 300 tiny images of handwritten digits, 8 by 8 pixels each, from scikit-learn's digits dataset. Mislabel a quarter of them on purpose, the way a hurried annotator might: a 3 marked as a 7, a 5 marked as a 0. Then train a neural network with two hidden layers of 256 units each. That's `{python} f"{n_params:,}"` weights and biases, almost 300 for every training image.
+
+After every epoch, one pass over the training data, we measure two things. The first is accuracy on the 300 training images, judged against the labels the network was given, mistakes included. The second is accuracy on 500 *validation* images, which the network never trains on and which are labeled correctly. @fig-dl-regularization-overfit shows the run.
+
+```{python}
+#| label: fig-dl-regularization-overfit
+#| echo: false
+#| fig-cap: "A network with about 85,000 weights trained on 300 digits, a quarter of them mislabeled. Training accuracy (measured against the given labels) climbs to 100%. Validation accuracy peaks early and then falls, as the network memorizes the wrong labels. The dashed line marks the epoch with the lowest validation loss, where early stopping would keep the weights."
+#| fig-alt: "Two line plots against training epochs from 1 to 200. Left, accuracy: the training curve rises steadily to 1.0; the validation curve rises quickly to a peak within the first few dozen epochs and then drifts down by several points. Right, loss on a log scale: the training loss falls toward zero; the validation loss falls to an early minimum and then climbs. A dashed vertical line in both panels marks the epoch of the lowest validation loss."
+epochs_axis = np.arange(1, len(base_tr_acc) + 1)
+fig, (ax_acc, ax_loss) = plt.subplots(1, 2, figsize=(7.0, 2.6))
+ax_acc.plot(epochs_axis, base_tr_acc, color=COLORS[0], label="training (given labels)")
+ax_acc.plot(epochs_axis, base_va_acc, color=COLORS[1], label="validation")
+ax_acc.set(xlabel="epoch", ylabel="accuracy", ylim=(0, 1.03))
+ax_loss.plot(epochs_axis, base_tr_loss, color=COLORS[0], label="training")
+ax_loss.plot(epochs_axis, base_va_loss, color=COLORS[1], label="validation")
+ax_loss.set(xlabel="epoch", ylabel="cross-entropy loss", yscale="log")
+for ax in (ax_acc, ax_loss):
+    ax.axvline(base_stop + 1, color="black", ls="--", lw=0.8)
+ax_acc.annotate("stop here", (base_stop + 1, 0.12), xytext=(8, 0), textcoords="offset points", fontsize=7)
+ax_acc.legend(frameon=False, loc="center right", fontsize=7)
+ax_loss.legend(frameon=False, loc="lower left", fontsize=7)
+plt.show()
+```
+
+The run tells a story in two acts.
+
+- **Act 1, learning digits.** In the first ten or so epochs, the network learns fast. It's finding the loops and strokes that make a 3 a 3, and validation accuracy reaches `{python} pct(base_va_acc.max())` at epoch `{python} base_peak + 1`. Training accuracy climbs too, but it stalls around `{python} pct(base_tr_acc[base_peak])`, *below* validation accuracy. It isn't a bug: training accuracy is scored against the given labels, and a network that predicts the true digit of a mislabeled image gets that image "wrong". With 225 of the 300 labels correct, it can't get past about 75% until it starts memorizing.
+- **Act 2, memorizing mistakes.** Training accuracy keeps climbing, all the way to 100%. But the network can only get there by learning the 75 wrong labels one by one, as exceptions. Each memorized exception is a small piece of nonsense that it now applies to new images too. Validation accuracy slides down to `{python} pct(base_va_acc[-1])`, and the validation loss climbs back up.
+
+This is overfitting, and this chapter is about what to do about it. The validation curves already show the simplest fix: keep the weights from the epoch where validation was best. That's *early stopping*. The dashed line marks the epoch with the lowest validation *loss*, epoch `{python} base_stop + 1`, which is what early stopping usually watches; it's close to the accuracy peak but not on it, and @sec-dl-regularization-early-stopping comes back to that choice. On the 997 test images, which played no part in any of this, the network from the dashed line scores `{python} pct(base_best_test)`. The network after 200 epochs scores `{python} pct(base_final_test)`.
+
+Why mislabel on purpose? Because real labels are noisy too, just less so, and because it makes overfitting easy to see in a one-second experiment. With clean labels the same network still overfits, but more quietly: its validation loss creeps up while its accuracy barely moves. We'll meet that case in @sec-dl-regularization-early-stopping.
+
+The other tools change the shape of these curves instead of just cutting them short. Think of a student preparing for an exam from a sheet of past questions, with an answer key that's sometimes wrong. Memorizing the sheet reproduces the wrong answers. A better student practices on variations of each question (augmentation), keeps their reasoning simple (weight decay), studies in a group where any partner might be absent, so nobody leans on one friend (dropout), and checks progress on a mock exam they don't study from (early stopping). Each habit makes the method easier to learn than the answer key.
+
+## How it works {#sec-dl-regularization-how}
+
+### What counts as regularization {#sec-dl-regularization-what}
+
+In @sec-generalization, regularization meant adding a penalty $\lambda R(\boldsymbol\theta)$ to the training loss. It's tempting to define it the same way for deep learning, as changing the objective function to prevent overfitting. That's too narrow for networks. Early stopping doesn't touch the objective; it changes when training ends. Data augmentation changes the data. Dropout changes the network itself, at random, at every step. All three regularize.
+
+A definition that covers them all: regularization is *any change to the learning algorithm that's meant to reduce its error on new data, but not its training error* [@goodfellow2016dl, Chapter 7]. Often it even raises the training error. The deal is a bit worse on the examples you have, in exchange for better on the ones you don't.
+
+In the language of @sec-generalization-bias-variance, most regularizers reduce *variance*: how much the trained network, and so its predictions, would change if you trained it on a different sample of data. A network with 85,000 weights trained on 300 images can land on wildly different functions depending on which 300 images it saw and which of them were mislabeled. Regularization narrows the range of functions training can reach, at the price of some bias. Another way to say the same thing is that it lowers the network's *effective capacity*, how much of its flexibility training actually uses, without removing a single weight.
+
+Here are the main ways to make a network generalize better, grouped, with where each one lives in this book. Don't try to memorize the table; this chapter covers the rows marked "this chapter", and the rest get their own chapters.
+
+| Family | Techniques | How it helps | Where |
+|---|---|---|---|
+| Data | more labeled data; data augmentation | more, or more varied, examples to learn from | this chapter |
+| | label smoothing, mixup, CutMix | softer targets, so the network can't grow arbitrarily confident | this chapter |
+| | unlabeled data: semi-supervised and self-supervised learning | learn useful features from data that has no labels | self-supervised pretraining: @sec-pretrained-lms |
+| | related data: transfer learning, meta-learning | start from what was learned on other tasks | transfer learning: @sec-cnn |
+| Architecture | weight initialization, activation functions, residual connections | make a deep network trainable | @sec-nn-fundamentals, @sec-norm-init, @sec-cnn |
+| | knowledge distillation [@hinton2015distilling] | a small network learns from a big network's soft predictions | @sec-pretrained-lms |
+| Normalization | input standardization; BatchNorm and its relatives; weight standardization [@qiao2019micro]; gradient centralization [@yong2020gradient] | steadier training; BatchNorm's minibatch noise also regularizes a little | @sec-norm-init |
+| Training loop | the optimizer and its learning-rate schedule; gradient clipping [@pascanu2013difficulty] | steadier training, which tends to generalize better too | @sec-dl-optimization |
+| | auxiliary losses [@szegedy2015going; @lee2015deeply] | extra classifiers on hidden layers give them a direct training signal | not covered further |
+| | early stopping | stop before the network memorizes | this chapter |
+| Explicit regularizers | weight decay (L2), L1 | keep the weights small, or sparse | this chapter, @sec-generalization |
+| | dropout | switch off random units during training | this chapter |
+
+Not everything in this table regularizes in the strict sense. Good initialization, normalization and gradient clipping mainly help the optimizer find a good solution at all. They're on the list because a network that trains smoothly, with a well-chosen learning rate, also tends to generalize better.
+
+Which tools are common today? Weight decay, the deep-learning form of L2 regularization, is in nearly every modern recipe: SGD with weight decay for convolutional networks, AdamW for transformers. Augmentation is standard wherever a sensible transformation exists. Dropout is common in fully connected networks and transformers, but many modern convolutional networks and some very large language models use little or none. And choosing a checkpoint on validation data, which is early stopping in all but name, is routine.
+
+### Why big networks generalize at all {#sec-dl-regularization-memorize}
+
+Now a puzzle. Our network has about 85,000 weights and only 300 training images. Classical arguments about capacity say that's hopeless, because a model with that many parameters can fit any labels at all. Let's check the claim directly. Replace all 300 labels with random digits and train the same network.
+
+```{python}
+#| include: false
+def epochs_to_fit(labels, seed, max_epochs=400):
+    """Train make_net() on Xtr with these labels; the first epoch at 100% training accuracy."""
+    torch.manual_seed(seed)
+    gen = torch.Generator().manual_seed(seed)
+    net = make_net()
+    opt = torch.optim.SGD(net.parameters(), lr=0.02, momentum=0.9)
+    for epoch in range(max_epochs):
+        net.train()
+        for idx in torch.randperm(len(labels), generator=gen).split(32):
+            loss = F.cross_entropy(net(Xtr[idx]), labels[idx])
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+        if evaluate(net, Xtr, labels)[1] == 1.0:
+            return epoch + 1, net
+    return None, net
+
+y_random = torch.tensor(np.random.default_rng(1).integers(0, 10, len(y_tr)))
+fit_true = [epochs_to_fit(torch.tensor(y_tr), s)[0] for s in range(3)]
+fit_random, random_nets = zip(*[epochs_to_fit(y_random, s) for s in range(3)])
+random_val_acc = np.mean([evaluate(net, Xva, yva)[1] for net in random_nets])
+fit_ratio = np.mean(fit_random) / np.mean(fit_true)
+```
+
+```{python}
+#| include: false
+assert all(e is not None for e in fit_true + list(fit_random))   # both label sets get memorized
+assert 1.5 < fit_ratio < 6                                        # random labels: longer, by a small constant factor
+assert random_val_acc < 0.2                                       # and teach nothing: chance is 10%
+```
+
+It works. With the correct labels, the network reaches 100% training accuracy after about `{python} round(np.mean(fit_true))` epochs. With random labels it gets there too, after about `{python} round(np.mean(fit_random))` (averaged over three random starts). A network trained on random labels has learned nothing about digits, though, and its validation accuracy is `{python} pct(random_val_acc)`, close to the 10% you'd get by guessing.
+
+Zhang and colleagues ran the same test on real image classifiers, trained on the 50,000 photos of CIFAR-10 and on ImageNet, and found the same thing. The networks memorized random labels, perfectly on CIFAR-10 and to about 95% on ImageNet, and with explicit regularization switched on, most of them still did [@zhang2017understanding]. Yet the same networks, trained on the correct labels, generalize well. And explicit regularization turned out to be a refinement rather than the main reason: on CIFAR-10, switching off both random cropping and weight decay lowered one network's test accuracy only from 89.05% to 85.75%. So the number of weights can't be what decides how well a network generalizes. A big network can fit almost anything. What matters is *which* fit training finds. @sec-generalization-implicit tells that story from the theory side: gradient descent, started from small weights, prefers simple solutions even when the loss doesn't ask for them. Other parts of the training recipe add preferences of their own, such as the noise in the gradients of small minibatches (@sec-dl-optimization discusses batch size).
+
+Our mislabeled digits show the same preference in action. Let's split the training set into its 225 correctly labeled images and its 75 mislabeled ones, and ask three questions after every epoch: what fraction of the correctly labeled images does the network get right? What fraction of the mislabeled images does it assign to their *given*, wrong label? And what fraction does it assign to their *true* digit, the one it was never told? @fig-dl-regularization-memorize shows the answers.
+
+```{python}
+#| include: false
+_, clean_fit = curves(base_hist, "clean")
+_, wrong_given = curves(base_hist, "wrong_given")
+_, wrong_true = curves(base_hist, "wrong_true")
+true_peak = int(np.argmax(wrong_true))          # 0-based epoch where most mislabeled images get their true digit
+```
+
+```{python}
+#| label: fig-dl-regularization-memorize
+#| echo: false
+#| fig-cap: "What the baseline network of @fig-dl-regularization-overfit learns, epoch by epoch. It fits the 225 correctly labeled training images first. For a while it even predicts the true digit for most of the 75 mislabeled images, which it was never told. Only later does it memorize their wrong labels, and validation accuracy falls as it does (after @arpit2017closer)."
+#| fig-alt: "Line plot against epochs 1 to 200 on a logarithmic axis. The share of correctly labeled training images fitted rises quickly toward 1. The share of mislabeled images predicted as their true digit rises to a peak in the first twenty or so epochs and then falls to zero, while the share predicted as their wrong given label stays low early on and then rises to 1. Validation accuracy peaks early and then declines as the wrong labels are memorized."
+fig, ax = plt.subplots(figsize=(5.2, 2.8))
+ax.plot(epochs_axis, clean_fit, color=COLORS[0], label="225 correct labels: fitted")
+ax.plot(epochs_axis, wrong_true, color=COLORS[2], ls="--", label="75 wrong labels: true digit predicted")
+ax.plot(epochs_axis, wrong_given, color=COLORS[1], ls="-.", label="75 wrong labels: wrong label fitted")
+ax.plot(epochs_axis, base_va_acc, color="0.4", lw=1, label="validation accuracy")
+ax.set(xscale="log", xlabel="epoch (log scale)", ylabel="fraction", ylim=(0, 1.03))
+ax.set_xticks([1, 3, 10, 30, 100, 200], labels=["1", "3", "10", "30", "100", "200"])
+ax.xaxis.set_minor_locator(plt.NullLocator())
+ax.legend(frameon=False, fontsize=6.5, loc="center left", bbox_to_anchor=(1.0, 0.5))
+plt.show()
+```
+
+```{python}
+#| include: false
+assert wrong_true.max() > 0.6 and wrong_given[true_peak] < 0.3     # early on, it ignores the wrong labels
+assert true_peak < 40 and wrong_true[-1] < 0.05 and wrong_given[-1] == 1.0   # later it memorizes them
+assert clean_fit[true_peak] > 0.85                                  # the clean images are fitted first
+assert base_peak < 40 and base_va_acc[-1] < base_va_acc.max() - 0.05   # validation peaks early, then falls
+```
+
+At epoch `{python} true_peak + 1`, the network gets `{python} pct(clean_fit[true_peak])` of the correctly labeled images right. It labels only `{python} pct(wrong_given[true_peak])` of the mislabeled images the way it was told to. And it predicts the *true* digit for `{python} pct(wrong_true[true_peak])` of them, overruling the labels it was trained on. It has learned what digits look like, and the mislabeled images look like the digits they are. Only later does it pay attention to the 75 exceptions and memorize them one by one, and validation accuracy falls as it does.
+
+Arpit and colleagues found the same pattern in larger networks: they learn the patterns shared by many examples first, and memorize the exceptions later [@arpit2017closer]. An intuition for why: A pattern shared by 225 images gets 225 pushes in the same direction every epoch. A wrong label is a single image pushing against the crowd. The shared directions win first.
+
+Three practical lessons follow, and the rest of the chapter builds on them.
+
+1. **Early stopping works especially well when labels are noisy.** Stop between the two acts, and you keep the patterns without the memorized noise.
+2. **Regularizers buy time.** Augmentation, weight decay and dropout all make the exceptions harder to memorize, which stretches act 1. @fig-dl-regularization-together shows each one doing it.
+3. **Bigger isn't automatically worse.** Because training prefers simple fits, a larger network with good regularization often beats a smaller one. @sec-generalization-double-descent shows test error *falling* again as models grow past the point where they can fit their training data exactly. The usual advice is to make the network big enough to overfit, then regularize it, rather than to shrink it until it can't.
+
+### Learning curves: will more data help? {#sec-dl-regularization-learning-curves}
+
+More data is the most reliable regularizer there is. It's also the most expensive. How do you know whether it's worth paying for? Draw a *learning curve*. Train the network on bigger and bigger subsets of the training data, and score each one on the same validation set.
+
+```{python}
+#| include: false
+# Learning curve with correct labels: pool the 300 training and 997 test images (1,297 in all),
+# train on random subsets of growing size, score on the same 500 validation images.
+X_pool = torch.tensor(np.concatenate([X_tr, X_te]))
+y_pool = torch.tensor(np.concatenate([y_tr, y_te]))
+lc_sizes = [50, 100, 200, 400, 800, 1297]
+lc_train, lc_val, lc_epochs = [], [], []
+for size in lc_sizes:
+    subset = torch.randperm(len(y_pool), generator=torch.Generator().manual_seed(0))[:size]
+    n_epochs = math.ceil(2000 / math.ceil(size / 32))      # the same number of updates, about 2,000, at every size
+    net_lc, _, hist_lc = train(X=X_pool[subset], y=y_pool[subset], epochs=n_epochs)
+    lc_train.append(hist_lc["train"][-1][1])
+    lc_val.append(hist_lc["val"][-1][1])
+    lc_epochs.append(n_epochs)
+lc_train, lc_val = np.array(lc_train), np.array(lc_val)
+```
+
+```{python}
+#| label: fig-dl-regularization-learning-curve
+#| echo: false
+#| fig-cap: "A learning curve for our network, trained on correctly labeled digits. The validation set (500 images) stays the same while the training set grows from 50 to 1,297 images (the 300 training images plus the 997 test images, borrowed for this experiment). The network fits every training set it's given, so training accuracy stays at 100%; the gap closes from below, as validation accuracy rises."
+#| fig-alt: "Line plot of accuracy against training-set size on a logarithmic axis from 50 to 1297. Training accuracy is flat at 1.0. Validation accuracy starts near 0.8 at 50 images and rises steadily, reaching about 0.97 at 1297 images, still rising slightly at the right edge."
+fig, ax = plt.subplots(figsize=(4.8, 2.7))
+ax.plot(lc_sizes, lc_train, "o-", ms=3, color=COLORS[0], label="training")
+ax.plot(lc_sizes, lc_val, "s-", ms=3, color=COLORS[1], label="validation")
+ax.set(xscale="log", xlabel="training-set size", ylabel="accuracy", ylim=(0.75, 1.01))
+ax.xaxis.set_minor_locator(plt.NullLocator())
+ax.set_xticks(lc_sizes, labels=[str(s) for s in lc_sizes])
+ax.legend(frameon=False, loc="lower right")
+plt.show()
+```
+
+```{python}
+#| include: false
+assert np.all(lc_train == 1.0)                                    # it fits every training set
+assert lc_val[0] < 0.88 and lc_val[-1] > 0.95                     # validation rises a lot...
+assert np.all(np.diff(lc_val) > -0.01)                            # ...almost monotonically
+assert lc_val[-1] - lc_val[-3] > 0.005                            # and is still rising at the right edge
+assert lc_val[1] - lc_val[0] > 2 * (lc_val[-1] - lc_val[-2])     # the gains get smaller
+assert abs(lc_val[0] - 0.8) < 0.07 and abs(lc_val[-1] - 0.97) < 0.02   # the alt text's "near 0.8", "about 0.97"
+```
+
+@fig-dl-regularization-learning-curve shows a learning curve for our network, this time with every label correct. To reach bigger training sets, this one experiment borrows the 997 test images as extra training data, with their correct labels; none of its networks is ever scored on them. Validation accuracy climbs from `{python} pct(lc_val[0])` with 50 training images to `{python} pct(lc_val[-1])` with 1,297, and it's still rising at the right edge. So more data would still help, though the gains get smaller: `{python} pts(lc_val[1] - lc_val[0])` points for going from 50 to 100 images, `{python} pts(lc_val[-1] - lc_val[-2])` for going from 800 to 1,297.
+
+The training curve may look different from the one you expect. In the classic picture, training accuracy *falls* as the training set grows, because a model of limited capacity can't fit a bigger dataset as closely (@sec-generalization-diagnosis shows it for polynomials). That happens when the model is too small to memorize everything. Our network has enough weights to memorize every training set we give it, so its training accuracy stays at 100%, and the gap between the curves closes from below: only validation accuracy moves.
+
+Reading a learning curve takes some care.
+
+- **A validation curve that's still rising suggests more data will help, but it isn't a promise.** It's a reasonable bet, not a guarantee. Curves flatten, and extrapolating one assumes it keeps its shape.
+- **If both curves have flattened close together, at a level you're not happy with, more data won't help.** The model is limited by bias, not variance. Give it more capacity or better features instead (@sec-generalization-diagnosis).
+- **The training curve matters too.** For deciding whether to buy data, the validation curve is what counts. But the gap between the two curves is what tells you whether you're fighting variance or bias.
+
+Two rules matter when you draw one. Keep the validation set fixed while the training set grows, so the only thing that changes from point to point is the amount of training data. And compute learning curves on validation data, never on the test set, which you use once, at the end (@sec-model-evaluation).
+
+For a network, each point on the curve is a full training run, so learning curves are expensive. Use a handful of sizes on a log scale, such as 10%, 20%, 40%, 80% and 100% of your data, and give every run a comparable training budget. We gave each run about 2,000 updates, which takes more epochs for small training sets. If data really is the bottleneck and you can't get more, the next best thing is to make more out of what you have.
+
+### Data augmentation {#sec-dl-regularization-augmentation}
+
+Is a photo of a cat still a photo of a cat if you flip it left to right? If you crop a little off the edges? If you make it slightly darker? Yes, every time. So every training photo stands for many photos you didn't collect. *Data augmentation* trains on random variations like these, a fresh variation each time the example comes around.
+
+There's one rule: **an augmentation must keep the label.** Every transformation you choose encodes a piece of knowledge, namely that this change doesn't matter for the answer. The network can then spend its capacity on what does matter. For photos, the standard menu is:
+
+- **Geometry:** horizontal flips; random crops, often *random-resized crops*, which cut out a random region of random size and shape and resize it to the input size; small rotations, shifts and changes of scale.
+- **Color:** random changes of brightness, contrast, saturation and hue, often called *color jitter*; a little blur or noise.
+- **Occlusion:** blanking out a random rectangle, so the network can't rely on one small part of the object [@devries2017cutout].
+
+The classic example is the network that started the deep-learning boom in computer vision. It trained on random crops of each photo and their mirror images, and shifted the colors of each photo at random, and its authors credit augmentation as one of the main defenses against overfitting [@krizhevsky2012imagenet].
+
+Which transformations keep the label depends on the task, and that's where the thinking goes. Flipping is fine for cats and cars, but not for digits or letters: a mirrored 2 isn't a digit at all, and a mirrored b becomes a d. Turning a 6 upside down makes a 9. In a chest X-ray, left and right matter, because the heart is on the left. Satellite images, on the other hand, can be rotated any way you like. Color jitter is harmless when shape decides the label, and wrong when color does, as in telling ripe fruit from unripe. A good test is to ask: would a human expert still give the same label? @fig-dl-regularization-augment shows both kinds of transformation on our digits.
+
+```{python}
+#| label: dl-regularization-affine
+def random_affine(x, gen, max_degrees=15, max_shift=1.0, size=8):
+    """Rotate and shift each size x size image in x at random."""
+    n = len(x)
+    # A random angle (degrees -> radians) and shift (pixels) per image
+    angle = torch.deg2rad((torch.rand(n, generator=gen) * 2 - 1)
+                          * max_degrees)
+    shift = (torch.rand(n, 2, generator=gen) * 2 - 1) * max_shift
+    cos, sin = torch.cos(angle), torch.sin(angle)
+    # One 2 x 3 matrix per image: [[cos, -sin, dx], [sin, cos, dy]]
+    # rotates, then shifts. affine_grid's coordinates run from -1 to 1
+    # across the image, so 1 pixel is 2 / size (0.25 for 8 pixels).
+    step = 2 / size
+    theta = torch.stack([
+        torch.stack([cos, -sin, shift[:, 0] * step], dim=1),
+        torch.stack([sin, cos, shift[:, 1] * step], dim=1)], dim=1)
+    images = x.view(n, 1, size, size)        # (batch, channel, h, w)
+    grid = F.affine_grid(theta, list(images.shape), align_corners=False)
+    # Read each output pixel from its moved position, blending the
+    # four nearest input pixels; outside the image counts as blank
+    moved = F.grid_sample(images, grid, align_corners=False)
+    return moved.view(n, size * size)
+```
+
+The function rotates each image by a random angle of up to 15 degrees either way and shifts it by up to one pixel in each direction. It works on a whole minibatch at once, and `gen` is a `torch.Generator`, a private source of random numbers, so the same seed gives the same augmentations. `affine_grid` turns each image's rotation-and-shift matrix into a map that says, for every output pixel, where to read from in the input. `grid_sample` then reads those positions, blending neighboring pixels where a position falls between them.
+
+```{python}
+#| label: fig-dl-regularization-augment
+#| echo: false
+#| fig-cap: "Top: a 2 from the training set and six random versions made by `random_affine`, rotated by up to 15 degrees and shifted by up to a pixel. Every one is still a 2. Bottom: transformations that change the label. Mirrored, the 2 looks more like an S than a 2; turned upside down, a 6 becomes a 9; shifted three pixels, much of the 2 falls off the image."
+#| fig-alt: "Two rows of small 8-by-8 grayscale digit images. Top row: an original handwritten 2 followed by six slightly rotated and shifted copies that all still look like a 2. Bottom row: the 2 mirrored left to right, which looks like an S; an original 6 and the same 6 rotated 180 degrees, which looks like a 9; and the 2 shifted three pixels so that much of it is cut off."
+two, six = 70, 1                                  # a clear 2 and a clear 6 from the training set
+gen_fig = torch.Generator().manual_seed(3)
+variants = random_affine(Xtr[two].repeat(6, 1), gen_fig)
+shifted = np.roll(X_tr[two].reshape(8, 8), 3, axis=1)
+shifted[:, :3] = 0                                  # a 3-pixel shift, not a wrap-around
+top = [("original 2", X_tr[two])] + [("still a 2", v.numpy()) for v in variants]
+bottom = [("mirrored 2", np.fliplr(X_tr[two].reshape(8, 8))), ("a 6 (original)", X_tr[six]),
+          ("6 upside down", np.rot90(X_tr[six].reshape(8, 8), 2)), ("shifted 3 pixels", shifted)]
+fig, axes = plt.subplots(2, 7, figsize=(7.0, 2.3))
+for ax, (title, img) in zip(axes[0], top):
+    ax.imshow(np.reshape(img, (8, 8)), cmap="gray_r", vmin=0, vmax=1)
+    ax.set_title(title, fontsize=6.5)
+for ax, (title, img) in zip(axes[1], bottom):
+    ax.imshow(np.reshape(img, (8, 8)), cmap="gray_r", vmin=0, vmax=1)
+    ax.set_title(title, fontsize=6.5, color="black" if "original" in title else COLORS[1])
+for ax in axes.ravel():
+    ax.set_xticks([]); ax.set_yticks([])
+    for spine in ax.spines.values():                 # a thin frame around each image
+        spine.set_visible(True); spine.set_color("0.7"); spine.set_linewidth(0.6)
+for ax in axes[1, len(bottom):]:
+    ax.axis("off")
+plt.show()
+```
+
+```{python}
+#| include: false
+assert y_tr[two] == 2 and y_tr[six] == 6
+# random_affine with no rotation and no shift leaves images untouched
+assert torch.allclose(random_affine(Xtr[:5], torch.Generator().manual_seed(0), 0, 0), Xtr[:5], atol=1e-6)
+# a 1-pixel shift moves a single bright pixel by exactly one column
+dot = torch.zeros(1, 64); dot[0, 3 * 8 + 4] = 1.0
+theta_shift = torch.tensor([[[1.0, 0.0, 0.25], [0.0, 1.0, 0.0]]])
+moved_dot = F.grid_sample(dot.view(1, 1, 8, 8), F.affine_grid(theta_shift, [1, 1, 8, 8], align_corners=False),
+                          align_corners=False).view(64)
+assert torch.isclose(moved_dot.sum(), torch.tensor(1.0)) and moved_dot.argmax().item() in (3 * 8 + 3, 3 * 8 + 5)
+```
+
+Now let's train our mislabeled-digits network with `random_affine` applied to every minibatch, so each image looks slightly different every epoch. Every experiment in this chapter runs through one function, `train`, listed in full in @sec-dl-regularization-code. Its arguments switch the regularizers on (`augment=`, `p_drop=`, `weight_decay=`, `smoothing=`, `patience=`). It returns three things: the network after the last epoch, a copy of the network from the epoch with the lowest validation loss, and a history of (loss, accuracy) pairs, epoch by epoch. A second function, `evaluate(net, X, y)`, returns a network's (loss, accuracy) on a dataset; `Xte` and `yte` are the 997 test images and their labels.
+
+```{python}
+#| label: dl-regularization-augment-run
+aug_net, aug_best, aug_hist = train(augment=random_affine)
+print(f"test accuracy after 200 epochs: "
+      f"{evaluate(aug_net, Xte, yte)[1]:.3f}")
+print(f"test accuracy, best checkpoint: "
+      f"{evaluate(aug_best, Xte, yte)[1]:.3f}")
+```
+
+```{python}
+#| include: false
+aug_tr_loss, aug_tr_acc = curves(aug_hist, "train")
+aug_va_loss, aug_va_acc = curves(aug_hist, "val")
+aug_stop = int(np.argmin(aug_va_loss))
+aug_final_test, aug_best_test = test_acc(aug_net), test_acc(aug_best)
+```
+
+```{python}
+#| include: false
+assert aug_tr_acc[-1] < 0.9                                  # it can no longer memorize all 75 wrong labels
+assert aug_tr_acc[-10:].mean() > aug_tr_acc[90:110].mean()   # ...but training accuracy is still creeping up
+assert aug_final_test > base_final_test + 0.04               # better at the end of training...
+assert aug_best_test > base_best_test + 0.02                 # ...and at its best checkpoint
+assert aug_stop > base_stop + 10                             # and the validation peak comes later
+```
+
+The difference is large. In this run, after 200 epochs, the network trained with augmentation scores `{python} pct(aug_final_test)` on the test images, against `{python} pct(base_final_test)` without it. By epoch 200 its training accuracy has reached only `{python} pct(aug_tr_acc[-1])`, not 100%, and it's still creeping up: a wrong label is much harder to memorize when its image keeps changing shape, so augmentation slows memorization rather than stopping it. And its best validation loss comes at epoch `{python} aug_stop + 1` instead of `{python} base_stop + 1`. Augmentation stretched act 1. Combined with early stopping, it reaches `{python} pct(aug_best_test)` on the test images, the best single tool in this chapter.
+
+#### How augmentation is done in practice
+
+- **On the fly.** The data loader transforms each example as it fetches it, so every epoch sees new variations and nothing extra is stored. Augmenting once and saving a fixed set of copies is weaker, because the network then sees the same few copies again and again.
+- **Only during training.** Anything random, like a random rotation or crop, is turned off for validation and testing, so scores are reproducible and every model is judged on the same inputs.
+- **Same geometry at test time.** The evaluation pipeline should produce inputs of the same size and framing as training. If you train on random 224-pixel crops of images resized to 256, evaluate on the central 224-pixel crop. Listing the same steps in the same order in both pipelines makes it easy to see that they match.
+- **Split first, then augment.** Augmented copies of one image must never land in different splits, or the validation set contains near-copies of training images and its score is too optimistic (@sec-features-leakage).
+
+In PyTorch, image augmentation usually comes from the torchvision library. A typical pipeline for MNIST, the 28-by-28 version of handwritten digits, written with torchvision's current `transforms.v2` module. To run it, install torchvision; the first run downloads MNIST. (This book doesn't install torchvision, so the listing isn't run when the book is built.)
+
+```python
+import torch
+from torchvision import datasets
+from torchvision.transforms import v2
+
+train_transform = v2.Compose([
+    v2.ToImage(),                       # PIL image -> uint8 tensor
+    v2.Resize((32, 32)),                # enlarge, then cut a random
+    v2.RandomCrop((28, 28)),            # 28 x 28 window: a random shift
+    v2.RandomRotation(degrees=30),      # up to 30 degrees either way
+    v2.ToDtype(torch.float32, scale=True),     # 0..255 -> 0..1
+    v2.Normalize(mean=(0.5,), std=(0.5,)),     # 0..1 -> -1..1
+])
+test_transform = v2.Compose([           # same size, nothing random
+    v2.ToImage(),
+    v2.Resize((32, 32)),
+    v2.CenterCrop((28, 28)),
+    v2.ToDtype(torch.float32, scale=True),
+    v2.Normalize(mean=(0.5,), std=(0.5,)),
+])
+train_set = datasets.MNIST(root="data", train=True, download=True,
+                           transform=train_transform)
+test_set = datasets.MNIST(root="data", train=False, download=True,
+                          transform=test_transform)
+```
+
+Three details are worth knowing.
+
+**Converting and scaling.** Images arrive as integers from 0 to 255. `ToDtype(torch.float32, scale=True)` turns them into floats from 0 to 1. Older code uses `ToTensor()`, which does the same conversion in one step; the `v2` module deprecates it in favor of `ToImage()` followed by `ToDtype`.
+
+**What `Normalize` does.** It computes $x' = (x - \mu)/\sigma$ for each color channel, with the mean $\mu$ and standard deviation $\sigma$ you give it. With $\mu = \sigma = 0.5$, a black pixel goes from 0 to $(0 - 0.5)/0.5 = -1$, a white one from 1 to $(1 - 0.5)/0.5 = 1$, and mid-gray stays at 0. So the inputs end up between $-1$ and $1$. That fixes the range but doesn't center the data: an average MNIST pixel is about 0.13, mostly dark background, so after this transform the average is about $-0.74$. To center the inputs, use the dataset's own mean and standard deviation, which for MNIST is `Normalize((0.1307,), (0.3081,))`. A color image needs one mean and one standard deviation per channel, such as `(0.5, 0.5, 0.5)`. Likewise, a network pretrained on ImageNet expects that dataset's statistics, `mean=(0.485, 0.456, 0.406)` and `std=(0.229, 0.224, 0.225)`, because those are what it saw during pretraining. @sec-norm-init explains why centered inputs help.
+
+**Which split you load.** The test set needs `train=False`. With `train=True`, the "test" set quietly becomes the 60,000 training images, and the test score becomes a training score. It's an easy slip, and @sec-model-evaluation lists it among its common mistakes.
+
+```{python}
+#| include: false
+# Normalize with mean = std = 0.5 maps [0, 1] onto [-1, 1]
+assert [(v - 0.5) / 0.5 for v in (0.0, 0.5, 1.0)] == [-1.0, 0.0, 1.0]
+```
+
+::: {.callout-note title="Going deeper: test-time augmentation and learned policies" collapse="true"}
+**Test-time augmentation** applies augmentation at prediction time on purpose: predict on the image and a few fixed variations of it, such as its mirror image and some crops, and average the predictions. AlexNet averaged ten such views per image [@krizhevsky2012imagenet]. It usually buys a small gain in accuracy for several times the inference cost, so it's more common in competitions than in production. The variations are fixed, not random, so predictions stay reproducible.
+
+**Learned policies.** Which transformations, and how strong? AutoAugment searched over sequences of image operations with reinforcement learning, a search that cost thousands of GPU hours [@cubuk2019autoaugment]. RandAugment showed that two numbers are nearly as good: how many random operations to apply to each image, and how strong to make them [@cubuk2020randaugment]. Both are available in torchvision. For a small project, a hand-picked set of sensible transformations is a fine start.
+:::
+
+#### Beyond images
+
+The same idea works wherever you can name changes that keep the label.
+
+- **Text.** Easy data augmentation (EDA) uses four random edits: replace a few words with synonyms, insert synonyms of random words, swap the positions of two words, and delete words at random [@wei2019eda]. *Round-trip translation*, often called back-translation, translates a sentence into another language and back again, which yields a paraphrase. The term comes from machine translation, where Sennrich and colleagues translated text in the target language into the source language to create extra training pairs [@sennrich2016improving]. Text is fragile, though: deleting "not" from "not good" flips a review's sentiment. And with large pretrained language models such as BERT, some techniques that used to help, including EDA and back-translation for text classification, give little benefit [@feng2021survey].
+- **Audio.** Mix in background noise or reverberation, shift the clip in time, or change its speed slightly. Speeding a recording up or slowing it down by 10% is a standard trick for speech recognition [@ko2015audio]. SpecAugment works on the spectrogram, the image of frequencies over time that speech models take as input. It warps the time axis and blanks out random bands of frequencies and random stretches of time [@park2019specaugment].
+- **Tabular data.** There's rarely an obvious transformation that keeps the label, so augmentation is uncommon. Small random noise on numeric features sometimes helps, and for rare classes there's SMOTE, which creates new minority examples between existing ones (@sec-metrics-imbalance-resampling).
+
+### Regularizing the targets: label smoothing, mixup and CutMix {#sec-dl-regularization-targets}
+
+Look at what cross-entropy asks for. With a one-hot target, the loss on an example is $-\log \hat p_y$, where $\hat p_y$ is the probability the network gives the correct class $y$. That loss reaches zero only when $\hat p_y = 1$. And because the probabilities come from a softmax, $\hat p_y = 1$ needs the correct class's *logit*, its raw score before the softmax, to be infinitely larger than all the others. So on every example it already classifies correctly, cross-entropy keeps pushing the logits further apart. This is how networks become overconfident, and it's part of why our network memorizes its wrong labels so firmly: each wrong label is a target it can always push further toward.
+
+#### Label smoothing
+
+*Label smoothing* asks for a little less. Instead of putting all the target probability on the correct class, it puts $1 - \varepsilon$ there and spreads the remaining $\varepsilon$ evenly over all $K$ classes [@szegedy2016rethinking]:
+
+$$
+q_k = (1 - \varepsilon)\,\mathbb{1}\{k = y\} + \frac{\varepsilon}{K}.
+$$ {#eq-dl-regularization-smoothing}
+
+Here $q_k$ is the target probability for class $k$, $y$ is the correct class, $\mathbb{1}\{k = y\}$ is 1 for the correct class and 0 for the others, and $\varepsilon$ is a small number such as 0.1. With $K = 10$ digits and $\varepsilon = 0.1$, the correct class gets $0.9 + 0.01 = 0.91$, and each of the nine others gets $0.01$. The targets still add up to 1: $0.91 + 9 \times 0.01 = 1$.
+
+The loss is the cross-entropy between this target and the network's probabilities $\hat p_k$:
+
+$$
+-\sum_{k=1}^{K} q_k \log \hat p_k = (1 - \varepsilon)\left(-\log \hat p_y\right) + \varepsilon \cdot \frac{1}{K}\sum_{k=1}^{K}\left(-\log \hat p_k\right).
+$$
+
+The first term is the usual loss, slightly down-weighted. The second is the average of $-\log \hat p_k$ over *all* classes, and it grows without bound if any class's probability approaches zero. So the network pays for squeezing the other classes' probabilities toward zero, which is exactly what an overconfident network does.
+
+Cross-entropy against a fixed target is smallest when the prediction equals the target, so the best possible prediction is now $\hat p_k = q_k$ for every class. (Cross-entropy is the target's own entropy plus the KL divergence from the target to the prediction, and the KL divergence is zero only when the two match; the *Going deeper* box on cross-entropy in @sec-decision-trees-impurity shows the split.) Softmax probabilities are proportional to $e^{z_k}$, where $z_k$ are the logits, so the ratio of two of them depends only on the gap between their logits: $\hat p_y / \hat p_k = e^{z_y} / e^{z_k} = e^{z_y - z_k}$. Taking logs, the best gap between the correct logit and any other is finite:
+
+$$
+z_y - z_k = \log\frac{q_y}{q_k} = \log\frac{0.91}{0.01} = \log 91 \approx 4.51 .
+$$
+
+That's the point. With hard one-hot targets, the best gap is infinite, and training keeps chasing it. With label smoothing, the network can stop once the gap is about 4.5.
+
+In PyTorch it's one argument: `F.cross_entropy(logits, y, label_smoothing=0.1)`, or the same argument to `nn.CrossEntropyLoss`. Let's check that PyTorch uses @eq-dl-regularization-smoothing, on the logits of one digit:
+
+```{python}
+#| label: dl-regularization-smoothing
+torch.manual_seed(0)
+logits = torch.randn(1, 10) * 3                # 10 classes: digits
+y = torch.tensor([3])                          # the correct digit
+eps, K = 0.1, 10
+
+# The smoothed target: eps / K everywhere, plus 1 - eps on digit 3
+q = torch.full((1, K), eps / K)
+q[0, y] += 1 - eps
+by_hand = -(q * F.log_softmax(logits, dim=1)).sum()
+builtin = F.cross_entropy(logits, y, label_smoothing=eps)
+print(f"target: {q.numpy().round(2)}")
+print(f"loss by hand {by_hand.item():.4f}, "
+      f"PyTorch {builtin.item():.4f}")
+```
+
+```{python}
+#| include: false
+assert torch.isclose(by_hand, builtin)
+np.testing.assert_allclose(q.numpy(), [[0.01] * 3 + [0.91] + [0.01] * 6], rtol=1e-6)
+np.testing.assert_allclose([0.9 + 0.1 / 10, 0.1 / 10, 0.91 + 9 * 0.01], [0.91, 0.01, 1.0])
+np.testing.assert_allclose(np.log(91), 4.51, atol=5e-3)
+# With the best logits (gap log 91), the predicted probabilities equal the smoothed targets
+z_best = torch.tensor([np.log(91.0), 0, 0, 0, 0, 0, 0, 0, 0, 0])
+np.testing.assert_allclose(torch.softmax(z_best, 0).numpy(), [0.91] + [0.01] * 9, rtol=1e-6)
+# ...and they minimize the smoothed loss: nudging the gap either way raises it
+smooth_loss = lambda gap: F.cross_entropy(torch.tensor([[gap] + [0.0] * 9]), torch.tensor([0]),
+                                          label_smoothing=0.1).item()
+assert smooth_loss(np.log(91)) < min(smooth_loss(np.log(91) - 0.1), smooth_loss(np.log(91) + 0.1))
+```
+
+Label smoothing first appeared in the Inception-v3 image classifier [@szegedy2016rethinking], and the original transformer used it with $\varepsilon = 0.1$ for translation [@vaswani2017attention]. Its effects go beyond accuracy. Müller, Kornblith and Hinton found that it makes a network's probabilities better calibrated, closer to how often it's actually right (@sec-metrics-imbalance-calibration), and that it pulls the examples of each class into tighter clusters inside the network [@muller2019label]. The flip side is that the network's outputs carry less information about which wrong classes are similar to the right one: a smoothed network gives every wrong class about the same small probability. So a network trained with label smoothing makes a worse *teacher* for knowledge distillation, where a small student learns from exactly that information [@muller2019label].
+
+Label smoothing is a cure for overconfidence; on its own, it doesn't stop memorization. On our mislabeled digits it changes little: the network still memorizes the wrong labels, just less confidently (@sec-dl-regularization-together has the numbers).
+
+#### Mixup and CutMix
+
+*Mixup* goes further: it trains on blends of examples [@zhang2018mixup]. Pick two training examples, $(\mathbf{x}_i, \mathbf{y}_i)$ and $(\mathbf{x}_j, \mathbf{y}_j)$, with one-hot labels, and a mixing weight $\lambda$ between 0 and 1. Then train on
+
+$$
+\tilde{\mathbf{x}} = \lambda\,\mathbf{x}_i + (1 - \lambda)\,\mathbf{x}_j, \qquad
+\tilde{\mathbf{y}} = \lambda\,\mathbf{y}_i + (1 - \lambda)\,\mathbf{y}_j .
+$$ {#eq-dl-regularization-mixup}
+
+(This $\lambda$ is a mixing weight, not a regularization strength.) A picture that's 70% a 3 and 30% a 7 gets the target "0.7 three, 0.3 seven". The weight $\lambda$ is drawn afresh for each minibatch from a Beta$(\alpha, \alpha)$ distribution, and the whole minibatch shares it. A small $\alpha$, such as 0.2, makes most draws close to 0 or 1, so most blends are mild; $\alpha = 1$ makes every $\lambda$ between 0 and 1 equally likely. The idea is that the network should behave smoothly, in fact linearly, in between training examples, instead of jumping from one confident answer to another.
+
+You never need to build the soft target $\tilde{\mathbf{y}}$. Cross-entropy is linear in its target, so the loss on the blend equals $\lambda$ times the loss against $y_i$ plus $1 - \lambda$ times the loss against $y_j$. In a training loop, you pair each example in the minibatch with a random other example from the same minibatch:
+
+```{python}
+#| label: dl-regularization-mixup
+def mixup_loss(net, xb, yb, gen, alpha=0.2):
+    """Cross-entropy on a mixup batch: blend inputs and targets."""
+    # One mixing weight per batch, from Beta(alpha, alpha); it uses
+    # PyTorch's global random state, set by torch.manual_seed
+    beta = torch.distributions.Beta(alpha, alpha)
+    lam = beta.sample().item()
+    partner = torch.randperm(len(yb), generator=gen)   # who mixes
+    mixed = lam * xb + (1 - lam) * xb[partner]
+    logits = net(mixed)
+    return (lam * F.cross_entropy(logits, yb)
+            + (1 - lam) * F.cross_entropy(logits, yb[partner]))
+```
+
+```{python}
+#| include: false
+# Mixing the losses equals cross-entropy against the mixed soft target
+torch.manual_seed(0)
+net_mx = make_net()
+xb_mx, yb_mx = Xtr[:16], ytr[:16]
+gen_a, gen_b = torch.Generator().manual_seed(5), torch.Generator().manual_seed(5)
+torch.manual_seed(1)
+loss_mx = mixup_loss(net_mx, xb_mx, yb_mx, gen_a)
+torch.manual_seed(1)
+lam_chk = torch.distributions.Beta(0.2, 0.2).sample().item()
+partner_chk = torch.randperm(16, generator=gen_b)
+soft = lam_chk * F.one_hot(yb_mx, 10) + (1 - lam_chk) * F.one_hot(yb_mx[partner_chk], 10)
+logits_chk = net_mx(lam_chk * xb_mx + (1 - lam_chk) * xb_mx[partner_chk])
+loss_soft = -(soft * F.log_softmax(logits_chk, dim=1)).sum(dim=1).mean()
+assert torch.isclose(loss_mx, loss_soft, atol=1e-6)
+# PyTorch's cross_entropy also accepts soft targets directly
+assert torch.isclose(F.cross_entropy(logits_chk, soft.float()), loss_soft, atol=1e-6)
+# Beta(0.2, 0.2) puts most draws near 0 or 1; Beta(1, 1) is uniform
+lam_draws = torch.distributions.Beta(0.2, 0.2).sample((20_000,))
+assert ((lam_draws < 0.1) | (lam_draws > 0.9)).float().mean() > 0.5
+```
+
+The two terms of the return value are the trick from the previous paragraph. (PyTorch's `cross_entropy` also accepts soft targets directly, as a tensor of probabilities, if you'd rather build $\tilde{\mathbf{y}}$.) For ImageNet, the mixup paper found small values of $\alpha$, between 0.1 and 0.4, worked best, and reported that mixup also made networks more robust to corrupted labels [@zhang2018mixup].
+
+*CutMix* mixes differently [@yun2019cutmix]. Instead of blending two whole images, it cuts a random rectangle out of one image and pastes in the same rectangle from the other. The label is mixed in proportion to area: if the pasted patch covers 30% of the image, the target is 70% the first label and 30% the second. Every pixel still comes from a real image, which keeps the pictures natural-looking up close, and the network has to recognize objects from partial views. @fig-dl-regularization-mix shows both on two of our digits.
+
+```{python}
+#| label: fig-dl-regularization-mix
+#| echo: false
+#| fig-cap: "Mixup and CutMix on two training digits. Mixup blends the whole images, here with $\\lambda = 0.6$, and the target is 0.6 \"zero\" plus 0.4 \"seven\". CutMix pastes the top-right quarter of the 7 into the 0 (outlined); the patch covers 25% of the image, so the target is 0.75 \"zero\" plus 0.25 \"seven\"."
+#| fig-alt: "Four small grayscale digit images side by side: a handwritten 0, a handwritten 7, a ghostly blend of the two labeled mixup with weights 0.6 and 0.4, and the 0 with its top-right quarter replaced by the matching part of the 7, outlined in red and labeled CutMix with weights 0.75 and 0.25."
+zero, seven = 101, 55                              # a clear 0 and a plain 7 from the training set
+img0, img7 = X_tr[zero].reshape(8, 8), X_tr[seven].reshape(8, 8)
+mixed_img = 0.6 * img0 + 0.4 * img7
+cut_img = img0.copy()
+cut_img[0:4, 4:8] = img7[0:4, 4:8]                 # a 4 x 4 patch: 16 of 64 pixels, 25%
+panels = [("a 0", img0), ("a 7", img7), ("mixup\n0.6 zero + 0.4 seven", mixed_img),
+          ("CutMix\n0.75 zero + 0.25 seven", cut_img)]
+fig, axes = plt.subplots(1, 4, figsize=(5.6, 1.8))
+for ax, (title, img) in zip(axes, panels):
+    ax.imshow(img, cmap="gray_r", vmin=0, vmax=1)
+    ax.set_title(title, fontsize=6.5)
+    ax.set_xticks([]); ax.set_yticks([])
+    for spine in ax.spines.values():
+        spine.set_visible(True); spine.set_color("0.7"); spine.set_linewidth(0.6)
+axes[3].add_patch(plt.Rectangle((3.5, -0.5), 4, 4, fill=False, edgecolor=COLORS[1], lw=1.5))
+plt.show()
+```
+
+```{python}
+#| include: false
+assert y_tr[zero] == 0 and y_tr[seven] == 7
+assert (4 - 0) * (8 - 4) / 64 == 0.25
+```
+
+Both methods change what the training loss means. The targets are soft and the inputs are blends, so training accuracy says little; watch validation accuracy on ordinary, unmixed images. Both also tend to need longer training to pay off, and both are used mostly for images.
+
+### Early stopping {#sec-dl-regularization-early-stopping}
+
+Go back to @fig-dl-regularization-overfit. The best network of the whole run existed briefly, near the validation peak, and then training made it worse. *Early stopping* keeps that network.
+
+It needs data that training doesn't touch, so the dataset is split into three parts:
+
+- the **training set**, which the optimizer fits;
+- the **validation set**, which you use to make choices: hyperparameters, which model, and when to stop;
+- the **test set**, which you use once, at the end, for an unbiased estimate of how the final network will do on new data.
+
+The test set is the one you touch last, after every choice is made. @sec-generalization-splits explains why it must stay untouched, and @sec-model-evaluation covers how to split.
+
+The algorithm fits in a few lines:
+
+```text
+best = infinity;  waited = 0
+for each epoch:
+    train for one epoch
+    loss = validation loss
+    if loss < best:                  # an improvement
+        best = loss;  waited = 0
+        save a copy of the weights
+    else:
+        waited = waited + 1
+        if waited == patience: stop
+restore the saved weights
+```
+
+Two details matter. First, **don't stop at the first dip.** Validation curves are noisy, as the jagged curves in @fig-dl-regularization-overfit show, and a curve that dips for an epoch or two often recovers. So you wait for a number of epochs without improvement, called the *patience*, before giving up. Second, **restore the best weights.** When you stop, the network in memory is `patience` epochs past its best, so you go back to the saved copy. Some implementations also ignore improvements smaller than a threshold, often called `min_delta`.
+
+Our `train` function, listed in @sec-dl-regularization-code, does both: it keeps a copy of the weights with the lowest validation loss so far and stops after `patience` epochs without a new low.
+
+```{python}
+#| label: dl-regularization-patience
+net_p, best_p, hist_p = train(patience=20)
+val_loss_p = np.array(hist_p["val"])[:, 0]
+print(f"stopped after {len(val_loss_p)} epochs; "
+      f"best validation loss at epoch {val_loss_p.argmin() + 1}")
+print(f"test accuracy of the restored network: "
+      f"{evaluate(best_p, Xte, yte)[1]:.3f}")
+```
+
+```{python}
+#| include: false
+patience_stop = int(val_loss_p.argmin())
+same_as_full = patience_stop == base_stop and all(
+    torch.equal(a, b) for a, b in zip(best_p.state_dict().values(), base_best.state_dict().values()))
+assert len(val_loss_p) < 200                                  # patience stopped the run early
+assert len(val_loss_p) == patience_stop + 1 + 20              # exactly 20 epochs after its best one
+assert np.isclose(val_loss_p.min(), base_va_loss[:len(val_loss_p)].min())   # same run, same seed, up to the stop
+same_text = ("Here the two agree: both kept the same network, and the patient run got there "
+             "with a fraction of the training."
+             if same_as_full else
+             "Here they disagree: the validation loss came back down to a new low after the patient run "
+             "had given up, so the full run kept a better checkpoint. That's the bet patience makes.")
+```
+
+With a patience of 20 epochs, training stopped after `{python} len(val_loss_p)` epochs instead of 200 and restored the weights from epoch `{python} patience_stop + 1`. Training for the full 200 epochs and keeping the best checkpoint, the other way to do early stopping, kept epoch `{python} base_stop + 1`. `{python} same_text` Training the full budget costs more compute, but it's safer when the validation curve might come back down later, as we'll see below.
+
+#### Loss or accuracy?
+
+The usual quantity to watch is the validation loss, because it changes smoothly. But loss and accuracy can disagree. Let's train our network again, this time on the 300 digits with their *correct* labels, `y_tr`:
+
+```{python}
+#| label: dl-regularization-clean-run
+clean_net, clean_best, clean_hist = train(y=torch.tensor(y_tr))
+val = np.array(clean_hist["val"])     # one (loss, accuracy) per epoch
+low = val[:, 0].argmin()              # epoch with the lowest loss
+print(f"lowest validation loss {val[low, 0]:.3f} at epoch {low + 1}, "
+      f"accuracy {val[low, 1]:.3f}")
+print(f"after 200 epochs: loss {val[-1, 0]:.3f}, "
+      f"accuracy {val[-1, 1]:.3f}")
+```
+
+```{python}
+#| include: false
+clean_va_loss, clean_va_acc = curves(clean_hist, "val")
+clean_stop = int(np.argmin(clean_va_loss))
+clean_final_test, clean_best_test = test_acc(clean_net), test_acc(clean_best)
+```
+
+```{python}
+#| include: false
+assert clean_stop < 120                                         # the validation loss bottoms out early...
+assert clean_va_loss[-1] > 1.1 * clean_va_loss.min()           # ...then climbs...
+assert abs(clean_va_acc[-1] - clean_va_acc[clean_stop]) < 0.03 # ...while validation accuracy barely moves
+assert abs(clean_final_test - clean_best_test) < 0.03          # so stopping on loss gains no accuracy here
+```
+
+Its validation loss is lowest at epoch `{python} clean_stop + 1` and then climbs by `{python} pct(clean_va_loss[-1] / clean_va_loss.min() - 1)` by epoch 200. Its validation accuracy hardly moves over the same stretch: `{python} pct(clean_va_acc[clean_stop], 1)` at the loss minimum, `{python} pct(clean_va_acc[-1], 1)` at the end. On the test images, the network kept by early stopping scores `{python} pct(clean_best_test, 1)` and the final one `{python} pct(clean_final_test, 1)`.
+
+What's going on? After the loss minimum, the network keeps growing its logits, as cross-entropy encourages. It becomes more confident everywhere, including on the few validation images it gets wrong. A confident mistake costs a lot of cross-entropy, so the loss rises, even though the number of mistakes barely changes. This is the "quiet" overfitting from @sec-dl-regularization-intuition. So watch the metric you'll be judged on, or both. If what matters is accuracy, a rising validation loss with flat accuracy isn't a reason to stop. If you need good probabilities, it is, or it's a reason to calibrate the network afterward (@sec-metrics-imbalance).
+
+#### Is early stopping obsolete?
+
+You'll sometimes hear that early stopping is outdated: that double descent makes it unreliable, that other methods work better, and that it should be the last thing you try. That goes too far.
+
+*Epoch-wise double descent* is real. In some settings, especially with noisy labels and large models, the test error rises with more training and then falls again [@nakkiran2020deep] (@sec-generalization-double-descent). But that's a reason for a generous patience, or for training the full budget and picking the best checkpoint afterward. It isn't a reason to stop using validation data to choose when to stop. Choosing the checkpoint by its validation score is routine when fine-tuning pretrained models, when data is small, and in gradient-boosted trees, which stop adding trees when the validation score stalls (@sec-ensembles).
+
+Where early stopping really isn't used is large-scale pretraining. A large language model typically sees most of its training data only about once. Its validation loss falls along with its training loss for the whole run, so there's nothing to stop early, and the run follows a fixed schedule instead.
+
+#### Why stopping early regularizes
+
+Training starts from small random weights and moves them a small step at a time. Stopping early limits how far they can travel, and with it the network's effective capacity. For least squares, this is more than an analogy: stopping gradient descent early behaves much like an L2 penalty whose strength shrinks the longer you train [@goodfellow2016dl, Section 7.8], as @sec-generalization-implicit explains. With noisy labels there's a second reason, which @fig-dl-regularization-memorize showed: the patterns come first and the memorized exceptions later, so stopping in between keeps one without the other.
+
+#### Early stopping is model selection
+
+The number of epochs is a hyperparameter, and early stopping chooses it by looking at validation scores. So the validation score of the chosen epoch is optimistic, for the same reason the best of many models looks better on the data used to pick it (the *winner's curse* of @sec-model-evaluation-selection). With one model and one stopping rule the effect is usually small, but it grows with every choice you make on the same validation set.
+
+The textbook fix for small data is cross-validation, and for a big network it's usually too expensive: it multiplies an already long training run by $k$. So deep-learning work typically makes all its choices on one fixed validation set. This is fine, provided the number you report is the score on a test set used once, after every choice has been made, and not the best validation score.
+
+::: {.callout-tip title="Interview tip: how many epochs?"}
+"How do you choose the number of epochs?" has a standard answer. Hold out a validation set, watch the validation metric you care about, keep the best checkpoint, and stop after a patience of 10 to 20 epochs without improvement, or train the full budget and pick the best checkpoint afterward. Then add the part many candidates forget: the chosen epoch's validation score is optimistic, so the number you report comes from the test set.
+:::
+
+::: {.callout-note title="Going deeper: what about the validation data afterwards?" collapse="true"}
+Early stopping sets aside data that the final network never trains on. Goodfellow and colleagues describe two ways to get it back [@goodfellow2016dl, Section 7.8]. One is to retrain from scratch on the training and validation data together, for the number of steps that early stopping chose. That raises a small puzzle: should you match the number of updates or the number of epochs? The bigger dataset has more updates per epoch, and there's no settled answer. The other is to note the loss the network had on its *training* set when early stopping halted, then keep training it on all the data until its loss on the *validation* set falls to that value. The validation loss may never get that low, so this needs a safeguard of its own. In practice, many teams just keep the early-stopped network.
+:::
+
+If you're reading after a long day, this is a good place to take a break. The rest of the chapter covers weight decay and dropout, then puts all the tools side by side.
+
+### Weight decay and L2 penalties {#sec-dl-regularization-weight-decay}
+
+@sec-generalization-regularization showed what an L2 penalty does to a linear model. It pulls the weights toward zero, and under gradient descent it becomes *weight decay*: every step shrinks every weight by a small factor. Networks use the same idea with three twists. Their weights live in matrices; not every parameter should be penalized; and textbooks and libraries scale the penalty differently.
+
+#### The penalty for a network
+
+A common way to write the L2-regularized loss of a network with $L$ layers is
+
+$$
+J_{L2}(\boldsymbol\theta) = \frac{1}{n}\sum_{i=1}^{n} \ell\big(\hat y^{(i)}, y^{(i)}\big) + \frac{\lambda}{n}\sum_{l=1}^{L} \big\lVert \mathbf{W}^{[l]} \big\rVert_F^2 .
+$$ {#eq-dl-regularization-l2}
+
+The first term is the usual average loss over the $n$ training examples. The second adds up the squared size of every layer's weight matrix $\mathbf{W}^{[l]}$, scaled by the regularization strength $\lambda$ and divided by $n$. The size of a matrix here is its *Frobenius norm*, the square root of the sum of its squared entries, so its square is
+
+$$
+\big\lVert \mathbf{W} \big\rVert_F^2 = \sum_{i}\sum_{j} W_{ij}^2 .
+$$
+
+It's the ordinary $\ell_2$ norm of the matrix flattened into one long vector. For example, take
+
+$$
+\mathbf{W} = \begin{bmatrix} 1 & -2 & 0 \\ 0.5 & 1 & -1 \\ 2 & 0 & 1 \end{bmatrix}.
+$$
+
+The squared entries are 1, 4, 0, 0.25, 1, 1, 4, 0 and 1, which add up to $\lVert \mathbf{W} \rVert_F^2 = 12.25$, so $\lVert \mathbf{W} \rVert_F = 3.5$.
+
+```{python}
+#| include: false
+W_ex = np.array([[1, -2, 0], [0.5, 1, -1], [2, 0, 1]])
+assert np.isclose((W_ex ** 2).sum(), 12.25) and np.isclose(np.linalg.norm(W_ex, "fro"), 3.5)
+assert np.isclose(np.linalg.norm(W_ex.ravel()), 3.5)          # the l2 norm of the flattened matrix
+```
+
+**What goes in the sum.** Only the weight matrices, not the biases. A weight controls how steeply a unit's output changes with its input, so large weights are what let a network bend sharply to fit individual points. A bias only shifts a unit's output up or down, and there are few of them. The same goes for the scale and shift parameters of normalization layers, where a penalty works against what the layer is for (see the box on BatchNorm below). Leaving all of these out of the penalty, sometimes called *no bias decay*, is part of standard training recipes [@he2019bag].
+
+#### The update: where "decay" comes from
+
+The gradient of the penalty with respect to one weight is $\frac{\partial}{\partial W_{ij}}\frac{\lambda}{n}W_{ij}^2 = \frac{2\lambda}{n}W_{ij}$. So one step of gradient descent with learning rate $\eta$ is
+
+$$
+W_{ij} \leftarrow W_{ij} - \eta\left(\frac{\partial J}{\partial W_{ij}} + \frac{2\lambda}{n}W_{ij}\right)
+= \left(1 - \frac{2\eta\lambda}{n}\right) W_{ij} - \eta\,\frac{\partial J}{\partial W_{ij}} .
+$$ {#eq-dl-regularization-decay}
+
+Here $\partial J / \partial W_{ij}$ is the gradient of the average loss alone, without the penalty. The right-hand side shows the name. Before the usual step, every weight is multiplied by a number a little below 1, so it decays toward zero unless the data pushes back.
+
+**PyTorch scales it differently.** `torch.optim.SGD(params, lr=..., weight_decay=wd)` adds $\mathrm{wd} \cdot W_{ij}$ to the gradient of every parameter you hand it. That's the gradient of $\frac{\mathrm{wd}}{2}\lVert\mathbf{W}\rVert_F^2$: a factor of $\frac{1}{2}$ instead of $\frac{1}{n}$. With plain SGD, each step then multiplies the weights by $1 - \eta \cdot \mathrm{wd}$. With $\eta = 0.02$ and $\mathrm{wd} = 0.01$, that's $1 - 0.0002 = 0.9998$. It sounds tiny, but it compounds. Shrinking by a factor of $1 - x$ at every step, for $s$ steps, leaves $(1 - x)^s \approx e^{-sx}$ of a weight, so 2,000 steps leave $e^{-0.4} \approx 0.67$: a third off any weight the data doesn't defend.
+
+Our runs also use momentum, $\beta = 0.9$, and momentum scales everything. PyTorch keeps a running sum of past steps, $\mathbf{v} \leftarrow \beta\mathbf{v} + (\nabla J + \mathrm{wd}\cdot\mathbf{W})$, and moves the weights by $\eta\mathbf{v}$. In a steady state that sum is $1/(1 - \beta) = 10$ times a single step, so momentum acts like a ten times larger learning rate: for the data's pull and the decay alike, which leaves the balance between them unchanged. A weight the data doesn't defend now shrinks by about $\eta \cdot \mathrm{wd}/(1 - \beta) = 0.2\%$ per step, and 2,000 steps leave $e^{-4} \approx 2\%$ of it. So the learning rate, the momentum and the weight decay should be tuned together: change one, and the effective strength of the others changes too.
+
+The same strength can be written several ways:
+
+| Added to the loss | Added to the gradient | PyTorch's `weight_decay` |
+|---|---|---|
+| $\frac{\lambda}{n}\lVert\mathbf{W}\rVert_F^2$ (@eq-dl-regularization-l2) | $\frac{2\lambda}{n}\mathbf{W}$ | $2\lambda / n$ |
+| $\frac{\lambda}{2}\lVert\mathbf{W}\rVert_F^2$ (@sec-generalization) | $\lambda\mathbf{W}$ | $\lambda$ |
+| $\lambda\lVert\mathbf{W}\rVert_F^2$ | $2\lambda\mathbf{W}$ | $2\lambda$ |
+
+The $\frac{1}{n}$ in @eq-dl-regularization-l2 is a real choice, not just bookkeeping. It makes the penalty weaker as the training set grows, which matches the Bayesian view of @sec-generalization-regularization: a fixed prior matters less as evidence accumulates. PyTorch's `weight_decay` ignores $n$, so the shrink per step is the same however much data you have. Neither is wrong, but when you copy a value from a paper, make sure you know which convention it uses. (All of this assumes the usual loss, averaged over the minibatch. With a summed loss, the matching `weight_decay` grows with the batch size.)
+
+```{python}
+#| include: false
+np.testing.assert_allclose([1 - 0.02 * 0.01, 0.9998 ** 2000, np.exp(-0.4)], [0.9998, 0.67, 0.67], atol=0.005)
+# With momentum 0.9, an undefended weight keeps about e^-4, roughly 2%, after 2,000 steps (PyTorch's SGD)
+w_dec = torch.nn.Parameter(torch.ones(1))
+opt_dec = torch.optim.SGD([w_dec], lr=0.02, momentum=0.9, weight_decay=0.01)
+for _ in range(2000):
+    w_dec.grad = torch.zeros(1)                   # no pull from the data: only the decay acts
+    opt_dec.step()
+assert 0.01 < w_dec.item() < 0.03 and np.isclose(np.exp(-4), 0.018, atol=0.001)
+assert np.isclose(0.02 * 0.01 / (1 - 0.9), 0.002)                  # 0.2% per step
+```
+
+#### Adding the penalty by hand
+
+Writing the penalty into the loss yourself is a classic place for bugs. These four are easy to make, and none of them crashes:
+
+| Buggy line | Fix | Why |
+|---|---|---|
+| `if name == "weight":` inside a loop over `named_parameters()` | `if p.ndim > 1:` | the names are qualified, such as `"0.weight"`, so the test never matches and the penalty stays zero |
+| `loss + 2 / n * lam * l2` | `loss + lam / n * l2` | the 2 comes from differentiating the square; writing it into the loss doubles the gradient to $4\lambda W/n$ |
+| `loss_fn(y, logits)` | `loss_fn(logits, y)` | PyTorch's losses take the prediction first and the target second |
+| `loss.backward()` and nothing after it | add `optimizer.step()` | without the step, the weights never change |
+
+Here's a corrected version. The value $\lambda = 0.75$ is just an example; with our 300 training images it matches `weight_decay` $= 2\lambda/n = 0.005$:
+
+```{python}
+#| label: dl-regularization-manual-l2
+def l2_penalty(model):
+    """Sum of squares of every weight matrix (biases left out)."""
+    return sum((p ** 2).sum() for p in model.parameters()
+               if p.ndim > 1)          # matrices only: no bias vectors
+
+lam, n = 0.75, len(ytr)
+model = make_net()
+optimizer = torch.optim.SGD(model.parameters(), lr=0.02)
+xb, yb = Xtr[:32], ytr[:32]                 # one minibatch
+loss = F.cross_entropy(model(xb), yb)       # (prediction, target)
+loss = loss + lam / n * l2_penalty(model)   # lambda / n, no 2
+optimizer.zero_grad()
+loss.backward()
+optimizer.step()                            # actually update
+```
+
+The test `p.ndim > 1` keeps weight matrices and convolution kernels, and skips one-dimensional vectors. It's more reliable than matching names: it also skips the scale vectors of normalization layers, which PyTorch names `weight` too.
+
+In practice you'd let the optimizer do it, with *parameter groups*: one group of parameters that decay, one that doesn't. This takes exactly the same step as the code above, because `weight_decay` $= 2\lambda / n$ adds the same $\frac{2\lambda}{n}W$ to each weight's gradient:
+
+```{python}
+#| label: dl-regularization-param-groups
+decay = [p for p in model.parameters() if p.ndim > 1]
+no_decay = [p for p in model.parameters() if p.ndim <= 1]
+optimizer = torch.optim.SGD([
+    {"params": decay, "weight_decay": 2 * lam / n},
+    {"params": no_decay, "weight_decay": 0.0},
+], lr=0.02)
+```
+
+```{python}
+#| include: false
+# The notes' name test matches nothing in a multi-layer model
+assert [name for name, _ in make_net().named_parameters() if name == "weight"] == []
+assert [name for name, _ in make_net().named_parameters() if name.endswith("weight")] == ["0.weight", "3.weight", "6.weight"]
+# One manual-penalty step equals one step with parameter groups (weight_decay = 2 lam / n on matrices only)
+torch.manual_seed(0)
+net_a = make_net()
+net_b = copy.deepcopy(net_a)
+opt_a = torch.optim.SGD(net_a.parameters(), lr=0.02)
+opt_b = torch.optim.SGD([{"params": [p for p in net_b.parameters() if p.ndim > 1], "weight_decay": 2 * lam / n},
+                         {"params": [p for p in net_b.parameters() if p.ndim <= 1], "weight_decay": 0.0}], lr=0.02)
+for _ in range(3):
+    opt_a.zero_grad()
+    (F.cross_entropy(net_a(xb), yb) + lam / n * l2_penalty(net_a)).backward()
+    opt_a.step()
+    opt_b.zero_grad()
+    F.cross_entropy(net_b(xb), yb).backward()
+    opt_b.step()
+assert all(torch.allclose(a, b, atol=1e-6) for a, b in zip(net_a.parameters(), net_b.parameters()))
+# The notes' version, 2 / n * LAMBDA * L2 in the loss, doubles the penalty's gradient to 4 lam W / n
+w_chk = torch.tensor([1.5], requires_grad=True)
+(2 / n * lam * (w_chk ** 2).sum()).backward()
+assert torch.isclose(w_chk.grad, torch.tensor([4 * lam * 1.5 / n]))
+```
+
+#### How strong?
+
+A value of $\lambda$ only means something together with its scaling, so here are typical values of PyTorch's `weight_decay`, which is how most papers report it. With SGD on convolutional networks, values from $10^{-4}$ to $5 \times 10^{-4}$ are standard: ResNets used $10^{-4}$ [@he2016resnet], and VGG and AlexNet used $5 \times 10^{-4}$ [@simonyan2015vgg; @krizhevsky2012imagenet]. With AdamW, whose decay works differently (see below), values from 0.01 to 0.1 are common; PyTorch's default is 0.01, and GPT-3 used 0.1 [@brown2020gpt3]. The right value interacts with the learning rate and the length of training, so tune them together, on a log grid, against the validation set.
+
+@fig-dl-regularization-weight-decay shows what the strength does on our mislabeled digits. Each point is a full training run with a different `weight_decay`.
+
+```{python}
+#| include: false
+wd_values = [0.0, 1e-3, 3e-3, 1e-2, 2e-2, 3e-2, 5e-2, 7e-2, 1e-1]
+wd_runs = {}
+for wd in wd_values:
+    net_wd, best_wd, hist_wd = train(weight_decay=wd)
+    weight_norm = torch.sqrt(sum((p ** 2).sum() for p in net_wd.parameters() if p.ndim > 1)).item()
+    wd_runs[wd] = dict(train=hist_wd["train"][-1][1], val=hist_wd["val"][-1][1], test=test_acc(net_wd),
+                       mem=evaluate(net_wd, Xtr[bad], ytr[bad])[1],          # share of wrong labels memorized
+                       best_test=test_acc(best_wd), norm=weight_norm, hist=hist_wd)
+wd_train = np.array([wd_runs[w]["train"] for w in wd_values])
+wd_val = np.array([wd_runs[w]["val"] for w in wd_values])
+wd_norm = np.array([wd_runs[w]["norm"] for w in wd_values])
+wd_best = max(wd_values, key=lambda w: wd_runs[w]["val"])        # chosen on validation accuracy, not test
+```
+
+```{python}
+#| label: fig-dl-regularization-weight-decay
+#| echo: false
+#| fig-cap: "The effect of PyTorch's `weight_decay` on the mislabeled-digits network, measured after 200 epochs (the leftmost points have no decay). Left: up to about $10^{-3}$ nothing changes, and the network memorizes every wrong label. At $10^{-2}$ it still memorizes a good part of them; at $2 \\times 10^{-2}$ to $3 \\times 10^{-2}$, very few, and validation accuracy rises well above the unregularized network's. Stronger decay underfits, and at 0.1 the network collapses to predicting a single class. Right: the size of the weights, $\\sqrt{\\sum_l \\lVert \\mathbf{W}^{[l]} \\rVert_F^2}$, falls steadily as the decay grows."
+#| fig-alt: "Two panels with weight decay on a logarithmic horizontal axis, from no decay through 0.001 and 0.01 to 0.1. Left: training accuracy stays at 1.0 up to about 0.003, then falls, reaching about 0.1 at 0.1; validation accuracy stays roughly flat up to about 0.001, rises to a peak around 0.02 to 0.03, then falls steeply to about 0.1. Right: the norm of the weights falls from over 20 with no decay to near zero at 0.1."
+x_pos = [3e-4] + wd_values[1:]                        # plot "no decay" just left of 1e-3
+fig, (ax_a, ax_n) = plt.subplots(1, 2, figsize=(7.0, 2.6))
+ax_a.plot(x_pos, wd_train, "o-", ms=3, color=COLORS[0], label="training (given labels)")
+ax_a.plot(x_pos, wd_val, "s-", ms=3, color=COLORS[1], label="validation")
+ax_a.set(ylabel="accuracy after 200 epochs", ylim=(0, 1.03))
+ax_n.plot(x_pos, wd_norm, "o-", ms=3, color="black")
+ax_n.set(ylabel="size of the weights")
+for ax in (ax_a, ax_n):
+    ax.set_xscale("log")
+    ax.set_xticks(x_pos, labels=["0", "0.001", "0.003", "0.01", "0.02", "0.03", "0.05", "0.07", "0.1"],
+                  rotation=60, fontsize=6.5)
+    ax.xaxis.set_minor_locator(plt.NullLocator())
+    ax.set_xlabel("weight_decay")
+ax_a.legend(frameon=False, fontsize=7, loc="lower left")
+plt.show()
+```
+
+```{python}
+#| include: false
+r = wd_runs
+assert all(r[w]["train"] > 0.98 for w in (0.0, 1e-3))                       # weak decay: it still memorizes
+assert abs(r[1e-3]["val"] - r[0.0]["val"]) < 0.03                            # and nothing much changes
+assert wd_best in (1e-2, 2e-2, 3e-2)                                         # the sweet spot
+assert r[wd_best]["train"] < 0.9 and r[wd_best]["val"] > r[0.0]["val"] + 0.05     # it gives up wrong labels
+assert r[wd_best]["test"] > r[0.0]["test"] + 0.05                            # and generalizes better
+assert abs(r[wd_best]["test"] - base_best_test) < 0.05                       # "close to early stopping"
+assert r[5e-2]["val"] < r[wd_best]["val"] - 0.1                              # stronger decay underfits
+assert r[1e-2]["mem"] > 0.2 and r[2e-2]["mem"] < 0.25 and r[3e-2]["mem"] < 0.25   # caption: "a good part", "very few"
+assert r[0.1]["train"] < 0.2 and r[0.1]["val"] < 0.2 and r[0.1]["norm"] < 0.1 * r[0.0]["norm"]   # collapse
+assert np.all(np.diff(wd_train[3:]) <= 0.01) and wd_train[3] > wd_train[-1] + 0.5   # from 1e-2 on, it fits less
+assert np.all(np.diff(wd_norm) < 0)                                          # weights shrink steadily
+assert r[0.0]["norm"] > 20 and r[3e-3]["train"] > 0.98 and r[0.1]["train"] < 0.15   # alt text
+```
+
+The picture has three regions. With a weight decay of $10^{-3}$ or less, nothing much changes: the network memorizes every wrong label and ends at about `{python} pct(r[0.0]["val"])` validation accuracy. Between $10^{-2}$ and $3 \times 10^{-2}$, memorizing the exceptions becomes too expensive, and the network gives most of them up. At the value with the best validation accuracy, `{python} f"{wd_best:g}"`, training accuracy drops to `{python} pct(r[wd_best]["train"])` and validation accuracy rises to `{python} pct(r[wd_best]["val"])`. Push harder, and the decay starts to beat the data itself. At $5 \times 10^{-2}$ the network underfits, with `{python} pct(r[5e-2]["val"])` validation accuracy. At 0.1 the decay wins outright: the weights shrink to almost nothing, and the network predicts a single class for every image, `{python} pct(r[0.1]["val"])`. Too much regularization is as bad as too little; it just fails in the other direction.
+
+Tuned, weight decay comes close to what early stopping achieved. The network trained with `weight_decay` set to `{python} f"{wd_best:g}"` ends its 200 epochs at `{python} pct(r[wd_best]["test"])` test accuracy, against `{python} pct(base_best_test)` for the unregularized network stopped early. But notice how narrow the good range is: a factor of three too weak and it barely helps, a factor of three too strong and it underfits. The strength matters as much as the choice of tool, which is why you tune it.
+
+#### Weight decay with Adam is different
+
+For plain SGD, an L2 penalty in the loss and weight decay in the optimizer are the same thing, as @eq-dl-regularization-decay shows. For adaptive optimizers they aren't [@loshchilov2019adamw]. Adam divides each weight's gradient by a running estimate of that gradient's typical size, so every weight takes steps of about the same size, whether its gradients are large or small (@sec-dl-optimization). If the L2 term is part of the gradient, it gets divided too.
+
+Put numbers on it. Suppose two weights both equal 1, the L2 strength is 0.01 and the learning rate is 0.001. Weight A has gradients of typical size 10; weight B, of typical size 0.01. Through Adam's division, the L2 term's pull on A is about $0.001 \times 0.01 / 10 = 10^{-6}$ per step, and on B about $0.001 \times 0.01 / 0.01 = 10^{-3}$. A thousandfold difference, and it means the weights with large gradients, which are often the ones that matter most, are hardly regularized at all.
+
+*Decoupled* weight decay fixes this by shrinking the weights directly, outside Adam's division: every step multiplies every weight by $1 - \eta\lambda$, the same factor for A and B, and then takes Adam's usual step. That's AdamW, `torch.optim.AdamW`. In PyTorch, `torch.optim.Adam(..., weight_decay=...)` is the L2 version, and AdamW (or `Adam(..., decoupled_weight_decay=True)`) is the decoupled one. @sec-generalization-practical explains the same difference.
+
+```{python}
+#| include: false
+np.testing.assert_allclose([0.001 * 0.01 / 10, 0.001 * 0.01 / 0.01], [1e-6, 1e-3])
+assert np.isclose(0.001 * 0.01 / 0.01, 1e-3) and np.isclose((0.001 * 0.01 / 0.01) / (0.001 * 0.01 / 10), 1000)
+assert torch.optim.AdamW(make_net().parameters()).defaults["weight_decay"] == 0.01
+```
+
+#### Is weight decay out of fashion?
+
+You'll sometimes hear that L2 regularization is rarely used in deep learning, because optimizers already prefer small weights on their own, and that dropout has taken over. The first half has a true core: the implicit regularization of @sec-generalization-implicit is real. But the conclusion is out of date. Weight decay is in nearly every modern training recipe, from convolutional networks trained with SGD to large language models trained with AdamW. If anything, it's dropout that has become less universal (@sec-dl-regularization-dropout). L1 penalties, on the other hand, really are rare in networks; @sec-generalization-practical explains why.
+
+The geometric picture from @sec-generalization still applies. @fig-generalization-l1-l2 draws the loss contours and the circle of the L2 penalty: the regularized solution sits where the contours first touch the circle, a compromise between fitting the data and staying small. (The center of the contours is the unregularized minimum, the lowest the training loss can go without the penalty, which isn't necessarily zero.) A network's loss isn't a single bowl, but near any minimum the picture is the same.
+
+::: {.callout-note title="Going deeper: weight decay and BatchNorm" collapse="true"}
+Suppose a layer's output goes straight into a BatchNorm layer, which subtracts the minibatch mean and divides by the minibatch standard deviation (@sec-norm-init). Then multiplying the layer's weights by any positive number changes nothing downstream: the normalization divides it right back out. So the loss doesn't depend on the *size* of those weights, only on their direction, and an L2 penalty on them can't make the network's function any simpler.
+
+It still does something, though. The gradient with respect to such scale-invariant weights is inversely proportional to their size, so as weight decay shrinks them, each step of gradient descent turns their direction more. In effect, weight decay on weights before a BatchNorm layer raises the learning rate [@vanlaarhoven2017l2; @zhang2019three]. This is one reason weight decay still helps in networks full of BatchNorm, and why it interacts so strongly with the learning rate. The scale parameter of the BatchNorm layer itself, on the other hand, does set the size of the output, so decaying it fights the normalization. It's the usual reason to leave normalization parameters out of weight decay.
+:::
+
+### Dropout {#sec-dl-regularization-dropout}
+
+This sounds like an odd idea, and it works. During training, for every example, flip a biased coin for each hidden unit, and switch off the units that lose: set their outputs to zero, as if they weren't there. The next example gets new coin flips, so a different set of units is missing each time. That's *dropout* [@hinton2012improving; @srivastava2014dropout]. @fig-dl-regularization-dropout-net shows it on a small network.
+
+```{python}
+#| label: fig-dl-regularization-dropout-net
+#| echo: false
+#| fig-cap: "Dropout on a small network with two hidden layers. Left: the full network, used at test time. Middle and right: the thinned networks that two training examples might see. Each hidden unit was switched off with probability 0.5 (crossed out), along with all of its connections. Every example gets its own random thinned network."
+#| fig-alt: "Three copies of a network with 3 inputs, two hidden layers of 4 units and 2 outputs, drawn as circles joined by lines. The first copy has every unit and every connection. In the second and third copies, different hidden units are drawn as crossed-out hollow circles, and the lines into and out of them are missing."
+def draw_net(ax, masks, title):
+    """Draw a 3-4-4-2 network; masks[l][j] = 0 marks a dropped unit in hidden layer l."""
+    sizes = [3, 4, 4, 2]
+    keep = [[1] * 3, masks[0], masks[1], [1] * 2]
+    pos = [[(x, (s - 1) / 2 - j) for j in range(s)] for x, s in enumerate(sizes)]
+    for l in range(3):
+        for j, (x0, y0) in enumerate(pos[l]):
+            for k, (x1, y1) in enumerate(pos[l + 1]):
+                if keep[l][j] and keep[l + 1][k]:
+                    ax.plot([x0, x1], [y0, y1], color="0.6", lw=0.6, zorder=1)
+    for l in range(4):
+        for j, (x, y) in enumerate(pos[l]):
+            if keep[l][j]:
+                ax.scatter(x, y, s=120, color=COLORS[0] if 0 < l < 3 else "0.3", zorder=2)
+            else:
+                ax.scatter(x, y, s=120, facecolors="white", edgecolors="0.5", zorder=2)
+                ax.plot([x - 0.12, x + 0.12], [y - 0.25, y + 0.25], color=COLORS[1], lw=1.2, zorder=3)
+                ax.plot([x - 0.12, x + 0.12], [y + 0.25, y - 0.25], color=COLORS[1], lw=1.2, zorder=3)
+    ax.set_title(title, fontsize=7.5)
+    ax.set_xlim(-0.4, 3.4); ax.set_ylim(-2.0, 2.0); ax.axis("off")
+
+fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.2))
+draw_net(axes[0], [[1, 1, 1, 1], [1, 1, 1, 1]], "full network (test time)")
+draw_net(axes[1], [[1, 0, 1, 0], [0, 1, 1, 1]], "training example 1")
+draw_net(axes[2], [[0, 1, 1, 1], [1, 0, 0, 1]], "training example 2")
+plt.show()
+```
+
+The coin is biased by the *dropout rate* $p$, the probability that a unit is switched off; a unit survives with probability $1 - p$. Watch out for the convention. PyTorch's `p`, like this chapter's, is the probability of *dropping* a unit. The main dropout paper uses $p$ for the probability of *keeping* one, as did TensorFlow 1's `keep_prob`, so its recommendation of $p = 0.5$ for hidden units and $p = 0.8$ for inputs means dropping 50% of hidden units and 20% of inputs [@srivastava2014dropout]. As drop rates, values from 0.1 to 0.5 are the usual range; a drop rate as high as 0.8 is rare.
+
+#### How to drop units efficiently
+
+The standard implementation is called *Bernoulli sampling*. For a layer with $m$ units, draw $m$ random numbers $u_1, \dots, u_m$ uniformly between 0 and 1. Unit $j$ is kept if $u_j \geq p$ and dropped otherwise, so it survives with probability exactly $1 - p$. Collect the decisions in a *mask* $\mathbf{r}$ of zeros and ones, and multiply it into the layer's output element by element: $\mathbf{h} \odot \mathbf{r}$. (@sec-dl-regularization-example works one through by hand.)
+
+The mask is drawn afresh for every example on every forward pass. So it isn't one thinned network per minibatch: a minibatch of 32 examples goes through 32 different thinned networks, one each.
+
+#### Training and testing don't match
+
+At test time we want a single, repeatable prediction. With dropout left on, the same image could get two different answers, so dropout is switched off and every unit takes part. But that creates a mismatch.
+
+Take four units that each output 1, all connected with weight 1 to a unit in the next layer. In training, with $p = 0.5$, about half the units survive. Say two do: the next unit receives an input of $1 + 1 = 2$. At test time all four take part, and it receives 4. The network was trained on inputs about half that size, so at test time its next layer sees values it never saw in training.
+
+It's tempting to say that the weights are larger at test time, but they're the same in both phases. What changes is the expected *input* each unit receives. With dropout, unit $j$'s output is $r_j h_j$, where $r_j$ is 1 with probability $1 - p$, so its average over masks is
+
+$$
+\mathbb{E}[r_j h_j] = (1 - p)\, h_j .
+$$
+
+At test time it's $h_j$, larger by a factor of $1/(1 - p)$. There are two ways to remove the mismatch.
+
+1. **Weight scaling (the original method).** Train with plain masks, and at test time multiply every unit's output, or equivalently its outgoing weights, by $1 - p$. In the example, $4 \times 0.5 = 2$, the same as the training average [@srivastava2014dropout].
+2. **Inverted dropout (what PyTorch does).** Scale the survivors *up* during training, by $1/(1 - p)$, and leave the network alone at test time:
+
+$$
+\tilde h_j = \frac{r_j}{1 - p}\, h_j, \qquad
+\mathbb{E}[\tilde h_j] = \frac{(1 - p)\, h_j}{1 - p} = h_j .
+$$ {#eq-dl-regularization-inverted}
+
+   In the example, each surviving unit outputs $1/0.5 = 2$. On average two survive, delivering 4, just like the full network at test time.
+
+Why prefer the inverted version? It's sometimes said to save time at inference, which is when a model is used most. The saving is real but tiny: one multiplication per unit, which you could even fold into the weights once after training. The bigger advantage is that the trained network *is* the inference network, with nothing to remember. You can change the dropout rate, or switch dropout off for one layer, without touching the inference code.
+
+Inverted dropout from scratch, checked against PyTorch's `nn.Dropout`:
+
+```{python}
+#| label: dl-regularization-dropout-scratch
+def dropout(h, p, training=True):
+    """Inverted dropout: zero each entry with probability p, rescale."""
+    if not training or p == 0:
+        return h                               # evaluation: unchanged
+    if p == 1:
+        return torch.zeros_like(h)             # everything dropped
+    keep = (torch.rand_like(h) >= p).float()   # 1 = keep, 0 = drop
+    return h * keep / (1 - p)                  # survivors scaled up
+
+torch.manual_seed(0)
+h = torch.ones(100_000)                        # 100,000 units, all 1
+ours = dropout(h, p=0.3)
+theirs = nn.Dropout(p=0.3)(h)        # a new module is in training mode
+for name, out in [("ours", ours), ("nn.Dropout", theirs)]:
+    print(f"{name:10s}  zeros {(out == 0).float().mean():.3f}  "
+          f"mean {out.mean():.3f}  largest {out.max():.3f}")
+```
+
+```{python}
+#| include: false
+for out in (ours, theirs):
+    assert abs((out == 0).float().mean().item() - 0.3) < 0.005       # about 30% dropped
+    assert abs(out.mean().item() - 1.0) < 0.01                      # the mean is preserved
+    assert torch.allclose(out[out > 0], torch.tensor(1 / 0.7))      # survivors are 1 / (1 - p)
+assert torch.equal(dropout(h, 0.3, training=False), h)
+# Dropout after a ReLU equals dropout before it, for the same mask (ReLU(0) = 0, and ReLU(c x) = c ReLU(x) for c >= 0)
+z_chk = torch.randn(1000)
+mask_chk = (torch.rand(1000) >= 0.5).float() / 0.5
+assert torch.equal(torch.relu(z_chk) * mask_chk, torch.relu(z_chk * mask_chk))
+```
+
+About 30% of the entries are zero, the survivors have become $1/0.7 = 1.429$, and the mean is still about 1, as @eq-dl-regularization-inverted promised.
+
+::: {.callout-tip title="Interview tip: implementing dropout"}
+If you're asked to implement dropout, write the inverted version, and say three things as you go. The mask is drawn afresh for every example on every forward pass. The survivors are divided by $1 - p$, so the expected output doesn't change. And in evaluation mode the function returns its input untouched. Then mention that PyTorch's `p` is the probability of dropping a unit, while the original paper's is the probability of keeping one. That covers most of the follow-ups.
+:::
+
+#### Dropout in PyTorch: `train()`, `eval()` and `no_grad()`
+
+A typical network puts an `nn.Dropout(p)` layer after each hidden layer's activation:
+
+```python
+nn.Sequential(
+    nn.Flatten(),
+    nn.Linear(n_features, n_hidden_1), nn.ReLU(), nn.Dropout(p),
+    nn.Linear(n_hidden_1, n_hidden_2), nn.ReLU(), nn.Dropout(p),
+    nn.Linear(n_hidden_2, n_classes))         # outputs: logits
+```
+
+It has the same shape as this chapter's `make_net`. (`nn.Flatten` turns a 28-by-28 image into a vector of 784 numbers; our digits arrive as vectors already. The last layer outputs *logits*, the raw scores that the loss turns into probabilities.) With a ReLU, it doesn't even matter whether dropout comes before or after the activation, because a ReLU sends zero to zero and commutes with scaling by a positive number.
+
+The layer decides what to do from the mode of the model. `model.train()` puts every layer of the model into training mode, where `nn.Dropout` drops units. `model.eval()` puts every layer into evaluation mode, where `nn.Dropout` does nothing. So a training loop calls `model.train()` before training and `model.eval()` before measuring, as our `train` and `evaluate` functions do. The modes matter for other layers too: in training mode, BatchNorm normalizes with the statistics of the current minibatch, and in evaluation mode with averages saved during training (@sec-norm-init).
+
+`torch.no_grad()` is a different thing, and interviewers like to ask about the difference. It tells PyTorch not to record operations for backpropagation, which saves memory and time when you don't need gradients. It doesn't change what any layer computes. For evaluation you want both: `model.eval()` for the right behavior, and `torch.no_grad()` for speed. (`torch.inference_mode()` is a stricter, slightly faster version of `no_grad` for code that only predicts.)
+
+```{python}
+#| label: dl-regularization-modes
+torch.manual_seed(0)
+net = make_net(p_drop=0.5)
+x = Xte[:1]                                    # one test image
+
+net.train()                                    # training mode
+print("train mode:          same output twice?",
+      torch.equal(net(x), net(x)))
+net.eval()                                     # evaluation mode
+print("eval mode:           same output twice?",
+      torch.equal(net(x), net(x)))
+net.train()
+with torch.no_grad():                # no gradients, but still training
+    print("train mode, no_grad: same output twice?",
+          torch.equal(net(x), net(x)))
+```
+
+```{python}
+#| include: false
+torch.manual_seed(1)
+net_m = make_net(p_drop=0.5)
+net_m.train()
+assert not torch.equal(net_m(x), net_m(x))
+net_m.eval()
+assert torch.equal(net_m(x), net_m(x))
+net_m.train()
+with torch.no_grad():
+    assert not torch.equal(net_m(x), net_m(x))
+```
+
+Only evaluation mode makes the network repeatable. Under `no_grad`, a network left in training mode still drops units at random. Forgetting `model.eval()` is one of the most common bugs in PyTorch code: validation scores come out noisy and too low, and nothing crashes.
+
+#### Why dropout works: an ensemble of thinned networks
+
+There are two classic explanations of why dropout works. The first is that it trains an ensemble.
+
+Each thinned network is a choice, for every droppable unit, of in or out. With $m$ droppable units, that's $2^m$ possible thinned networks: it's the number of units that counts, not the number of layers, and the count doesn't depend on $p$. Our network has two hidden layers of 256 units, so $m = 512$ and there are $2^{512} \approx 1.3 \times 10^{154}$ thinned networks. Training them all separately is out of the question. In our runs, training sees 300 examples per epoch for 200 epochs, 60,000 training passes in all, so at most 60,000 of those networks are ever trained, each on a single example.
+
+What makes it work is that the thinned networks *share their weights*. A connection between two units has the same weight in every thinned network that contains both units. So each training step, on one thinned network, also trains a little of an astronomical number of others. That sharing is what makes the ensemble regularize: each weight has to be useful in a huge variety of company. Compare bagging (@sec-ensembles), which also trains many models on varied data, but each with its own weights.
+
+How do you predict with an ensemble you can't enumerate? An ordinary ensemble averages its members' predicted probabilities. Dropout uses a different average, the *geometric mean*. For $M$ members with predicted probabilities $P_j(y \mid \mathbf{x})$, it's
+
+$$
+\tilde P(y \mid \mathbf{x}) = \prod_{j=1}^{M} P_j(y \mid \mathbf{x})^{1/M}
+= \exp\left(\frac{1}{M}\sum_{j=1}^{M} \log P_j(y \mid \mathbf{x})\right).
+$$ {#eq-dl-regularization-geomean}
+
+In words: average the log-probabilities, then undo the log. One more step is needed. A geometric mean of probability distributions doesn't add up to 1, so you have to renormalize: $P_{\text{ens}}(y \mid \mathbf{x}) = \tilde P(y \mid \mathbf{x}) / \sum_{y'} \tilde P(y' \mid \mathbf{x})$ [@goodfellow2016dl, Section 7.12]. Here $M = 2^m$, one member per mask. (For $p \neq 0.5$, the masks aren't equally likely, and each member's exponent becomes the probability of its mask instead of $1/M$.)
+
+Now the remarkable part: running the full network once with weight scaling approximates this geometric mean of all $2^m$ thinned networks. When the dropped units feed straight into the softmax, it's exact. This is the case for softmax regression with dropout on its inputs, and for a network whose only dropout is on its last hidden layer [@hinton2012improving; @goodfellow2016dl, Section 7.12]. The derivation is short.
+
+::: {.callout-note title="Derivation: weight scaling is exact for softmax regression" collapse="true"}
+Take softmax regression with weights $\mathbf{W}$, biases $\mathbf{b}$ and dropout on the $d$ inputs, so mask $\mathbf{r}$ gives the logits $\mathbf{W}(\mathbf{r} \odot \mathbf{x}) + \mathbf{b}$. Write $\mathbf{w}_k$ for row $k$ of $\mathbf{W}$. For one mask, the log-probability of class $k$ is
+
+$$
+\log P(k \mid \mathbf{x}, \mathbf{r}) = \mathbf{w}_k^\top(\mathbf{r} \odot \mathbf{x}) + b_k - \log Z(\mathbf{r}),
+$$
+
+where $Z(\mathbf{r}) = \sum_{k'} \exp\big(\mathbf{w}_{k'}^\top(\mathbf{r} \odot \mathbf{x}) + b_{k'}\big)$ is the softmax's normalizer. It depends on the mask but not on the class $k$.
+
+Take $p = 0.5$, so all $2^d$ masks are equally likely, and average over them. Each input is kept in exactly half the masks, so the average mask is $\frac{1}{2}\mathbf{1}$, and
+
+$$
+\frac{1}{2^d}\sum_{\mathbf{r}} \log P(k \mid \mathbf{x}, \mathbf{r})
+= \mathbf{w}_k^\top\Big(\tfrac{1}{2}\mathbf{x}\Big) + b_k - C,
+$$
+
+where $C$, the average of $\log Z(\mathbf{r})$, is the same for every class. Exponentiating gives the unnormalized geometric mean, $\tilde P(k \mid \mathbf{x}) = \exp\big(\mathbf{w}_k^\top(\frac{1}{2}\mathbf{x}) + b_k\big)\, e^{-C}$. Renormalizing over $k$ cancels $e^{-C}$:
+
+$$
+P_{\text{ens}}(k \mid \mathbf{x}) = \operatorname{softmax}\Big(\mathbf{W}\big(\tfrac{1}{2}\mathbf{x}\big) + \mathbf{b}\Big)_k .
+$$
+
+That's one pass of the network with its weights halved: weight scaling, exactly. For a general dropout rate, weight each mask by its probability. The average mask becomes $(1 - p)\mathbf{1}$, and the same steps give $\operatorname{softmax}\big(\mathbf{W}((1 - p)\mathbf{x}) + \mathbf{b}\big)$. With inverted dropout, the factor $1 - p$ is already folded in, and the ensemble prediction is the plain network.
+
+The argument needs the mask to enter the log-probabilities *linearly*, so the average can move inside. With dropout on the last hidden layer only, the hidden values are fixed numbers for a given input, so the same derivation applies with the hidden values in place of $\mathbf{x}$. Put dropout on an earlier layer, and a nonlinearity sits between the mask and the softmax, so the average no longer moves inside, and weight scaling becomes an approximation.
+:::
+
+Let's check the exact case by brute force: a softmax regression with 6 inputs and 4 classes, and all $2^6 = 64$ masks.
+
+```{python}
+#| label: dl-regularization-geomean
+torch.manual_seed(0)
+d, K, p = 6, 4, 0.5                     # 6 inputs, 4 classes
+W, b, x6 = torch.randn(K, d), torch.randn(K), torch.randn(d)
+
+# All 2^6 = 64 masks, one per row
+masks = torch.tensor(list(itertools.product([0.0, 1.0], repeat=d)))
+log_probs = torch.log_softmax((masks * x6) @ W.T + b, dim=1)
+
+# Geometric mean: average the log-probabilities, then renormalize
+# (softmax exponentiates, then divides by the sum)
+ensemble = torch.softmax(log_probs.mean(dim=0), dim=0)
+scaled = torch.softmax(W @ ((1 - p) * x6) + b, dim=0)   # one pass
+print("geometric mean of 64 networks:", ensemble.numpy().round(4))
+print("one pass with scaled weights: ", scaled.numpy().round(4))
+```
+
+```{python}
+#| include: false
+assert torch.allclose(ensemble, scaled, atol=1e-6)
+# The arithmetic mean of the 64 networks is a different, nearby distribution
+arith = torch.softmax((masks * x6) @ W.T + b, dim=1).mean(dim=0)
+assert not torch.allclose(arith, scaled, atol=1e-3)
+# With p = 0.3, weighting each mask by its probability gives softmax(W (0.7 x) + b)
+w_mask = torch.prod(torch.where(masks == 1, 0.7, 0.3), dim=1)
+geo_w = torch.softmax((w_mask[:, None] * torch.log_softmax((masks * x6) @ W.T + b, dim=1)).sum(0), dim=0)
+assert torch.allclose(geo_w, torch.softmax(W @ (0.7 * x6) + b, dim=0), atol=1e-6)
+assert np.isclose(2.0 ** 512, 1.34e154, rtol=0.01) and 200 * 300 == 60_000
+```
+
+The two agree to every printed digit. For a deep network with dropout on several layers, weight scaling is an approximation, but a good one. Srivastava and colleagues found that averaging the predictions of about 50 randomly thinned networks matched weight scaling on handwritten digits, and more samples beat it only slightly [@srivastava2014dropout]. We can check the same thing on our mislabeled digits. `mc_dropout` runs a network $T$ times with its dropout layers left on, so each pass is a different thinned network, and returns the average and the spread of the predicted probabilities:
+
+```{python}
+#| label: dl-regularization-mc-check
+def mc_dropout(net, X, T=100):
+    """T passes with only dropout active; mean and spread of probs."""
+    net.eval()
+    for module in net.modules():
+        if isinstance(module, nn.Dropout):
+            module.train()                    # dropout back on
+    with torch.no_grad():
+        probs = torch.stack([F.softmax(net(X), dim=1)
+                             for _ in range(T)])
+    net.eval()                                # everything off again
+    return probs.mean(dim=0), probs.std(dim=0)
+
+drop_net, drop_best, drop_hist = train(p_drop=0.5)
+torch.manual_seed(1)
+mean_p, spread = mc_dropout(drop_net, Xte)    # 100 thinned networks
+with torch.no_grad():
+    one_pass = F.softmax(drop_net(Xte), dim=1)   # dropout off
+for name, P in [("100 thinned networks", mean_p),
+                ("one pass, dropout off", one_pass)]:
+    acc = (P.argmax(dim=1) == yte).float().mean()
+    print(f"{name:22s} test accuracy {acc:.3f}")
+same = (mean_p.argmax(dim=1) == one_pass.argmax(dim=1)).float().mean()
+print(f"same predicted digit for {same:.1%} of the test images")
+```
+
+```{python}
+#| include: false
+drop_tr_loss, drop_tr_acc = curves(drop_hist, "train")
+drop_va_loss, drop_va_acc = curves(drop_hist, "val")
+drop_stop = int(np.argmin(drop_va_loss))
+drop_final_test, drop_best_test = test_acc(drop_net), test_acc(drop_best)
+mc_acc = (mean_p.argmax(1) == yte).float().mean().item()
+scaled_acc = (one_pass.argmax(1) == yte).float().mean().item()
+mc_agree = same.item()
+```
+
+```{python}
+#| include: false
+assert abs(mc_acc - scaled_acc) < 0.02 and mc_agree > 0.95        # weight scaling ~ averaging 100 networks
+drop_fit90, base_fit90 = int(np.argmax(drop_tr_acc >= 0.9)) + 1, int(np.argmax(base_tr_acc >= 0.9)) + 1
+assert drop_final_test > base_final_test + 0.02                   # dropout helps at the end of training
+assert drop_fit90 > 1.3 * base_fit90                              # and slows down memorization
+assert drop_tr_acc[-1] > 0.9                                      # but given long enough, it still memorizes
+```
+
+The two predict the same digit for almost every test image, and their accuracies are within a point: `{python} pct(mc_acc, 1)` for the average of 100 thinned networks, `{python} pct(scaled_acc, 1)` for the single pass. One forward pass buys almost all the benefit of the ensemble.
+
+#### Why dropout works: no unit can rely on another
+
+The second explanation is about *co-adaptation*. In an ordinary network, a unit can learn to fix the particular mistakes of another unit. Pairs and groups of units then work only together, a fragile arrangement that fits the training data, quirks and all, but doesn't carry over to new data. With dropout, any partner might be missing on any example, so each unit has to be useful on its own, alongside many different random sets of others [@hinton2012improving; @srivastava2014dropout].
+
+A unit can't afford to put a big weight on one input that might vanish, so it spreads its weight over many. That looks like an L2 penalty, pushing toward smaller, more evenly spread weights. For linear models the resemblance can be made exact: dropout on the inputs of linear regression is, on average, ridge regression with a separate penalty for each weight (see the box). For logistic regression and other generalized linear models (@sec-linear-models), it's approximately an L2 penalty that adapts to the data, penalizing each weight according to how large its input values are, weighted by how uncertain the model's predictions are [@wager2013dropout]. Dropout doesn't make the weights sparse, though; it spreads them out (@sec-generalization-practical).
+
+A third, simpler view: dropout injects noise into the hidden units, and a network that has to give the right answer despite that noise can't depend on finely tuned activations. It's augmentation applied inside the network rather than to its inputs.
+
+::: {.callout-note title="Going deeper: dropout in linear regression is ridge regression" collapse="true"}
+Take linear regression with inverted dropout on the inputs: the prediction is $\hat y = \sum_j w_j \frac{r_j}{1 - p} x_j$, with each $r_j$ equal to 1 with probability $1 - p$. For one example, the expected squared error splits into a squared bias and a variance, as in @sec-generalization-bias-variance:
+
+$$
+\mathbb{E}_{\mathbf{r}}\big[(y - \hat y)^2\big] = \big(y - \mathbb{E}[\hat y]\big)^2 + \operatorname{Var}(\hat y)
+= \big(y - \mathbf{w}^\top\mathbf{x}\big)^2 + \frac{p}{1 - p}\sum_j w_j^2 x_j^2 .
+$$
+
+The mean of $\hat y$ is $\mathbf{w}^\top\mathbf{x}$ by @eq-dl-regularization-inverted. For the variance, each term $w_j \frac{r_j}{1 - p} x_j$ is independent of the others and has variance $w_j^2 x_j^2 \cdot \frac{p(1 - p)}{(1 - p)^2} = \frac{p}{1 - p} w_j^2 x_j^2$, using the variance $p(1 - p)$ of a 0/1 variable. Summing over the training examples gives
+
+$$
+\lVert \mathbf{y} - \mathbf{X}\mathbf{w} \rVert_2^2 + \frac{p}{1 - p}\sum_{j} \Big(\sum_i \big(x_j^{(i)}\big)^2\Big) w_j^2 .
+$$
+
+It's ridge regression, except that each weight's penalty is scaled by the sum of squares of its input column: features with large values are penalized more. Srivastava and colleagues derive the same result for the original, non-inverted form [@srivastava2014dropout, Section 9.1]. The strength $p/(1 - p)$ is 1 at $p = 0.5$ and grows quickly after that: 4 at $p = 0.8$.
+:::
+
+```{python}
+#| include: false
+# The box's identity, checked exactly by enumerating all 2^3 masks for each example
+rng_lr = np.random.default_rng(0)
+X_lr, y_lr, w_lr = rng_lr.normal(size=(20, 3)), rng_lr.normal(size=20), rng_lr.normal(size=3)
+p_lr = 0.3
+expected = 0.0
+for mask in itertools.product([0, 1], repeat=3):
+    m = np.array(mask)
+    prob = np.prod(np.where(m == 1, 1 - p_lr, p_lr))
+    expected += prob * np.sum((y_lr - X_lr @ (w_lr * m / (1 - p_lr))) ** 2)
+ridge_form = np.sum((y_lr - X_lr @ w_lr) ** 2) + p_lr / (1 - p_lr) * np.sum((X_lr ** 2).sum(axis=0) * w_lr ** 2)
+assert np.isclose(expected, ridge_form)
+assert 0.5 / (1 - 0.5) == 1 and np.isclose(0.8 / (1 - 0.8), 4)
+```
+
+#### Using dropout well
+
+**Where.** After the activation of a hidden layer, as in the listing above, and not on the output logits. Dropout on the inputs is less common, and gentler when used: the original papers dropped 20% of input pixels.
+
+**How much.** Start around 0.5 for large fully connected layers and lower, 0.1 to 0.3, elsewhere. It also makes sense to give different layers different rates, according to their number of units: a layer with 1,000 units can lose half of them and still carry plenty of information, while one with 16 can't. Transformers typically use 0.1, on the output of each sub-layer and often on the attention weights too [@vaswani2017attention; @devlin2019bert].
+
+**When.** Two rules of thumb. Don't use dropout if the network isn't overfitting: it only makes training noisier. And it's better to make the network bigger until it overfits and then add dropout than to start small. Srivastava and colleagues put a number on the second rule: if $u$ units in a layer work best without dropout, give it at least $u/(1 - p)$ units with dropout [@srivastava2014dropout, Appendix A.1].
+
+**The cost.** Dropout makes each update noisier, so training takes longer: two to three times as long, in the original paper's experience [@srivastava2014dropout]. In our runs, the network with dropout 0.5 needs `{python} drop_fit90` epochs to fit 90% of its training labels, against `{python} base_fit90` without dropout.
+
+**What it buys.** In this run, dropout 0.5 lifts the test accuracy at the end of training from `{python} pct(base_final_test)` to `{python} pct(drop_final_test)`. It slows the memorization of the wrong labels without stopping it: given 200 epochs, training accuracy still reaches `{python} pct(drop_tr_acc[-1])`. With early stopping on top, this run reaches `{python} pct(drop_best_test)`; @sec-dl-regularization-together compares all the tools, averaged over three random starts.
+
+**Where it's used less.** In convolutional layers, plain dropout does little, because neighboring pixels of a feature map are so alike that a dropped value can be read off from its neighbors. *Spatial dropout* drops whole feature maps instead [@tompson2015spatialdropout]. Many modern convolutional networks use BatchNorm and no dropout at all, except perhaps just before the final classifier: the original ResNets used none [@he2016resnet]. Mixing the two takes care. Dropout changes the variance of a unit's output between training and evaluation, while a BatchNorm layer after it keeps using the variance it saw in training, so the recommendation is to put dropout after the last BatchNorm layer [@li2019understanding]. And some very large language models are pretrained with no dropout at all; PaLM was, though it usually used dropout of 0.1 for fine-tuning [@chowdhery2023palm]. With a few passes over an enormous dataset, there's little overfitting for dropout to fight.
+
+::: {.callout-note title="Going deeper: Monte Carlo dropout" collapse="true"}
+Weight scaling gives one prediction. If you instead leave dropout *on* at test time and run the same input through the network $T$ times, you get $T$ different predictions, one per thinned network. Their arithmetic average estimates the ensemble's averaged prediction (the ordinary mean, not the geometric mean from earlier), and their spread is a measure of the network's uncertainty. Gal and Ghahramani showed that this procedure, called *MC dropout*, approximates Bayesian inference in a particular probabilistic model [@gal2016dropout]. It's a cheap way to get uncertainty estimates from any network trained with dropout.
+
+The `mc_dropout` function above does this in PyTorch: it puts the model in evaluation mode and then switches only the dropout layers back to training mode, so that other layers, such as BatchNorm, stay in evaluation mode. Its second output is the spread:
+
+```{python}
+#| label: dl-regularization-mc-spread
+pred = mean_p.argmax(dim=1)                   # the ensemble's answer
+right = pred == yte
+# Spread of the predicted digit's probability over the 100 passes
+s = spread[torch.arange(len(yte)), pred]
+print(f"average spread when right: {s[right].mean():.2f}, "
+      f"when wrong: {s[~right].mean():.2f}")
+```
+
+```{python}
+#| include: false
+assert s[~right].mean() > 1.2 * s[right].mean()        # MC dropout: wrong answers are less certain
+```
+
+On the dropout network above, the predicted digit's probability varies more from pass to pass when the network's answer is wrong. It's the behavior you'd want from an uncertainty measure.
+:::
+
+::: {.callout-note title="Going deeper: relatives of dropout" collapse="true"}
+The idea of training random sub-networks has several variants.
+
+- **DropConnect** drops individual weights instead of units' outputs [@wan2013regularization].
+- **Spatial dropout** drops whole feature maps of a convolutional layer [@tompson2015spatialdropout].
+- **Stochastic depth** drops whole residual blocks at random during training, so very deep residual networks train as if they were shallower, and uses all of them at test time [@huang2016deep].
+- **Attention dropout**, in transformers, drops entries of the attention weights.
+:::
+
+### How the pieces fit together {#sec-dl-regularization-together}
+
+We've now met the main tools one at a time. @fig-dl-regularization-together puts their training curves side by side, on the same mislabeled digits.
+
+```{python}
+#| include: false
+mild = dict(augment=random_affine, p_drop=0.2, weight_decay=3e-3)
+strong = dict(augment=random_affine, p_drop=0.5, weight_decay=wd_best)
+mild_net, mild_best, mild_hist = train(**mild)
+strong_net, strong_best, strong_hist = train(**strong)
+panel_runs = [("nothing", base_hist, base_net),
+              (f"weight decay {wd_best:g}", wd_runs[wd_best]["hist"], None),
+              ("dropout 0.5", drop_hist, drop_net),
+              ("augmentation", aug_hist, aug_net),
+              ("all three, mild", mild_hist, mild_net),
+              ("all three, strong", strong_hist, strong_net)]
+```
+
+```{python}
+#| label: fig-dl-regularization-together
+#| echo: false
+#| fig-cap: "Training accuracy (against the given labels, 25% of them wrong) and validation accuracy for the same network with different regularizers, one run each. The dotted line in each panel marks the epoch with the lowest validation loss, the checkpoint early stopping would keep. With nothing, training accuracy reaches 100% and validation accuracy sags. Each regularizer slows or stops the memorization of the wrong labels and keeps validation accuracy higher. Mild settings of all three combined do best. The same three at full strength underfit: training and validation accuracy both stay low."
+#| fig-alt: "A grid of six small line plots of accuracy against epoch, titled nothing, weight decay, dropout 0.5, augmentation, all three mild, and all three strong. In the first, training accuracy climbs to 1.0 while validation accuracy peaks early and sags to about 0.78. With weight decay and with augmentation, training accuracy levels off well below 1.0 and validation accuracy stays higher. With dropout, training accuracy rises more slowly toward 1.0. With all three mild, training accuracy stays near 0.75 and validation accuracy is the highest, around 0.9. With all three strong, training accuracy never rises far above 0.6, and validation accuracy stays well below the mild combination's."
+fig, axes = plt.subplots(2, 3, figsize=(7.0, 4.0), sharex=True, sharey=True)
+for ax, (title, hist, _) in zip(axes.ravel(), panel_runs):
+    _, tr = curves(hist, "train")
+    va_loss_panel, va = curves(hist, "val")
+    ax.plot(np.arange(1, len(tr) + 1), tr, color=COLORS[0], lw=1, label="training (given labels)")
+    ax.plot(np.arange(1, len(va) + 1), va, color=COLORS[1], lw=1, label="validation")
+    ax.axvline(int(np.argmin(va_loss_panel)) + 1, color="black", ls=":", lw=0.8)   # the best checkpoint
+    ax.set_title(title, fontsize=7.5)
+    ax.set_ylim(0, 1.03)
+for ax in axes[1]:
+    ax.set_xlabel("epoch")
+for ax in axes[:, 0]:
+    ax.set_ylabel("accuracy")
+axes[0, 0].legend(frameon=False, fontsize=6.5, loc="lower right")
+plt.show()
+```
+
+Each tool attacks the same problem from a different side. Weight decay makes large weights expensive, so memorizing an exception costs more than it gains. Augmentation makes each wrong label harder to memorize, because its image never looks quite the same twice. Dropout makes every unit unreliable, so the network can't build a fragile special case for each exception. To compare them fairly, let's train each setting from three different random starts and average the test accuracy, both after 200 epochs and at the checkpoint with the lowest validation loss:
+
+```{python}
+#| label: dl-regularization-compare
+configs = {
+    "nothing": {},
+    f"weight decay {wd_best:g}": dict(weight_decay=wd_best),
+    "dropout 0.5": dict(p_drop=0.5),
+    "augmentation": dict(augment=random_affine),
+    "label smoothing 0.1": dict(smoothing=0.1),
+    "all three, mild": mild,      # augment, dropout 0.2, wd 3e-3
+    "all three, strong": strong,  # augment, dropout 0.5, best wd
+}
+results = {}
+print(f"{'':22s} {'after 200 epochs':>17s} {'best checkpoint':>16s}")
+for name, options in configs.items():
+    runs = [train(seed=seed, **options) for seed in range(3)]
+    final = np.mean([evaluate(net, Xte, yte)[1] for net, _, _ in runs])
+    best = np.mean([evaluate(b, Xte, yte)[1] for _, b, _ in runs])
+    results[name] = (final, best)
+    print(f"{name:22s} {final:17.3f} {best:16.3f}")
+```
+
+```{python}
+#| include: false
+res = {k: dict(final=v[0], best=v[1]) for k, v in results.items()}
+singles = [f"weight decay {wd_best:g}", "dropout 0.5", "augmentation"]
+assert all(res[k]["final"] > res["nothing"]["final"] + 0.03 for k in singles)     # each one helps at the end
+assert abs(res["label smoothing 0.1"]["final"] - res["nothing"]["final"]) < 0.05   # label smoothing barely
+assert res["all three, mild"]["final"] > max(res[k]["final"] for k in singles) + 0.01   # mild combo: best at the end
+assert res["all three, mild"]["best"] > max(res[k]["best"] for k in singles + ["nothing"]) - 0.01   # and at its best
+assert res["augmentation"]["best"] > max(res[k]["best"] for k in singles[:2] + ["nothing", "label smoothing 0.1"])
+assert res["all three, strong"]["final"] < res["all three, mild"]["final"] - 0.1   # too much: underfits
+assert max(res["all three, strong"].values()) < res["nothing"]["best"]           # worse than just stopping early
+assert res["nothing"]["best"] > res["nothing"]["final"] + 0.07                     # early stopping alone helps a lot
+# "less sensitive to when you stop": the mild combination loses far less between its best checkpoint and the end
+assert res["all three, mild"]["best"] - res["all three, mild"]["final"] < res["nothing"]["best"] - res["nothing"]["final"] - 0.05
+assert aug_best_test > max(base_best_test, drop_best_test, wd_runs[wd_best]["best_test"])   # the seed-0 claim above
+# The figure's alt text
+_, tr_mild = curves(mild_hist, "train"); _, va_mild = curves(mild_hist, "val")
+_, tr_strong = curves(strong_hist, "train"); _, va_strong = curves(strong_hist, "val")
+assert tr_mild[-1] < 0.85 and va_mild[-1] > 0.85 and tr_strong.max() < 0.7 and va_strong.max() < va_mild.max() - 0.05
+```
+
+These are averages over three random starts, which vary the initial weights, the order of the minibatches and the augmentations, so they differ by a point or two from the single runs quoted earlier in the chapter. One caution: the "mild" settings were picked by hand while building this example, not tuned on the validation set, so treat their numbers as an illustration rather than a tuned result. Four lessons stand out.
+
+1. **Early stopping is the cheapest big win.** Even with no other regularization, the best checkpoint beats the final network by `{python} pts(res["nothing"]["best"] - res["nothing"]["final"])` points of test accuracy. Whatever else you use, keep the checkpoint with the best validation score.
+2. **Every tool helps at the end of training, but by different amounts.** Weight decay, dropout and augmentation all lift the final accuracy above the unregularized network's `{python} pct(res["nothing"]["final"])`. Label smoothing barely moves it (`{python} pct(res["label smoothing 0.1"]["final"])`): it makes the network less confident, but it doesn't stop it memorizing the wrong labels. Augmentation, combined with early stopping, gives the best single-tool result, `{python} pct(res["augmentation"]["best"])`.
+3. **Mild settings combine well.** Augmentation with gentle dropout (0.2) and gentle weight decay ($3 \times 10^{-3}$) reaches `{python} pct(res["all three, mild"]["final"])` after 200 epochs, the best final result of all, and `{python} pct(res["all three, mild"]["best"])` at its best checkpoint. A well-regularized network is also less sensitive to *when* you stop, which makes it easier to train.
+4. **Regularizers add up, and too much underfits.** The same three tools at full strength, augmentation with dropout 0.5 and the best weight decay from the sweep, reach only `{python} pct(res["all three, strong"]["final"])`: worse than doing nothing and stopping early. When you combine tools, tune them together, and expect each to need a lighter touch than it did alone.
+
+Normalization layers, the last item on the list of regularizing tools in @sec-generalization-practical, play a smaller part. BatchNorm normalizes each unit with the mean and variance of the current minibatch, so an example's normalized value depends slightly on which other examples happen to share its minibatch. That randomness acts like a mild version of dropout's noise, and it shrinks as the minibatches grow. Its inventors found that a network with BatchNorm needs less dropout, or none [@ioffe2015batchnorm]. LayerNorm, which normalizes each example on its own, has no such noise. Mostly, though, normalization layers help optimization: they let you train deep networks at all, and at higher learning rates, which is itself a mild regularizing force. @sec-norm-init covers them.
+
+Here's what each tool does to the training curves, the view you'll have when you're deciding what to try next:
+
+| Tool | What it changes | What you see in the curves |
+|---|---|---|
+| more data | the training set | a higher validation curve |
+| augmentation | the inputs, randomly | lower training accuracy, higher validation accuracy, a later peak |
+| label smoothing | the targets | lower confidence; little change in accuracy |
+| mixup, CutMix | inputs and targets | training accuracy no longer meaningful |
+| early stopping | when training ends | training stops near the validation peak |
+| weight decay | the size of the weights | slower memorization; too much, and both curves drop |
+| dropout | the network, randomly | noisier, slower training; a smaller gap |
+| normalization layers | the scale of activations | faster, steadier training |
+
+::: {.callout-note title="Going deeper: averaging networks" collapse="true"}
+An ensemble of independently trained networks, with the same architecture but different random starts, averages away much of the variance a single run carries, at $k$ times the cost of training and prediction (@sec-ensembles). Two cheaper relatives average the *weights* of a single run instead of the predictions of many. An exponential moving average of the weights, updated after every step, smooths out the noise of the last stretch of SGD updates. *Stochastic weight averaging* (SWA) averages snapshots of the weights taken over the end of training, usually with a constant or cyclical learning rate, and finds solutions that generalize better than the last snapshot alone [@izmailov2018averaging]. Averaging weights only works within one run, where the snapshots stay close together: two independently trained networks can order their hidden units differently, so their weights can't be averaged. In PyTorch, both averages live in `torch.optim.swa_utils`: `AveragedModel` keeps the running average (pass `multi_avg_fn=get_ema_multi_avg_fn(0.999)` for an exponential moving average), and `update_bn` recomputes BatchNorm's statistics for the averaged weights.
+:::
+
+Typical recipes differ by setting.
+
+- **Image classification with a convolutional network:** augmentation (random crops and flips, plus stronger policies such as RandAugment, mixup or CutMix for long training runs), weight decay that skips biases and normalization parameters, label smoothing of 0.1 [@he2019bag], BatchNorm, and little or no dropout.
+- **Transformers:** AdamW with weight decay is the usual optimizer today; dropout of about 0.1 and label smoothing of 0.1 for translation go back to the original transformer [@vaswani2017attention]. Large language-model pretraining often drops the dropout and relies on the sheer amount of data.
+- **Fine-tuning a pretrained model on a small dataset:** a small learning rate, a few epochs, early stopping on validation, modest weight decay, and augmentation where the data allows it (@sec-cnn, @sec-pretrained-lms).
+- **A small fully connected network on tabular data:** dropout, weight decay and early stopping. Also try gradient-boosted trees, which often win on tabular data (@sec-ensembles).
+
+In every setting, the order of work is the same: get a network that can overfit, then regularize it until it stops, watching the validation curve all the way.
+
+## Worked example {#sec-dl-regularization-example}
+
+Three small calculations from this chapter, by hand, then checked in code.
+
+**1. Inverted dropout on five units.** A hidden layer outputs $\mathbf{h} = (2, 1, 3, 0.5, 4)$, and the dropout rate is $p = 0.5$. We draw five uniform random numbers, $(0.1, 0.4, 0.8, 0.5, 0.9)$. A unit is kept when its number is at least $p$, so the mask is $\mathbf{r} = (0, 0, 1, 1, 1)$. (The fourth draw is exactly 0.5, which counts as kept.) Inverted dropout multiplies the survivors by $1/(1 - p) = 2$:
+
+$$
+\tilde{\mathbf{h}} = \frac{\mathbf{h} \odot \mathbf{r}}{1 - p} = \frac{(0,\ 0,\ 3,\ 0.5,\ 4)}{0.5} = (0,\ 0,\ 6,\ 1,\ 8).
+$$
+
+Suppose the next unit adds up its inputs with weights of 1. On this draw it receives $0 + 0 + 6 + 1 + 8 = 15$. Averaged over all $2^5 = 32$ equally likely masks, each unit contributes $h_j$, so it receives $2 + 1 + 3 + 0.5 + 4 = 10.5$ on average. At test time, with dropout off, it receives exactly 10.5. Any single draw can be far from the average, which is the noise dropout injects, but on average training and test agree.
+
+**2. Label smoothing on three classes.** A network outputs the logits $(2, 0.5, -1)$ for an example of the first class, and we smooth with $\varepsilon = 0.1$. The softmax gives
+
+$$
+\hat{\mathbf{p}} = \frac{(e^{2},\ e^{0.5},\ e^{-1})}{e^{2} + e^{0.5} + e^{-1}} = \frac{(7.389,\ 1.649,\ 0.368)}{9.406} = (0.786,\ 0.175,\ 0.039).
+$$
+
+With a hard target, the loss is $-\log 0.786 = 0.241$. The smoothed target, from @eq-dl-regularization-smoothing, is $1 - 0.1 + 0.1/3 = 0.9333$ for the first class (index 0 in the code) and $0.1/3 = 0.0333$ for each of the others. The smoothed loss is
+
+$$
+0.9333 \times 0.241 + 0.0333 \times (-\log 0.175) + 0.0333 \times (-\log 0.039) = 0.225 + 0.058 + 0.108 = 0.391 .
+$$
+
+The smoothed loss is higher than the hard one: the two small terms charge the network for giving the other classes so little probability. The best possible logit gap here is $\log(0.9333/0.0333) = \log 28 \approx 3.33$.
+
+**3. From $\lambda$ to `weight_decay`, with and without momentum.** With @eq-dl-regularization-l2, $\lambda = 0.75$ and $n = 300$ training examples, each weight's gradient gets an extra $\frac{2\lambda}{n} W = 0.005\, W$. So the matching PyTorch setting is `weight_decay=0.005`. With a learning rate of 0.02 and plain SGD, each step multiplies the weights by $1 - 0.02 \times 0.005 = 0.9999$, and 2,000 steps compound that to $0.9999^{2000} \approx e^{-0.2} = 0.82$. With momentum 0.9, each step shrinks them about ten times as much, by $0.02 \times 0.005 / (1 - 0.9) = 0.1\%$, and 2,000 steps leave $0.999^{2000} \approx e^{-2} = 0.14$ of a weight the data doesn't defend.
+
+```{python}
+#| label: dl-regularization-worked
+# 1. Inverted dropout on five units, with these five draws
+h5 = torch.tensor([2.0, 1.0, 3.0, 0.5, 4.0])
+u = torch.tensor([0.1, 0.4, 0.8, 0.5, 0.9])
+p = 0.5
+mask = (u >= p).float()
+print("mask:", mask.tolist())
+print("output:", (h5 * mask / (1 - p)).tolist())
+all_masks = torch.tensor(list(itertools.product([0.0, 1.0], repeat=5)))
+print("average input to the next unit over all 32 masks:",
+      (all_masks * h5 / (1 - p)).sum(dim=1).mean().item())
+
+# 2. Label smoothing on three classes
+z = torch.tensor([[2.0, 0.5, -1.0]])
+print("softmax:", torch.softmax(z, dim=1).numpy().round(3),
+      " hard loss: %.3f" % F.cross_entropy(z, torch.tensor([0])),
+      " smoothed: %.3f" % F.cross_entropy(z, torch.tensor([0]),
+                                          label_smoothing=0.1))
+
+# 3. lambda = 0.75 as PyTorch's weight_decay, then 2,000 steps on
+#    a weight that only the decay acts on (its data gradient is 0)
+lam, n = 0.75, 300
+wd = 2 * lam / n
+for momentum in (0.0, 0.9):
+    w = torch.nn.Parameter(torch.ones(1))
+    opt = torch.optim.SGD([w], lr=0.02, momentum=momentum,
+                          weight_decay=wd)
+    for _ in range(2000):
+        w.grad = torch.zeros(1)        # no pull from the data
+        opt.step()
+    print(f"weight_decay {wd:g}, momentum {momentum}: "
+          f"the weight shrinks to {w.item():.2f}")
+```
+
+```{python}
+#| include: false
+assert mask.tolist() == [0.0, 0.0, 1.0, 1.0, 1.0] and (h5 * mask / (1 - p)).tolist() == [0.0, 0.0, 6.0, 1.0, 8.0]
+assert (h5 * mask / (1 - p)).sum().item() == 15.0
+assert np.isclose((all_masks * h5 / (1 - p)).sum(dim=1).mean().item(), 10.5)
+np.testing.assert_allclose(torch.softmax(z, dim=1).numpy(), [[0.786, 0.175, 0.039]], atol=5e-4)
+np.testing.assert_allclose([np.exp(2), np.exp(0.5), np.exp(-1), np.exp(2) + np.exp(0.5) + np.exp(-1)],
+                           [7.389, 1.649, 0.368, 9.406], atol=5e-4)
+np.testing.assert_allclose(F.cross_entropy(z, torch.tensor([0])).item(), 0.241, atol=5e-4)
+np.testing.assert_allclose(F.cross_entropy(z, torch.tensor([0]), label_smoothing=0.1).item(), 0.391, atol=5e-4)
+np.testing.assert_allclose([0.9 + 0.1 / 3, 0.1 / 3], [0.9333, 0.0333], atol=5e-5)
+np.testing.assert_allclose([0.9333 * 0.241, 0.0333 * -np.log(0.175), 0.0333 * -np.log(0.039)], [0.225, 0.058, 0.108], atol=5e-4)
+np.testing.assert_allclose(np.log((0.9 + 0.1 / 3) / (0.1 / 3)), np.log(28), rtol=1e-12)
+np.testing.assert_allclose(np.log(28), 3.33, atol=5e-3)
+assert np.isclose(2 * lam / n, 0.005) and np.isclose(1 - 0.02 * 0.005, 0.9999)
+np.testing.assert_allclose([(1 - 0.02 * 0.005) ** 2000, np.exp(-0.2)], [0.82, 0.82], atol=0.005)
+np.testing.assert_allclose([0.02 * 0.005 / (1 - 0.9), 0.999 ** 2000, np.exp(-2)], [0.001, 0.14, 0.14], atol=0.005)
+assert 0.12 < w.item() < 0.16                                     # momentum 0.9: close to e^-2
+w_plain = torch.nn.Parameter(torch.ones(1))
+opt_plain = torch.optim.SGD([w_plain], lr=0.02, weight_decay=wd)
+for _ in range(2000):
+    w_plain.grad = torch.zeros(1)
+    opt_plain.step()
+assert np.isclose(w_plain.item(), 0.9999 ** 2000, rtol=1e-3)       # plain SGD: exactly (1 - lr wd)^steps
+```
+
+## In code {#sec-dl-regularization-code}
+
+### The training loop behind every experiment
+
+Every experiment in this chapter used the same few functions. The listings assume these imports:
+
+```{python}
+#| label: dl-regularization-imports-listing
+#| eval: false
+import copy
+import itertools
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from sklearn.datasets import load_digits
+from sklearn.model_selection import train_test_split
+```
+
+First, the data: 300 training, 500 validation and 997 test images, with 75 training labels deliberately wrong.
+
+```{python}
+#| label: dl-regularization-data-listing
+#| eval: false
+# 1,797 images of handwritten digits, 8 x 8 pixels, values 0 to 16
+X_all, y_all = load_digits(return_X_y=True)
+X_all = (X_all / 16).astype(np.float32)          # pixels from 0 to 1
+
+# 300 training, 500 validation and 997 test images
+X_tr, X_rest, y_tr, y_rest = train_test_split(
+    X_all, y_all, train_size=300, stratify=y_all, random_state=0)
+X_va, X_te, y_va, y_te = train_test_split(
+    X_rest, y_rest, train_size=500, stratify=y_rest, random_state=0)
+
+# Give 75 training images (a quarter) a wrong label: adding 1 to 9
+# and wrapping around past 9 always lands on a different digit
+rng = np.random.default_rng(0)
+bad = rng.choice(len(y_tr), size=75, replace=False)
+y_given = y_tr.copy()
+y_given[bad] = (y_tr[bad] + rng.integers(1, 10, size=75)) % 10
+
+# The same data as PyTorch tensors (X_tr is NumPy, Xtr is a tensor);
+# class labels must be integers
+Xtr, Xva, Xte = (torch.tensor(a) for a in (X_tr, X_va, X_te))
+ytr, yva, yte = (torch.tensor(a) for a in (y_given, y_va, y_te))
+```
+
+Then the network and the training loop. `make_net` builds the network, with a dropout layer after each hidden layer's activation. `evaluate` measures loss and accuracy in evaluation mode, without gradients. `train` trains a fresh network with any combination of the chapter's regularizers: dropout through `p_drop`, weight decay through the optimizer, augmentation through a function applied to each minibatch, and label smoothing through the loss. It also keeps the books for early stopping: it keeps a copy of the weights with the lowest validation loss, and stops after `patience` epochs without a new low if you ask it to. The `watch` argument adds extra datasets to measure each epoch, which is how @fig-dl-regularization-memorize tracked the mislabeled images.
+
+```{python}
+#| label: dl-regularization-loop-listing
+#| eval: false
+def make_net(p_drop=0.0, width=256):
+    """An MLP: 64 pixels in, two hidden layers, 10 logits out."""
+    return nn.Sequential(
+        nn.Linear(64, width), nn.ReLU(), nn.Dropout(p_drop),
+        nn.Linear(width, width), nn.ReLU(), nn.Dropout(p_drop),
+        nn.Linear(width, 10))
+
+def evaluate(net, X, y):
+    """Return (loss, accuracy) of net on X, y with dropout off."""
+    net.eval()                       # evaluation mode: no dropout
+    with torch.no_grad():            # no gradients needed here
+        logits = net(X)
+        loss = F.cross_entropy(logits, y).item()
+        acc = (logits.argmax(dim=1) == y).float().mean().item()
+    return loss, acc
+
+def train(p_drop=0.0, weight_decay=0.0, augment=None, smoothing=0.0,
+          epochs=200, patience=None, seed=0, X=Xtr, y=ytr, watch=None):
+    """Train a fresh network; return it, its best copy, its history."""
+    torch.manual_seed(seed)                  # same starting weights
+    gen = torch.Generator().manual_seed(seed)   # shuffles, augments
+    net = make_net(p_drop)
+    opt = torch.optim.SGD(net.parameters(), lr=0.02, momentum=0.9,
+                          weight_decay=weight_decay)
+    watch = {"train": (X, y), "val": (Xva, yva), **(watch or {})}
+    history = {name: [] for name in watch}
+    best_loss, best_state, waited = float("inf"), None, 0
+    for epoch in range(epochs):
+        net.train()                          # training mode
+        for idx in torch.randperm(len(y), generator=gen).split(32):
+            xb = X[idx] if augment is None else augment(X[idx], gen)
+            loss = F.cross_entropy(net(xb), y[idx],
+                                   label_smoothing=smoothing)
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+        for name, (Xw, yw) in watch.items():
+            history[name].append(evaluate(net, Xw, yw))
+        # Early stopping: keep the weights with the lowest validation
+        # loss so far; stop after `patience` epochs without progress
+        val_loss = history["val"][-1][0]
+        if val_loss < best_loss:
+            best_loss, waited = val_loss, 0
+            best_state = copy.deepcopy(net.state_dict())
+        else:
+            waited += 1
+            if patience is not None and waited >= patience:
+                break
+    best = copy.deepcopy(net)                # same architecture
+    best.load_state_dict(best_state)
+    best.eval()                              # ready to predict
+    return net, best, history
+```
+
+```{python}
+#| include: false
+# The two listings above are exactly the code that ran (in hidden cells at the top of the chapter).
+qmd = next(p for p in (pathlib.Path("dl-regularization.qmd"), pathlib.Path("chapters/dl-regularization.qmd"))
+           if p.exists()).read_text()
+def cell_code(label):
+    """The code of the cell with this label, without its #| option lines."""
+    body = re.search(r"```\{python\}\n#\| label: " + re.escape(label) + r"\n(.*?)```", qmd, re.S).group(1)
+    return "\n".join(line for line in body.splitlines() if not line.startswith("#|"))
+for name in ("data", "loop"):
+    assert cell_code(f"dl-regularization-{name}") == cell_code(f"dl-regularization-{name}-listing")
+```
+
+A few details are worth pointing out.
+
+- `torch.manual_seed(seed)` fixes the starting weights and the dropout masks, and the separate generator `gen` fixes the order of the minibatches and the random augmentations. So a run is repeatable on the same machine, and the `seed` argument gives an independent run. (Different machines can still differ slightly, because their processors round some calculations differently.)
+- `copy.deepcopy(net.state_dict())` copies the weights. Without the copy, `best_state` would point at the live weights and change as training continued. For a large model, you'd save the checkpoint to disk instead (@sec-dl-optimization).
+- `net.train()` comes at the start of every epoch, because `evaluate` switches the network to evaluation mode at the end of the previous one. Forgetting to switch back would silently turn dropout off for the rest of training.
+- For simplicity, `weight_decay` applies to every parameter here, biases included. In a real project you'd leave biases and normalization parameters out with the parameter groups of @sec-dl-regularization-weight-decay; with only 522 biases among 85,002 parameters, it makes little difference here.
+- The best copy comes back in evaluation mode, so `best(x)` gives a repeatable prediction with dropout off.
+
+### CutMix from scratch
+
+@sec-dl-regularization-targets showed `mixup_loss`. CutMix for a minibatch of square images works the same way. Like mixup, it pairs each image with a random partner from the same minibatch. The box's area is a random fraction of the image, and the label weights follow the area actually pasted:
+
+```{python}
+#| label: dl-regularization-cutmix
+def cutmix(xb, yb, gen, size=8):
+    """Paste a random box from a partner image; return images, labels
+    of both images, and the weight of the first label."""
+    lam = torch.rand(1, generator=gen).item()    # Beta(1, 1): uniform
+    side = round(size * (1 - lam) ** 0.5)        # box area ~ 1 - lam
+    top, left = torch.randint(0, size - side + 1, (2,), generator=gen)
+    partner = torch.randperm(len(yb), generator=gen)
+    images = xb.view(-1, size, size).clone()
+    images[:, top:top + side, left:left + side] = (
+        images[partner, top:top + side, left:left + side])
+    weight = 1 - side * side / size ** 2         # share of the original
+    return images.view(len(yb), -1), yb, yb[partner], weight
+
+mixed, y_a, y_b, w = cutmix(Xtr[:32], ytr[:32],
+                            torch.Generator().manual_seed(0))
+logits = make_net()(mixed)
+loss = (w * F.cross_entropy(logits, y_a)
+        + (1 - w) * F.cross_entropy(logits, y_b))
+```
+
+```{python}
+#| include: false
+# The pasted pixels come from the partner, the rest from the original, and the weight matches the area
+gen_c = torch.Generator().manual_seed(0)
+lam_c = torch.rand(1, generator=gen_c).item()
+side_c = round(8 * (1 - lam_c) ** 0.5)
+top_c, left_c = torch.randint(0, 8 - side_c + 1, (2,), generator=gen_c)
+partner_c = torch.randperm(32, generator=gen_c)
+orig = Xtr[:32].view(-1, 8, 8)
+got = mixed.view(-1, 8, 8)
+inside = torch.zeros(8, 8, dtype=torch.bool)
+inside[top_c:top_c + side_c, left_c:left_c + side_c] = True
+assert torch.equal(got[:, inside], orig[partner_c][:, inside]) and torch.equal(got[:, ~inside], orig[:, ~inside])
+assert np.isclose(w, 1 - inside.sum().item() / 64) and torch.equal(y_b, ytr[:32][partner_c])
+assert torch.isfinite(loss)
+```
+
+The original paper draws the box's position so that it can hang over the edge of the image, clips it, and then recomputes the weight from the clipped area [@yun2019cutmix]. Our version keeps the box inside the image, which is simpler and gives the same kind of training data.
+
+### The libraries
+
+You'll rarely write these from scratch at work. This is where each tool lives:
+
+- **Augmentation:** torchvision's `transforms.v2` module has the image transformations (`RandomResizedCrop`, `RandomHorizontalFlip`, `ColorJitter`, `RandomErasing`, `RandAugment`, `AutoAugment`), and batch-level `MixUp` and `CutMix`.
+- **Label smoothing:** the `label_smoothing` argument of `F.cross_entropy` and `nn.CrossEntropyLoss`.
+- **Weight decay:** the `weight_decay` argument of the optimizers, with parameter groups to exclude biases and normalization parameters. Use `AdamW` rather than `Adam` with `weight_decay`.
+- **Dropout:** `nn.Dropout(p)`, or `F.dropout(x, p, training=self.training)` inside a module's `forward`, so that it follows the module's mode.
+- **Early stopping:** plain PyTorch has none; you write the loop above. Keras has `EarlyStopping(monitor="val_loss", patience=...)`, which restores the best weights only if you pass `restore_best_weights=True`. PyTorch Lightning's `EarlyStopping` callback only stops training; to keep the best weights, add a `ModelCheckpoint(monitor="val_loss", save_top_k=1)` callback and load its `best_model_path` afterward.
+
+## Practical notes {#sec-dl-regularization-practical}
+
+### A debugging order
+
+1. **First make sure the network can overfit.** Train it, without any regularization, on a small subset of the training data, say 100 examples. It should reach close to 100% training accuracy. If it can't, there's a bug, the learning rate is wrong or the network is too small, and no amount of regularization will help.
+2. **Then train on all the data and watch both curves.** If training accuracy is high and validation accuracy much lower, the network overfits. Add regularization in roughly this order: augmentation, if a label-preserving transformation exists; weight decay; early stopping, which should always be on; dropout, if the gap is still large; label smoothing or mixup for long training runs, or when you need well-calibrated probabilities.
+3. **If both curves are low and close together, the network underfits.** Remove regularization first, then add capacity or train longer (@sec-generalization-diagnosis).
+4. **Change one thing at a time, and use several seeds.** Two runs of the same network with different random seeds can differ by as much as the effect you're trying to measure. Our comparison averaged three seeds for that reason (@sec-model-evaluation covers reporting results).
+
+### When the labels are noisy
+
+Our running example had 75 wrong labels on purpose; real datasets have some by accident. Besides early stopping and augmentation, which helped most in our runs, you can go looking for the wrong labels. A mislabeled image is one the network finds hard to fit, so rank the training examples by their loss:
+
+```{python}
+#| label: dl-regularization-find-noise
+def hardest(net, X, y, k):
+    """Indices of the k training examples with the highest loss."""
+    net.eval()
+    with torch.no_grad():
+        losses = F.cross_entropy(net(X), y, reduction="none")
+    return set(torch.argsort(losses, descending=True)[:k].tolist())
+
+wrong = set(bad.tolist())             # the 75 labels we corrupted
+for name, net in [("early-stopped", base_best),
+                  ("after 200 epochs", base_net)]:
+    found = len(hardest(net, Xtr, ytr, 75) & wrong)
+    print(f"{name:17s} its 75 hardest images include "
+          f"{found} of the 75 mislabeled ones")
+```
+
+```{python}
+#| include: false
+found_best = len(hardest(base_best, Xtr, ytr, 75) & wrong)
+found_final = len(hardest(base_net, Xtr, ytr, 75) & wrong)
+assert found_best > 55 and found_best > found_final + 10        # look before the network memorizes
+```
+
+Use the early-stopped network. After 200 epochs, the network has memorized most of the wrong labels, so they no longer stand out. In practice you'd send the hardest examples to a person to check and relabel, or drop them. Mixup also makes networks more robust to wrong labels [@zhang2018mixup].
+
+### Pitfalls
+
+A checklist of the traps from this chapter, plus one more:
+
+- forgetting `model.eval()` before measuring, or `model.train()` afterward (in training mode, BatchNorm also folds the validation batches into its running statistics, even under `torch.no_grad()`);
+- random augmentation on validation or test data, or augmenting before splitting;
+- weight decay on biases and normalization parameters;
+- `Adam(weight_decay=...)` when you meant AdamW;
+- dropout before a BatchNorm layer;
+- reporting the best validation score instead of the test score;
+- **stopping during a learning-rate drop.** With a schedule that cuts the learning rate in steps, the validation loss often falls sharply right after each cut, so a patience shorter than the gap between cuts can stop training just before the improvement.
+
+::: {.callout-important title="In production"}
+Choose augmentations that match the variation your model will actually meet. If production photos come from phone cameras in poor light, brightness and blur augmentations earn their keep. If every input is a centered, well-lit scan, large rotations may only waste capacity. To check, slice the validation accuracy by condition (dark images, small objects, a particular device) and see where the model is weak. And keep validating on recent data: regularization protects against noise in the training set, not against a world that has changed since you collected it (@sec-monitoring-mlops).
+:::
+
+## How it compares {#sec-dl-regularization-compare}
+
+| Tool | Extra cost | Typical setting | Prefer when | Watch out for |
+|-----------|---------------|-------------------|----------------|-----------------|
+| augmentation | data loading; often more epochs | random crops and flips for photos | a label-preserving transformation exists | transformations that change the label |
+| early stopping | a validation pass per epoch | patience of 10 to 20 epochs | always | the chosen epoch's optimistic validation score |
+| weight decay | none | SGD: $10^{-4}$ to $5 \times 10^{-4}$; AdamW: 0.01 to 0.1 | almost always | Adam vs AdamW; decaying normalization parameters |
+| dropout | 2 to 3 times the epochs | drop rate 0.1 to 0.5; 0.1 in transformers | fully connected layers, transformers | forgetting evaluation mode; a BatchNorm layer after it |
+| label smoothing | none | $\varepsilon = 0.1$ | many classes; calibration matters | a teacher for knowledge distillation |
+| mixup, CutMix | longer training | $\alpha$ from 0.1 to 0.4 on ImageNet, 1 on small datasets | image classification, long training runs | training accuracy loses its meaning |
+
+## Interview questions {#sec-dl-regularization-questions}
+
+::: {.callout-tip title="Q1 (easy). Your network reaches 99% training accuracy but only 75% on validation. What do you do?" collapse="true"}
+**Answer.** A big gap with high training accuracy means the network is overfitting, so it has high variance. Before regularizing, I'd check the data: that the training and validation sets come from the same distribution, and that nothing leaks between them. Then I'd go after the gap, cheapest first. I'd add data augmentation if a sensible label-preserving transformation exists, add weight decay, and keep the checkpoint with the best validation score. If the gap is still large, I'd add dropout. If a learning curve shows validation accuracy still rising with more data, collecting more data is worth pricing too. I'd tune each strength on the validation set and report the test score once at the end.
+
+**Likely follow-up.** *What if training accuracy were low as well?* Then the problem is underfitting. I'd remove regularization, use a bigger network or train longer, and check the learning rate.
+:::
+
+::: {.callout-tip title="Q2 (easy). What do model.train() and model.eval() do, and how is model.eval() different from torch.no_grad()?" collapse="true"}
+**Answer.** They set the mode of every layer in the model. In training mode, dropout zeroes random units and scales the survivors by $1/(1 - p)$, and BatchNorm normalizes with the current minibatch's statistics while updating its running averages. In evaluation mode, dropout does nothing and BatchNorm uses the running averages, so predictions are deterministic. `torch.no_grad()` is unrelated to the mode: it stops autograd from recording operations, which saves memory and time, but every layer computes exactly what it would otherwise. For validation and inference I'd use both.
+
+**Likely follow-up.** *What happens if you forget `model.eval()` at test time?* Predictions become random and usually worse, and with BatchNorm they depend on which other examples share the batch. With a batch of one, BatchNorm in training mode can even fail outright.
+:::
+
+::: {.callout-tip title="Q3 (easy). What is data augmentation, and how do you choose the transformations?" collapse="true"}
+**Answer.** It means training on random, label-preserving variations of each example, a fresh variation each time the example is used. Each transformation encodes something I know doesn't matter for the label, so the network doesn't have to learn it from data. To choose, I ask whether an expert would still give the same label to the transformed example. For photos that usually means random crops, horizontal flips and color jitter. I'd apply it only to the training data, after splitting, and keep the evaluation pipeline fixed.
+
+**Likely follow-up.** *Give an augmentation that would hurt.* Horizontal flips for handwritten digits or text, where a mirrored character isn't the same character, or 180-degree rotations, which turn a 6 into a 9. Color jitter is harmful when color determines the label, as with ripe and unripe fruit.
+
+**Red flag.** Applying random augmentation to the test set, or augmenting before splitting the data.
+:::
+
+::: {.callout-tip title="Q4 (medium). Explain dropout. Why does PyTorch scale by 1/(1 - p) during training?" collapse="true"}
+**Answer.** During training, each hidden unit's output is set to zero with probability $p$, independently for every example on every forward pass, so each example goes through its own random thinned network. At test time we want deterministic predictions, so all units are used. That creates a mismatch: in training, a unit's expected output is $(1 - p)h$, and at test time it's $h$. The original fix was to scale the outputs by $1 - p$ at test time. Inverted dropout, which PyTorch uses, instead scales the survivors by $1/(1 - p)$ during training, so the expected output is already $h$ and the test-time network needs no change.
+
+**Likely follow-up.** *What's the variance of a unit's output under inverted dropout?* It's $\frac{r}{1 - p}h$ with $r$ a 0/1 variable of variance $p(1 - p)$, so the variance is $h^2 \frac{p}{1 - p}$. It grows quickly with $p$, which is why rates above 0.5 are rare.
+
+**Red flag.** Saying dropout zeroes random *weights* (that's DropConnect), or that it stays on at test time by default.
+:::
+
+::: {.callout-tip title="Q5 (medium). Why does dropout reduce overfitting?" collapse="true"}
+**Answer.** There are two classic explanations. First, it trains an ensemble: with $m$ droppable units there are $2^m$ thinned networks, and training samples one per example. They all share weights, so each step trains a little of all of them, and each weight must be useful in many different combinations. At test time, the full network with scaled outputs approximates the geometric mean of the ensemble's predictions, exactly so for softmax regression. Second, it prevents co-adaptation: no unit can rely on a particular partner being present, so features must be useful on their own and the weight spreads over many inputs. That makes it behave like an L2 penalty; for linear regression with dropout on the inputs it's exactly a form of ridge regression.
+
+**Likely follow-up.** *Is the network you use at test time really the ensemble's average?* Not exactly. It's an approximation to the renormalized geometric mean, exact only when the dropped units feed straight into the softmax. In practice, averaging dozens of sampled thinned networks gives about the same accuracy.
+:::
+
+::: {.callout-tip title="Q6 (medium). Are L2 regularization and weight decay the same thing?" collapse="true"}
+**Answer.** For plain SGD, yes, up to how you scale the constant. Adding $\frac{\lambda}{2}\lVert\boldsymbol\theta\rVert^2$ to the loss adds $\lambda\boldsymbol\theta$ to the gradient, so each step multiplies the weights by $1 - \eta\lambda$ before the usual update. That's what PyTorch's `weight_decay` does for SGD. For Adam they differ. Adam divides each gradient coordinate by a running estimate of its size, so an L2 term in the gradient gets divided too, and weights with large gradients are barely regularized. AdamW decouples the two: it shrinks the weights directly by $1 - \eta\lambda$ and then takes the Adam step. For transformers I'd use AdamW, and exclude biases and normalization parameters from the decay.
+
+**Likely follow-up.** *Why exclude biases and normalization parameters?* Biases shift outputs rather than making the function steeper, and there are few of them. Normalization layers' scale parameters set the size of their outputs, and decaying them works against the normalization.
+:::
+
+::: {.callout-tip title="Q7 (medium). How does early stopping work, and what do you report afterward?" collapse="true"}
+**Answer.** I split the data into training, validation and test sets. After each epoch, I compute the validation loss, or the metric I care about, and save a copy of the weights whenever it improves. If it hasn't improved for a set number of epochs, the patience, I stop and restore the best weights. It regularizes because it limits how far the weights travel from their small initial values; for least squares it acts much like L2. Choosing the epoch this way is model selection, so the best validation score is optimistic. I'd report the score on the test set, used once after every choice is made. With a big network, cross-validation is usually too expensive, so one fixed validation set does the choosing.
+
+**Likely follow-up.** *How do you choose the patience?* Long enough to ride out the noise in the validation curve and the bumps from learning-rate drops, often 10 to 20 epochs. If double descent over epochs is a worry, I'd train the full budget and pick the best checkpoint afterward.
+
+**Red flag.** Choosing the stopping epoch by test accuracy.
+:::
+
+::: {.callout-tip title="Q8 (medium). What is label smoothing? Write the target for K classes. When would you avoid it?" collapse="true"}
+**Answer.** Instead of a one-hot target, the correct class gets $1 - \varepsilon + \varepsilon/K$ and every other class gets $\varepsilon/K$. With $K = 10$ and $\varepsilon = 0.1$, that's 0.91 and 0.01. With one-hot targets, cross-entropy keeps pushing the correct logit away from the others forever; with smoothing, the best logit gap is finite, $\log(0.91/0.01) \approx 4.5$. So the network is less overconfident and usually better calibrated. In PyTorch it's the `label_smoothing` argument of the cross-entropy loss. I'd avoid it for a model that will be the teacher in knowledge distillation, because smoothing erases the information about which wrong classes are similar, which is what the student learns from.
+
+**Likely follow-up.** *Does label smoothing fix noisy labels?* Not by itself. It reduces confidence but doesn't stop the network from memorizing wrong labels; early stopping and augmentation do more for that.
+:::
+
+::: {.callout-tip title="Q9 (medium). How does mixup work, and how do you compute its loss?" collapse="true"}
+**Answer.** It trains on blends of pairs of examples: $\tilde{\mathbf{x}} = \lambda\mathbf{x}_i + (1 - \lambda)\mathbf{x}_j$ with the targets blended the same way, where $\lambda$ is drawn from a Beta$(\alpha, \alpha)$ distribution. In practice you pair a minibatch with a shuffled copy of itself. Cross-entropy is linear in the target, so the loss is $\lambda$ times the loss against $y_i$ plus $1 - \lambda$ times the loss against $y_j$, and you never build the soft target. It encourages the network to behave linearly between training examples. Small $\alpha$, around 0.2, keeps most blends mild. CutMix is the variant that pastes a patch from one image into the other and mixes the labels by area.
+
+**Likely follow-up.** *What happens to training accuracy?* It stops being meaningful, because the targets are blends; monitor accuracy on clean validation data instead.
+:::
+
+::: {.callout-tip title="Q10 (hard). Networks can fit completely random labels. Why do they generalize on real labels, and what does that say about regularization?" collapse="true"}
+**Answer.** Zhang and colleagues showed that standard networks memorize random labels perfectly, so their capacity is enough to fit anything; counting parameters can't explain why they generalize. What matters is which of the many possible fits training finds. Gradient descent from small initial weights has an implicit bias toward simple solutions, and networks learn the patterns shared by many examples first and memorize exceptions later. Random labels, which have no shared patterns, take longer to fit, though only by a small constant factor (`{python} f"{fit_ratio:.1f}"` times as many epochs in this chapter's runs), and they still get fitted. Explicit regularization helps on top of this, but it's neither necessary nor sufficient on its own: augmentation, weight decay and dropout slow down memorization, and early stopping exploits the fact that patterns come first.
+
+**Likely follow-up.** *So should you shrink a network that overfits?* Usually not as the first move. A bigger network with good regularization and early stopping often does better, and double descent shows test error can fall again as models grow.
+:::
+
+::: {.callout-tip title="Q11 (hard). Does weight decay on weights followed by BatchNorm regularize anything?" collapse="true"}
+**Answer.** Not in the usual sense. BatchNorm divides out the scale of its input, so multiplying the preceding weights by any positive constant leaves the network's output unchanged; the loss depends only on their direction. An L2 penalty therefore can't make the function simpler. What it does is keep the weights small, and since the gradient of a scale-invariant weight is inversely proportional to its size, smaller weights mean larger steps in direction. So weight decay acts as a control on the effective learning rate. That's why it still matters in BatchNorm networks, and why it has to be tuned together with the learning rate. BatchNorm's own scale and shift parameters are usually excluded from the decay.
+
+**Likely follow-up.** *And dropout with BatchNorm?* Dropout changes the variance of activations between training and evaluation, while BatchNorm keeps using the training variance, so dropout placed before BatchNorm can hurt. Put it after the last BatchNorm layer, or leave it out.
+:::
+
+::: {.callout-tip title="Q12 (hard). Validation loss starts rising after epoch 20, but validation accuracy keeps improving until epoch 60. When do you stop, and what's going on?" collapse="true"}
+**Answer.** The network is becoming overconfident. Cross-entropy keeps pushing logits apart, so the network grows more certain about everything, including the few validation examples it gets wrong, and a confident mistake costs a lot of cross-entropy. Meanwhile, the number of mistakes keeps falling. Which epoch to keep depends on what the model is for. If I'm judged on accuracy or ranking, I'd select on validation accuracy and keep training. If I need good probabilities, for pricing or risk, I'd select on the loss, or keep the more accurate model and calibrate it afterward with temperature scaling on the validation set. Label smoothing and weight decay also reduce the effect.
+
+**Likely follow-up.** *Could something else explain a rising validation loss?* Yes, noisy labels: the network may be starting to memorize wrong training labels. Then validation accuracy usually falls too, and early stopping on either metric helps.
+:::
+
+## Common mistakes {#sec-dl-regularization-mistakes}
+
+I made each of these mistakes in my own notes while preparing for interviews. They're common, so here they are in one place, each with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: defining regularization as changing the loss"}
+For linear models it always is a penalty term, so the definition sticks. But early stopping, augmentation and dropout regularize without touching the objective. Regularization is any change to training meant to lower the error on new data, not the training error (@sec-dl-regularization-what).
+:::
+
+::: {.callout-warning title="Mistake: thinking weight decay is rare in deep learning"}
+Optimizers do prefer small weights on their own, so explicit L2 can seem redundant. Yet weight decay is in nearly every modern recipe, from SGD with $10^{-4}$ on convolutional networks to AdamW with 0.1 on language models. It's dropout that has become less universal (@sec-dl-regularization-weight-decay).
+:::
+
+::: {.callout-warning title="Mistake: putting the factor of 2 into the loss"}
+The 2 shows up in the gradient formula, so it's tempting to write it into the code. But it comes from differentiating the square. Write the penalty as $\frac{\lambda}{n}\lVert\mathbf{W}\rVert_F^2$ and let backpropagation produce the $\frac{2\lambda}{n}\mathbf{W}$; writing `2 / n * LAMBDA * L2` into the loss doubles the strength. And know which convention a $\lambda$ comes from: PyTorch's `weight_decay` corresponds to $\frac{\mathrm{wd}}{2}\lVert\mathbf{W}\rVert_F^2$, with no $\frac{1}{n}$.
+:::
+
+::: {.callout-warning title="Mistake: selecting weights with name == \"weight\""}
+In a single layer the parameter really is called `weight`. In a model, `named_parameters()` returns qualified names such as `"0.weight"`, so the test matches nothing, the penalty silently stays zero, and nothing complains. Select by shape (`p.ndim > 1`), which also skips the scale vectors of normalization layers (PyTorch names those `weight` too), and print what you selected once.
+:::
+
+::: {.callout-warning title="Mistake: assuming Adam's weight decay is decoupled"}
+The argument has the same name in `SGD`, `Adam` and `AdamW`, so it's natural to assume it does the same thing. In `Adam` it's an L2 term that gets divided by Adam's gradient scaling, so the weights with the largest gradients are barely regularized. Use `AdamW` (@sec-dl-regularization-weight-decay).
+:::
+
+::: {.callout-warning title="Mistake: mixing up drop and keep probabilities"}
+The original dropout papers' $p$ is the probability of *keeping* a unit, and PyTorch's `p` is the probability of *dropping* it. So "$p = 0.8$ for inputs" in a paper means dropping 20%, and `nn.Dropout(0.8)` drops 80%, which is far more than anyone means.
+:::
+
+::: {.callout-warning title="Mistake: saying the weights are larger at test time"}
+The test-time network does receive larger inputs, so the weights look like the culprit. But the weights are the same in training and testing. What changes is the expected input to each unit, which is $1/(1 - p)$ times larger when every unit is active. Scaling the activations, either at test time or, inverted, during training, fixes it (@sec-dl-regularization-dropout).
+:::
+
+::: {.callout-warning title="Mistake: counting 2 to the power of the number of layers"}
+The ensemble picture talks about "layers of dropout", so the exponent seems to be the number of layers. It's the number of droppable *units*: each one is either in or out. One hidden layer of 100 units already gives $2^{100}$ thinned networks, whatever the dropout rate.
+:::
+
+::: {.callout-warning title="Mistake: one dropout mask per minibatch"}
+Training proceeds one minibatch at a time, so it sounds as if each minibatch trains one thinned network. In fact `nn.Dropout` draws an independent mask for every example on every forward pass, so a minibatch of 32 trains 32 different thinned networks.
+:::
+
+::: {.callout-warning title="Mistake: thinking model.eval() turns off gradients, or no_grad() turns off dropout"}
+Both are used at evaluation time, so they blur together. `model.eval()` changes what dropout and BatchNorm compute; `torch.no_grad()` stops gradient tracking and changes nothing else. A model left in training mode under `no_grad()` still drops units at random.
+:::
+
+::: {.callout-warning title="Mistake: writing off early stopping because of double descent"}
+If the test error can fall again later in training, stopping early sounds premature. But double descent over epochs is a reason for generous patience, or for training the full budget and picking the best checkpoint afterward. Selecting the checkpoint by its validation score remains routine (@sec-dl-regularization-early-stopping).
+:::
+
+::: {.callout-warning title="Mistake: treating a rising learning curve as a promise"}
+If validation accuracy is still climbing at the right edge, more data looks like a sure win. It's a good bet, not a guarantee: curves flatten, and a validation curve that has leveled off close to the training curve says the model needs more capacity, not more data (@sec-dl-regularization-learning-curves).
+:::
+
+## Cheat sheet {#sec-dl-regularization-cheatsheet}
+
+| Concept | Formula or fact |
+|---|---|
+| Regularization | any change to training meant to lower the error on new data, not the training error |
+| Data augmentation | random label-preserving transformations, fresh each epoch, training data only, after splitting |
+| Label smoothing | target $1 - \varepsilon + \varepsilon/K$ on the correct class, $\varepsilon/K$ on the others; best logit gap $\log\frac{1 - \varepsilon + \varepsilon/K}{\varepsilon/K}$ |
+| Mixup | $\tilde{\mathbf{x}} = \lambda\mathbf{x}_i + (1 - \lambda)\mathbf{x}_j$, same for targets, $\lambda \sim \mathrm{Beta}(\alpha, \alpha)$; loss $= \lambda\,\mathrm{CE}(y_i) + (1 - \lambda)\,\mathrm{CE}(y_j)$ |
+| Early stopping | keep the best validation checkpoint; patience; report the test score, not the best validation score |
+| L2 in a network | $\frac{\lambda}{n}\sum_l \lVert\mathbf{W}^{[l]}\rVert_F^2$; update $W \leftarrow (1 - \frac{2\eta\lambda}{n})W - \eta\nabla J$; no biases or norm parameters |
+| PyTorch `weight_decay` | adds $\mathrm{wd}\cdot W$ to the gradient, the same as $\frac{\mathrm{wd}}{2}\lVert W\rVert^2$ in the loss; use AdamW, not Adam |
+| Inverted dropout | $\tilde h = \frac{r}{1 - p}h$, $r \sim$ Bernoulli$(1 - p)$, so $\mathbb{E}[\tilde h] = h$; off in `model.eval()` |
+| Dropout as an ensemble | $2^m$ thinned networks sharing weights; weight scaling $\approx$ renormalized geometric mean (exact for softmax regression) |
+| Five things to remember | a network that can't overfit can't be regularized into working; early stopping is nearly free; tune strengths, and tune them together; `model.eval()` vs `no_grad()`; too much regularization underfits |
+
+## Further reading {#sec-dl-regularization-reading}
+
+- @goodfellow2016dl, Chapter 7, is the standard textbook treatment: augmentation (7.4), label smoothing (7.5.1), early stopping (7.8) and dropout (7.12), including the geometric-mean derivation.
+- @prince2023udl, Chapter 9, covers explicit and implicit regularization, ensembles, dropout and augmentation, with notebooks. @zhang2023d2l, Sections 3.7, 5.5 and 5.6, implements weight decay and dropout step by step and discusses generalization in deep learning.
+- Sebastian Raschka's lecture notes [@raschka-stat453-2021], lecture 10, follow the same path as this chapter, from learning curves to dropout in PyTorch.
+- @srivastava2014dropout is the main dropout paper, with practical advice in its appendix. @hinton2012improving introduced the idea.
+- @zhang2017understanding and @arpit2017closer are the two papers to read on memorization: networks fit random labels, but learn patterns first.
+- @loshchilov2019adamw explains why weight decay and L2 differ under Adam.
+- @muller2019label explains what label smoothing does; @zhang2018mixup and @yun2019cutmix introduce mixup and CutMix.
+- @shorten2019survey and @feng2021survey survey augmentation for images and for text.
