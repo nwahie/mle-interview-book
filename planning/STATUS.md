@@ -30,7 +30,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 21 | Normalization & initialization: BatchNorm, LayerNorm, Xavier & He (`norm-init`) | 10 | 9 | Claude | 2026-10-30 | approved and merged 30 Oct 2026; 62 printed pages; question 1 answered, the rest open in review.md |
 | 22 | Convolutional networks, architectures, transfer learning & detection (`cnn`) | 14 | 0 |  | 2026-10-24 |  |
 | 23 | Recurrent networks & sequence modeling: RNN, LSTM, GRU, char-RNN (`rnn-sequences`) | 17 | 0 |  | 2026-10-24 |  |
-| 24 | Autoencoders & variational autoencoders (`autoencoders-vae`) | 16 | 0 |  | 2026-10-24 |  |
+| 24 | Autoencoders & variational autoencoders (`autoencoders-vae`) | 16 | 8 | Claude | 2026-10-30 | drafted, verified, test-read and technically reviewed; 86 printed pages; code renders in about 21 s; awaiting your review; 5 open questions in review.md |
 | 25 | Generative adversarial networks (and what came next) (`gans`) | 12 | 0 |  | 2026-10-24 |  |
 | 26 | Attention & the transformer: self-attention, multi-head, positional encodings, RoPE (`transformers`) | 18 | 0 |  | 2026-10-24 |  |
 | 27 | Pretrained language models & fine-tuning: GPT, BERT, BART (`pretrained-lms`) | 14 | 0 |  | 2026-10-24 |  |

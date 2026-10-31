@@ -33,6 +33,14 @@
   url          = {https://pages.stat.wisc.edu/~sraschka/teaching/stat453-ss2021}
 }
 
+@misc{ng2011sparse,
+  author       = {Ng, Andrew},
+  title        = {Sparse autoencoder},
+  howpublished = {{CS294A} Lecture notes, Stanford University},
+  year         = {2011},
+  url          = {https://web.stanford.edu/class/cs294a/sparseAutoencoder_2011new.pdf}
+}
+
 @book{raschka2022mlpytorch,
   author    = {Raschka, Sebastian and Liu, Yuxi and Mirjalili, Vahid},
   title     = {Machine Learning with {PyTorch} and {Scikit-Learn}},
@@ -4238,15 +4246,18 @@
 @inproceedings{vincent2008denoising,
   author    = {Vincent, Pascal and Larochelle, Hugo and Bengio, Yoshua and Manzagol, Pierre-Antoine},
   title     = {Extracting and Composing Robust Features with Denoising Autoencoders},
-  booktitle = {Proceedings of ICML},
-  year      = {2008}
+  booktitle = {Proceedings of the 25th International Conference on Machine Learning (ICML)},
+  pages     = {1096--1103},
+  year      = {2008},
+  doi       = {10.1145/1390156.1390294}
 }
 
 @inproceedings{kingma2014vae,
   author    = {Kingma, Diederik P. and Welling, Max},
   title     = {Auto-Encoding Variational {Bayes}},
   booktitle = {International Conference on Learning Representations (ICLR)},
-  year      = {2014}
+  year      = {2014},
+  url       = {https://arxiv.org/abs/1312.6114}
 }
 
 @inproceedings{goodfellow2014gan,
@@ -4339,6 +4350,436 @@
   eprint        = {2302.13971},
   archiveprefix = {arXiv},
   url           = {https://arxiv.org/abs/2302.13971}
+}
+
+% Autoencoders and variational autoencoders (chapter autoencoders-vae); checked 2026-10-30 against
+% Crossref, arXiv, the PMLR, NeurIPS, JMLR and CVF proceedings pages, iclr.cc and OpenReview (via
+% the Internet Archive), the ACL Anthology, Distill and the papers' own title pages. CVPR pages are
+% IEEE Xplore's, matching the DOIs. kingma2014vae and vincent2008denoising above were completed at
+% the same time.
+
+@article{hinton2006reducing,
+  author  = {Hinton, Geoffrey E. and Salakhutdinov, Ruslan R.},
+  title   = {Reducing the Dimensionality of Data with Neural Networks},
+  journal = {Science},
+  volume  = {313},
+  number  = {5786},
+  pages   = {504--507},
+  year    = {2006},
+  doi     = {10.1126/science.1127647}
+}
+
+@article{kramer1991nonlinear,
+  author  = {Kramer, Mark A.},
+  title   = {Nonlinear principal component analysis using autoassociative neural networks},
+  journal = {AIChE Journal},
+  volume  = {37},
+  number  = {2},
+  pages   = {233--243},
+  year    = {1991},
+  doi     = {10.1002/aic.690370209}
+}
+
+@article{vincent2010stacked,
+  author  = {Vincent, Pascal and Larochelle, Hugo and Lajoie, Isabelle and Bengio, Yoshua and Manzagol, Pierre-Antoine},
+  title   = {Stacked Denoising Autoencoders: Learning Useful Representations in a Deep Network with a Local Denoising Criterion},
+  journal = {Journal of Machine Learning Research},
+  volume  = {11},
+  number  = {110},
+  pages   = {3371--3408},
+  year    = {2010},
+  url     = {https://jmlr.org/papers/v11/vincent10a.html}
+}
+
+@inproceedings{bengio2007greedy,
+  author    = {Bengio, Yoshua and Lamblin, Pascal and Popovici, Dan and Larochelle, Hugo},
+  title     = {Greedy Layer-Wise Training of Deep Networks},
+  booktitle = {Advances in Neural Information Processing Systems 19 (NIPS)},
+  pages     = {153--160},
+  year      = {2007},
+  doi       = {10.7551/mitpress/7503.003.0024},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2006/hash/5da713a690c067105aeb2fae32403405-Abstract.html}
+}
+
+@inproceedings{rifai2011contractive,
+  author    = {Rifai, Salah and Vincent, Pascal and Muller, Xavier and Glorot, Xavier and Bengio, Yoshua},
+  title     = {Contractive Auto-Encoders: Explicit Invariance During Feature Extraction},
+  booktitle = {Proceedings of the 28th International Conference on Machine Learning (ICML)},
+  pages     = {833--840},
+  year      = {2011},
+  url       = {https://icml.cc/2011/papers/455_icmlpaper.pdf}
+}
+
+@inproceedings{makhzani2014ksparse,
+  author    = {Makhzani, Alireza and Frey, Brendan},
+  title     = {{k}-Sparse Autoencoders},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2014},
+  url       = {https://arxiv.org/abs/1312.5663}
+}
+
+@misc{dumoulin2016guide,
+  author        = {Dumoulin, Vincent and Visin, Francesco},
+  title         = {A guide to convolution arithmetic for deep learning},
+  year          = {2016},
+  eprint        = {1603.07285},
+  archivePrefix = {arXiv}
+}
+
+@article{odena2016deconvolution,
+  author  = {Odena, Augustus and Dumoulin, Vincent and Olah, Chris},
+  title   = {Deconvolution and Checkerboard Artifacts},
+  journal = {Distill},
+  volume  = {1},
+  number  = {10},
+  year    = {2016},
+  doi     = {10.23915/distill.00003}
+}
+
+@inproceedings{shi2016realtime,
+  author    = {Shi, Wenzhe and Caballero, Jose and Husz{\'a}r, Ferenc and Totz, Johannes and Aitken, Andrew P. and Bishop, Rob and Rueckert, Daniel and Wang, Zehan},
+  title     = {Real-Time Single Image and Video Super-Resolution Using an Efficient Sub-Pixel Convolutional Neural Network},
+  booktitle = {IEEE Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {1874--1883},
+  year      = {2016},
+  doi       = {10.1109/CVPR.2016.207}
+}
+
+@inproceedings{rezende2014stochastic,
+  author    = {Rezende, Danilo Jimenez and Mohamed, Shakir and Wierstra, Daan},
+  title     = {Stochastic Backpropagation and Approximate Inference in Deep Generative Models},
+  booktitle = {Proceedings of the 31st International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {32},
+  number    = {2},
+  pages     = {1278--1286},
+  year      = {2014}
+}
+
+@article{kingma2019introduction,
+  author  = {Kingma, Diederik P. and Welling, Max},
+  title   = {An Introduction to Variational Autoencoders},
+  journal = {Foundations and Trends in Machine Learning},
+  volume  = {12},
+  number  = {4},
+  pages   = {307--392},
+  year    = {2019},
+  doi     = {10.1561/2200000056}
+}
+
+@article{williams1992simple,
+  author  = {Williams, Ronald J.},
+  title   = {Simple statistical gradient-following algorithms for connectionist reinforcement learning},
+  journal = {Machine Learning},
+  volume  = {8},
+  number  = {3--4},
+  pages   = {229--256},
+  year    = {1992},
+  doi     = {10.1007/BF00992696}
+}
+
+@article{mohamed2020monte,
+  author  = {Mohamed, Shakir and Rosca, Mihaela and Figurnov, Michael and Mnih, Andriy},
+  title   = {{Monte Carlo} Gradient Estimation in Machine Learning},
+  journal = {Journal of Machine Learning Research},
+  volume  = {21},
+  number  = {132},
+  pages   = {1--62},
+  year    = {2020},
+  url     = {https://jmlr.org/papers/v21/19-346.html}
+}
+
+@inproceedings{burda2016iwae,
+  author    = {Burda, Yuri and Grosse, Roger and Salakhutdinov, Ruslan},
+  title     = {Importance Weighted Autoencoders},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2016},
+  url       = {https://arxiv.org/abs/1509.00519}
+}
+
+@inproceedings{kingma2016iaf,
+  author    = {Kingma, Diederik P. and Salimans, Tim and Jozefowicz, Rafal and Chen, Xi and Sutskever, Ilya and Welling, Max},
+  title     = {Improved Variational Inference with Inverse Autoregressive Flow},
+  booktitle = {Advances in Neural Information Processing Systems 29 (NIPS)},
+  year      = {2016},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2016/hash/ddeebdeefdb7e7e7a697e1c3e3d8ef54-Abstract.html}
+}
+
+@inproceedings{bowman2016generating,
+  author    = {Bowman, Samuel R. and Vilnis, Luke and Vinyals, Oriol and Dai, Andrew M. and Jozefowicz, Rafal and Bengio, Samy},
+  title     = {Generating Sentences from a Continuous Space},
+  booktitle = {Proceedings of the 20th SIGNLL Conference on Computational Natural Language Learning (CoNLL)},
+  pages     = {10--21},
+  year      = {2016},
+  doi       = {10.18653/v1/K16-1002}
+}
+
+@inproceedings{chen2017vlae,
+  author    = {Chen, Xi and Kingma, Diederik P. and Salimans, Tim and Duan, Yan and Dhariwal, Prafulla and Schulman, John and Sutskever, Ilya and Abbeel, Pieter},
+  title     = {Variational Lossy Autoencoder},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2017},
+  url       = {https://openreview.net/forum?id=BysvGP5ee}
+}
+
+@inproceedings{he2019lagging,
+  author    = {He, Junxian and Spokoyny, Daniel and Neubig, Graham and Berg-Kirkpatrick, Taylor},
+  title     = {Lagging Inference Networks and Posterior Collapse in Variational Autoencoders},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2019},
+  url       = {https://openreview.net/forum?id=rylDfnCqF7}
+}
+
+@inproceedings{fu2019cyclical,
+  author    = {Fu, Hao and Li, Chunyuan and Liu, Xiaodong and Gao, Jianfeng and Celikyilmaz, Asli and Carin, Lawrence},
+  title     = {Cyclical Annealing Schedule: A Simple Approach to Mitigating {KL} Vanishing},
+  booktitle = {Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (NAACL-HLT)},
+  pages     = {240--250},
+  year      = {2019},
+  doi       = {10.18653/v1/N19-1021}
+}
+
+@inproceedings{lucas2019dont,
+  author    = {Lucas, James and Tucker, George and Grosse, Roger and Norouzi, Mohammad},
+  title     = {Don't Blame the {ELBO}! A Linear {VAE} Perspective on Posterior Collapse},
+  booktitle = {Advances in Neural Information Processing Systems 32 (NeurIPS)},
+  year      = {2019},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2019/hash/7e3315fe390974fcf25e44a9445bd821-Abstract.html}
+}
+
+@inproceedings{alemi2018fixing,
+  author    = {Alemi, Alexander A. and Poole, Ben and Fischer, Ian and Dillon, Joshua V. and Saurous, Rif A. and Murphy, Kevin},
+  title     = {Fixing a Broken {ELBO}},
+  booktitle = {Proceedings of the 35th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {80},
+  pages     = {159--168},
+  year      = {2018}
+}
+
+@inproceedings{higgins2017betavae,
+  author    = {Higgins, Irina and Matthey, Loic and Pal, Arka and Burgess, Christopher and Glorot, Xavier and Botvinick, Matthew and Mohamed, Shakir and Lerchner, Alexander},
+  title     = {{$\beta$}-{VAE}: Learning Basic Visual Concepts with a Constrained Variational Framework},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2017},
+  url       = {https://openreview.net/forum?id=Sy2fzU9gl}
+}
+
+@inproceedings{locatello2019challenging,
+  author    = {Locatello, Francesco and Bauer, Stefan and Lucic, Mario and R{\"a}tsch, Gunnar and Gelly, Sylvain and Sch{\"o}lkopf, Bernhard and Bachem, Olivier},
+  title     = {Challenging Common Assumptions in the Unsupervised Learning of Disentangled Representations},
+  booktitle = {Proceedings of the 36th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {97},
+  pages     = {4114--4124},
+  year      = {2019}
+}
+
+@inproceedings{dai2019diagnosing,
+  author    = {Dai, Bin and Wipf, David},
+  title     = {Diagnosing and Enhancing {VAE} Models},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2019},
+  url       = {https://openreview.net/forum?id=B1e0X3C9tQ}
+}
+
+@inproceedings{tomczak2018vampprior,
+  author    = {Tomczak, Jakub M. and Welling, Max},
+  title     = {{VAE} with a {VampPrior}},
+  booktitle = {Proceedings of the 21st International Conference on Artificial Intelligence and Statistics (AISTATS)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {84},
+  pages     = {1214--1223},
+  year      = {2018}
+}
+
+@inproceedings{ghosh2020variational,
+  author    = {Ghosh, Partha and Sajjadi, Mehdi S. M. and Vergari, Antonio and Black, Michael and Sch{\"o}lkopf, Bernhard},
+  title     = {From Variational to Deterministic Autoencoders},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2020},
+  url       = {https://openreview.net/forum?id=S1g7tpEYDS}
+}
+
+@inproceedings{rybkin2021simple,
+  author    = {Rybkin, Oleh and Daniilidis, Kostas and Levine, Sergey},
+  title     = {Simple and Effective {VAE} Training with Calibrated Decoders},
+  booktitle = {Proceedings of the 38th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {139},
+  pages     = {9179--9189},
+  year      = {2021}
+}
+
+@inproceedings{loaizaganem2019continuous,
+  author    = {Loaiza-Ganem, Gabriel and Cunningham, John P.},
+  title     = {The continuous {Bernoulli}: fixing a pervasive error in variational autoencoders},
+  booktitle = {Advances in Neural Information Processing Systems 32 (NeurIPS)},
+  year      = {2019},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2019/hash/f82798ec8909d23e55679ee26bb26437-Abstract.html}
+}
+
+@inproceedings{salimans2016improved,
+  author    = {Salimans, Tim and Goodfellow, Ian and Zaremba, Wojciech and Cheung, Vicki and Radford, Alec and Chen, Xi},
+  title     = {Improved Techniques for Training {GANs}},
+  booktitle = {Advances in Neural Information Processing Systems 29 (NIPS)},
+  year      = {2016},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2016/hash/8a3363abe792db2d8761d6403605aeb7-Abstract.html}
+}
+
+@inproceedings{oord2017vqvae,
+  author    = {van den Oord, Aaron and Vinyals, Oriol and Kavukcuoglu, Koray},
+  title     = {Neural Discrete Representation Learning},
+  booktitle = {Advances in Neural Information Processing Systems 30 (NIPS)},
+  year      = {2017},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2017/hash/7a98af17e63a0ac09ce2e96d03992fbc-Abstract.html}
+}
+
+@inproceedings{razavi2019vqvae2,
+  author    = {Razavi, Ali and van den Oord, A{\"a}ron and Vinyals, Oriol},
+  title     = {Generating Diverse High-Fidelity Images with {VQ-VAE-2}},
+  booktitle = {Advances in Neural Information Processing Systems 32 (NeurIPS)},
+  year      = {2019},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2019/hash/5f8e2fa1718d1bbcadf1cd9c7a54fb8c-Abstract.html}
+}
+
+@misc{bengio2013estimating,
+  author        = {Bengio, Yoshua and L{\'e}onard, Nicholas and Courville, Aaron},
+  title         = {Estimating or Propagating Gradients Through Stochastic Neurons for Conditional Computation},
+  year          = {2013},
+  eprint        = {1308.3432},
+  archivePrefix = {arXiv}
+}
+
+@inproceedings{esser2021taming,
+  author    = {Esser, Patrick and Rombach, Robin and Ommer, Bj{\"o}rn},
+  title     = {Taming Transformers for High-Resolution Image Synthesis},
+  booktitle = {IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {12868--12878},
+  year      = {2021},
+  doi       = {10.1109/CVPR46437.2021.01268}
+}
+
+@inproceedings{ramesh2021zeroshot,
+  author    = {Ramesh, Aditya and Pavlov, Mikhail and Goh, Gabriel and Gray, Scott and Voss, Chelsea and Radford, Alec and Chen, Mark and Sutskever, Ilya},
+  title     = {Zero-Shot Text-to-Image Generation},
+  booktitle = {Proceedings of the 38th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {139},
+  pages     = {8821--8831},
+  year      = {2021}
+}
+
+@inproceedings{rombach2022ldm,
+  author    = {Rombach, Robin and Blattmann, Andreas and Lorenz, Dominik and Esser, Patrick and Ommer, Bj{\"o}rn},
+  title     = {High-Resolution Image Synthesis with Latent Diffusion Models},
+  booktitle = {IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {10674--10685},
+  year      = {2022},
+  doi       = {10.1109/CVPR52688.2022.01042}
+}
+
+@inproceedings{ho2020ddpm,
+  author    = {Ho, Jonathan and Jain, Ajay and Abbeel, Pieter},
+  title     = {Denoising Diffusion Probabilistic Models},
+  booktitle = {Advances in Neural Information Processing Systems 33 (NeurIPS)},
+  pages     = {6840--6851},
+  year      = {2020},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2020/hash/4c5bcfec8584af0d967f1ab10179ca4b-Abstract.html}
+}
+
+@inproceedings{he2022mae,
+  author    = {He, Kaiming and Chen, Xinlei and Xie, Saining and Li, Yanghao and Doll{\'a}r, Piotr and Girshick, Ross},
+  title     = {Masked Autoencoders Are Scalable Vision Learners},
+  booktitle = {IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {15979--15988},
+  year      = {2022},
+  doi       = {10.1109/CVPR52688.2022.01553}
+}
+
+@inproceedings{nalisnick2019deep,
+  author    = {Nalisnick, Eric and Matsukawa, Akihiro and Teh, Yee Whye and Gorur, Dilan and Lakshminarayanan, Balaji},
+  title     = {Do Deep Generative Models Know What They Don't Know?},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2019},
+  url       = {https://openreview.net/forum?id=H1xwNhCcYm}
+}
+
+@article{ruff2021unifying,
+  author  = {Ruff, Lukas and Kauffmann, Jacob R. and Vandermeulen, Robert A. and Montavon, Gr{\'e}goire and Samek, Wojciech and Kloft, Marius and Dietterich, Thomas G. and M{\"u}ller, Klaus-Robert},
+  title   = {A Unifying Review of Deep and Shallow Anomaly Detection},
+  journal = {Proceedings of the IEEE},
+  volume  = {109},
+  number  = {5},
+  pages   = {756--795},
+  year    = {2021},
+  doi     = {10.1109/JPROC.2021.3052449}
+}
+
+@article{blei2017variational,
+  author  = {Blei, David M. and Kucukelbir, Alp and McAuliffe, Jon D.},
+  title   = {Variational Inference: A Review for Statisticians},
+  journal = {Journal of the American Statistical Association},
+  volume  = {112},
+  number  = {518},
+  pages   = {859--877},
+  year    = {2017},
+  doi     = {10.1080/01621459.2017.1285773}
+}
+
+@article{vincent2011connection,
+  author  = {Vincent, Pascal},
+  title   = {A Connection Between Score Matching and Denoising Autoencoders},
+  journal = {Neural Computation},
+  volume  = {23},
+  number  = {7},
+  pages   = {1661--1674},
+  year    = {2011},
+  doi     = {10.1162/NECO_a_00142}
+}
+
+@inproceedings{rainforth2018tighter,
+  author    = {Rainforth, Tom and Kosiorek, Adam and Le, Tuan Anh and Maddison, Chris and Igl, Maximilian and Wood, Frank and Teh, Yee Whye},
+  title     = {Tighter Variational Bounds are Not Necessarily Better},
+  booktitle = {Proceedings of the 35th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {80},
+  pages     = {4277--4285},
+  year      = {2018}
+}
+
+@inproceedings{vahdat2020nvae,
+  author    = {Vahdat, Arash and Kautz, Jan},
+  title     = {{NVAE}: A Deep Hierarchical Variational Autoencoder},
+  booktitle = {Advances in Neural Information Processing Systems 33 (NeurIPS)},
+  year      = {2020},
+  url       = {https://proceedings.neurips.cc/paper/2020/hash/e3b21256183cf7c2c7a66be163579d37-Abstract.html}
+}
+
+@inproceedings{child2021vdvae,
+  author    = {Child, Rewon},
+  title     = {Very Deep {VAEs} Generalize Autoregressive Models and Can Outperform Them on Images},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2021},
+  url       = {https://arxiv.org/abs/2011.10650}
+}
+
+@misc{aitken2017checkerboard,
+  author        = {Aitken, Andrew and Ledig, Christian and Theis, Lucas and Caballero, Jose and Wang, Zehan and Shi, Wenzhe},
+  title         = {Checkerboard artifact free sub-pixel convolution: A note on sub-pixel convolution, resize convolution and convolution resize},
+  year          = {2017},
+  eprint        = {1707.02937},
+  archivePrefix = {arXiv}
+}
+
+@inproceedings{larsen2016autoencoding,
+  author    = {Larsen, Anders Boesen Lindbo and S{\o}nderby, S{\o}ren Kaae and Larochelle, Hugo and Winther, Ole},
+  title     = {Autoencoding beyond pixels using a learned similarity metric},
+  booktitle = {Proceedings of the 33rd International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {48},
+  pages     = {1558--1566},
+  year      = {2016}
 }
 
 % ---------------------------------------------------------------- transformers and LLMs
@@ -4524,6 +4965,27 @@
   pages     = {1810--1822},
   year      = {2019},
   doi       = {10.18653/v1/P19-1176}
+}
+
+% Vision transformers cited by chapter autoencoders-vae; checked 2026-10-30 against PMLR, iclr.cc
+% and arXiv.
+
+@inproceedings{dosovitskiy2021image,
+  author    = {Dosovitskiy, Alexey and Beyer, Lucas and Kolesnikov, Alexander and Weissenborn, Dirk and Zhai, Xiaohua and Unterthiner, Thomas and Dehghani, Mostafa and Minderer, Matthias and Heigold, Georg and Gelly, Sylvain and Uszkoreit, Jakob and Houlsby, Neil},
+  title     = {An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2021},
+  url       = {https://openreview.net/forum?id=YicbFdNTTy}
+}
+
+@inproceedings{touvron2021deit,
+  author    = {Touvron, Hugo and Cord, Matthieu and Douze, Matthijs and Massa, Francisco and Sablayrolles, Alexandre and J{\'e}gou, Herv{\'e}},
+  title     = {Training data-efficient image transformers \& distillation through attention},
+  booktitle = {Proceedings of the 38th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {139},
+  pages     = {10347--10357},
+  year      = {2021}
 }
 
 % ---------------------------------------------------------------- retrieval, search, recommender systems
