@@ -319,3 +319,16 @@ Kumar
 [Rr]etuned?
 [Uu]nderflow(s|ed|ing)?
 [Uu]nscale[sd]?
+[Mm]ixup
+CutMix
+Srivastava
+Ghahramani
+Kornblith
+Arpit
+Frobenius
+[Pp]retraining
+[Dd]roppable
+[Uu]nnormalized
+autograd
+Keras
+Sennrich
