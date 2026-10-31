@@ -9,7 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60     # a run with an empty cache (below) takes about 40 minutes
     steps:
       - uses: actions/checkout@v4
 
@@ -28,8 +28,21 @@ jobs:
           version: 1.10.19
           tinytex: true
 
+      # Quarto runs a chapter's code once per output format and freezes the results per format
+      # in _freeze/ (not committed). Keeping _freeze/ between runs lets the PDF and EPUB passes of
+      # the full render skip chapters whose source hasn't changed. The key covers everything else
+      # that can change a chapter's output: the packages, the book config, and this file (the
+      # torch and Quarto versions).
+      - name: Restore frozen results
+        id: freeze
+        uses: actions/cache/restore@v4
+        with:
+          path: _freeze
+          key: freeze-${{ hashFiles('requirements.txt', '_quarto.yml', '.github/workflows/build.yml') }}-${{ github.sha }}
+          restore-keys: freeze-${{ hashFiles('requirements.txt', '_quarto.yml', '.github/workflows/build.yml') }}-
+
       # Run each page with code on its own first, so one failing chapter doesn't hide the others.
-      # Quarto freezes the results (_freeze/ is not committed), so the full render reuses them.
+      # This runs every chapter's code on every push; the HTML pass of the full render reuses it.
       - name: Run each chapter's code
         run: |
           failed=""
@@ -43,6 +56,14 @@ jobs:
 
       - name: Render HTML, PDF and EPUB
         run: quarto render
+
+      # Save even when a step fails, so a lint error doesn't cost the next run a full re-execution.
+      - name: Save frozen results
+        if: always() && steps.freeze.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: _freeze
+          key: ${{ steps.freeze.outputs.cache-primary-key }}
 
       # The runner image ships with Java, so use the official epubcheck release (installing it with apt hung).
       # Strict: any epubcheck error fails the build.
