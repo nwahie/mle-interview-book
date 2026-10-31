@@ -93,3 +93,5 @@ The author answered the open questions above with "yes to all", relayed by the m
 4. **Bibliography merges:** nothing to decide; the merge notes above still apply.
 
 **Rebuilt.** The chapter's HTML and the full book in all three formats render with no warnings; Vale shows 0 errors and 0 warnings; the width check passes. One code comment in the Monte Carlo dropout box wrapped in the PDF, because callouts are narrower than 72 characters; it's shortened, and the book now has no wrapped code lines. The chapter prints at 64 pages (book pages 735–798, one more than before); chapter 21 still starts on page 799, so no later page numbers move.
+
+Approved for merging by the author and merged into main on 30 Oct 2026, together with chapters 18, 19 and 21.

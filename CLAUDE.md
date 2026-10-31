@@ -38,6 +38,8 @@ python3 tools/sync_book.py                    # after editing planning/chapters.
 python3 tools/build_index.py && python3 tools/chapter_map.py   # after editing transcripts or page-map
 vale chapters/<id>.qmd                        # prose lint
 python3 tools/check_code_width.py chapters/<id>.qmd   # visible code fits the printed page (72 chars)
+swift tools/chapter_pdf.swift _book/The-MLE-Interview-Handbook.pdf "<title start>" out.pdf   # one chapter's PDF pages, for review
+python3 tools/merge_chapters.py --dry-run <branch>...   # merge approved chapter branches; drop --dry-run to merge
 ```
 
 ## Converting a chapter

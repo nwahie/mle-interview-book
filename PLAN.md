@@ -116,7 +116,7 @@ The working title is a placeholder: *The MLE Interview Handbook* (decision in §
 - System design is self-contained, so someone preparing only for an ML system-design round can start at Part VI.
 - Readers see the foundations first, but **we write them last.** They are partly assembled from detours in later chapters, so writing them last avoids duplication.
 
-**Size.** The first estimate was 500–600 printed pages at 7×10 in. Full depth (decision 10) makes chapters much longer. The first three run 39, 54 and 65 pages, about 4 printed pages per page of notes, so v1 would come to roughly 1,600–2,000 pages. A KDP paperback at 7×10 in tops out at 828 pages (black ink, white paper). So the print edition will need either the compact edition or a split into three or more volumes along part boundaries. Decide this together with the publishing route.
+**Size.** The first estimate was 500–600 printed pages at 7×10 in. Full depth (decision 10) makes chapters much longer. The 15 chapters finished by 30 Oct 2026 run 40–80 printed pages, 64 on average, and the book PDF has reached 1,096 pages. At that rate v1's 39 chapters would come to about 2,500 pages. (The first projection, 1,600–2,000, assumed about 4 printed pages per page of notes, but chapters with few pages of notes still run full length.) A KDP paperback at 7×10 in tops out at 828 pages (black ink, white paper). So the print edition will need either the compact edition or a split into three or more volumes along part boundaries. Decide this together with the publishing route.
 
 ## 3. Chapter anatomy and house style
 

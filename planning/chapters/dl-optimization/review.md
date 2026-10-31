@@ -86,4 +86,4 @@ After both rounds of fixes: the chapter's cells pass; the 32 seed variants and 4
 
 ## Author review (step 9)
 
-(pending)
+Approved for merging by the author and merged into main on 30 Oct 2026, together with chapters 18, 20 and 21. Question 5 is settled by the merge: one copy of each shared key survives, and the entries that both branches completed keep every field from both. GPT-3 has this branch's 31 authors and ch21's pages (1877–1901), and `pascanu2013difficulty`, `xiong2020layer` and `goyal2017accurate` carry ch21's URLs. The other questions are still open.

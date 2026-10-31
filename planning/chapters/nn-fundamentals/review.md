@@ -90,3 +90,7 @@ After both reviews: all asserts pass, Vale shows 0 errors and 0 warnings, and th
 2. **A short route.** The test reader asked for a "read this first" path through the chapter (intuition, MLP, backprop, worked example, practical notes, questions). No chapter has one; if you'd like them, it's a book-wide template change.
 3. **The made-up formula from c104.** It's kept as "an example from my notes", with its unclear indices written as $x_2$ and $x_1$. Cut it if it feels like a detour (the test reader thought so).
 4. **Overlap with norm-init.** This chapter explains symmetry breaking and gives one-line descriptions of Xavier and He initialization so its vanishing-gradient demo makes sense; `norm-init` derives them. Check that the two chapters read well together once both are merged.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 30 Oct 2026, together with chapters 19–21. The questions above are still open. Question 2, a short route through each chapter, would change the template and every finished chapter, so it waits for the author's answer.

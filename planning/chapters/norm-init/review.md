@@ -61,3 +61,8 @@ The reviewer confirmed the derivations (including the BatchNorm backward pass an
 4. **The toy pre-norm/post-norm figure** measures MLP blocks, not real attention blocks, and only the contrast near the output matches Xiong et al. Keep it as an illustration, or replace it with the citation alone?
 5. **Wu & He (2018)'s LNCS volume number** couldn't be confirmed (Springer blocks automated access); the entry has the DOI and pages but no volume.
 6. **Machine-dependent numbers.** The training experiment's accuracies move by a few points between machines and seeds (they're averages over three runs, printed from the run, and only the claims are asserted, with margins checked on 24 seed variants), so CI's PDF may show slightly different percentages from your Mac's.
+
+## Author review (step 9), 30 Oct 2026
+
+- **Question 1** was answered by the author's "yes to all" (30 Oct 2026, relayed by the main session): keep the correction. Large weights make tanh gradients explode, and the Going-deeper box still gives the standard "vanish" answer. No change to the chapter.
+- Approved for merging by the author and merged into main on 30 Oct 2026, together with chapters 18–20. Questions 2–6 are still open.
