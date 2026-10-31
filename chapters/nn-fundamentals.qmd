@@ -1,11 +1,1982 @@
 # Neural network fundamentals: MLPs, activations & backpropagation {#sec-nn-fundamentals}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** non-linear models, GD $\to$ SGD $\to$ minibatch; activation functions.
+```{python}
+#| include: false
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.colors import ListedColormap
+from matplotlib.patches import FancyBboxPatch
+from scipy.special import expit
+from scipy.stats import norm
+import torch
 
-**Source notes:** c104–c105, n044 (char-RNN/transformer notebook, classical notebook).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377", "#BBBBBB"]   # Paul Tol "bright"
+LIGHT2 = ListedColormap(["#C6D7EB", "#F8D0D6"])
+LIGHT3 = ListedColormap(["#C6D7EB", "#F8D0D6", "#C3E2C9"])
+torch.set_num_threads(1)          # tiny networks: one thread is fast and keeps runs repeatable
 
-**Not in the notes, to add:** backpropagation, computational graphs, universal approximation (thin in notes).
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+def relu(z):
+    """ReLU, elementwise."""
+    return np.maximum(z, 0.0)
+
+
+# The tiny network used by hand in the MLP section and the worked example:
+# 2 inputs, 2 ReLU hidden units, 1 sigmoid output, one example with label 1.
+X_TINY, Y_TINY = np.array([1.0, 2.0]), 1.0
+W1_TINY, B1_TINY = np.array([[1.0, -1.0], [0.5, 0.5]]), np.zeros(2)
+W2_TINY, B2_TINY = np.array([[1.0, -1.0]]), np.array([1.5])
+
+
+def tiny_forward(W1, b1, W2, b2, x=X_TINY):
+    """Forward pass of the tiny network: returns z1, h1, z2, p."""
+    z1 = W1 @ x + b1
+    h1 = relu(z1)
+    z2 = W2 @ h1 + b2
+    return z1, h1, z2, expit(z2)
+
+```
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** every deep-learning model, from a recommender's ranking network to a transformer, is built from the pieces in this chapter: layers, activations, losses and gradients. Backpropagation is the classic deep-learning whiteboard derivation, and a few questions about it quickly show whether you understand what your framework does when you call `loss.backward()`.\
+**You should be able to:** explain why a network needs non-linear activations, and pick one; write the forward pass of a multilayer perceptron in matrix form and count its parameters; derive backpropagation for a small network by hand, and in matrix form for any depth; implement it in NumPy and check it with finite differences; explain forward- and reverse-mode automatic differentiation and what PyTorch's autograd does; say what the universal approximation theorem promises and what it doesn't; explain why gradients vanish in deep sigmoid networks.\
+**Prerequisites:** logistic and softmax regression, and gradient descent (@sec-linear-models); matrix multiplication and the chain rule (@sec-linalg-mvn, @sec-estimation-optim)\
+**How often it comes up:** in almost every deep-learning round · **Reading time:** about 120 minutes
 :::
+
+## The 60-second answer {#sec-nn-fundamentals-short}
+
+A neural network is a stack of simple layers. Each layer takes a vector of numbers, multiplies it by a weight matrix, adds a bias, and passes every entry through a fixed non-linear function called an *activation*, such as ReLU, $\max(0, z)$. A network built only from such layers is called a *multilayer perceptron*, or MLP. The non-linearity is essential. Without it, the whole stack collapses into a single linear model. With it, the early layers learn their own features, and the last layer is an ordinary linear, logistic or softmax regression on top of those learned features.
+
+Training means minimizing a loss, such as cross-entropy for classification or squared error for regression, usually with minibatch stochastic gradient descent. Every step needs the gradient of the loss with respect to every weight, and there can be millions of weights. *Backpropagation* computes all of them in one sweep. It's the chain rule, applied from the loss backward through the network, reusing each intermediate result, so the backward pass that computes the whole gradient costs only about twice as much as the forward pass that computed the loss. Frameworks such as PyTorch do this for you, with *reverse-mode automatic differentiation*.
+
+Two more facts come up often. The *universal approximation theorem* says a network with a single hidden layer can approximate any continuous function on a closed, bounded region as closely as you like, given enough hidden units. It doesn't say how many units, whether training will find them, or whether the result will generalize. Depth helps because some functions need exponentially fewer units when they're built in layers. But depth brings a problem too. The gradient that reaches an early layer is a product of one factor per layer above it, so in a deep stack of sigmoids it shrinks toward zero. That's why modern networks use ReLU-like activations, careful initialization, normalization layers and residual connections.
+
+## Intuition {#sec-nn-fundamentals-intuition}
+
+Here's a small puzzle with a big place in the history of neural networks. Four points, two inputs each, and a label that's 1 when *exactly one* of the inputs is 1:
+
+| $x_1$ | $x_2$ | $y$ |
+|---|---|---|
+| 0 | 0 | 0 |
+| 0 | 1 | 1 |
+| 1 | 0 | 1 |
+| 1 | 1 | 0 |
+
+This is the XOR function, short for "exclusive or". Try to draw one straight line that puts the two 1s on one side and the two 0s on the other. You can't. The 1s sit on one diagonal of the square and the 0s on the other, so every line that separates two of them mixes up the other two. Any linear model fails here, whether it's logistic regression or a linear SVM. Fit least squares to the four points and the best it can do is predict 0.5 for every input [@goodfellow2016dl, Section 6.1]. It gives up.
+
+There are two ways out.
+
+**Fix 1: add a feature by hand.** Give the model the product $x_1 x_2$ as a third input. Then $y = x_1 + x_2 - 2x_1x_2$ exactly, and that's a linear function of the three inputs $(x_1, x_2, x_1x_2)$. This is the idea behind feature engineering and kernel methods (@sec-kernels-svm): transform the inputs, then fit a linear model. It works when you know which features to add.
+
+**Fix 2: let the model learn the features.** Here's a tiny network with two *hidden units*. Each one computes a weighted sum of the inputs and passes it through ReLU, which keeps positive numbers and turns negative ones into 0:
+
+$$
+h_1 = \max(0,\ x_1 + x_2), \qquad h_2 = \max(0,\ x_1 + x_2 - 1), \qquad \hat{y} = h_1 - 2h_2 .
+$$
+
+Let's push the four points through it:
+
+| $(x_1, x_2)$ | $h_1$ | $h_2$ | $\hat{y} = h_1 - 2h_2$ |
+|---|---|---|---|
+| $(0, 0)$ | 0 | 0 | 0 |
+| $(0, 1)$ | 1 | 0 | 1 |
+| $(1, 0)$ | 1 | 0 | 1 |
+| $(1, 1)$ | 2 | 1 | 0 |
+
+Every prediction is right. (The weights come from @goodfellow2016dl, Section 6.1.)
+
+What happened? Look at the middle panel of @fig-nn-fundamentals-xor. The hidden layer *moved the points*. In the space of the hidden units, $(h_1, h_2)$, both 1s land on the same spot, $(1, 0)$, while the 0s sit at $(0, 0)$ and $(2, 1)$. Now a straight line separates them, and the output, $\hat{y} = h_1 - 2h_2$, is a plain linear model that draws that line. Back in the original input space, the right panel, the network's output is above 0.5 on a diagonal band and below it on both sides, something no single line could do.
+
+```{python}
+#| label: fig-nn-fundamentals-xor
+#| echo: false
+#| fig-cap: "How two hidden units solve XOR. Left: no straight line separates the 1s (red triangles) from the 0s (blue circles). The dashed lines are where each hidden unit switches on. Middle: the hidden layer maps the four points to new coordinates $(h_1, h_2)$. Both 1s land on $(1, 0)$, and a line now separates the classes. Right: in the original space, the network's output is above 0.5 on a diagonal band (shaded red) and below 0.5 elsewhere. Weights from @goodfellow2016dl."
+#| fig-alt: "Three panels. Left: a unit square with blue circles at (0,0) and (1,1), red triangles at (0,1) and (1,0), and two parallel dashed diagonal lines, x1 plus x2 equals 0 and x1 plus x2 equals 1. Middle: axes h1 and h2 with a blue circle at (0,0), a red triangle at (1,0) labeled both 1s, a blue circle at (2,1), and a straight line separating the triangle from the circles. Right: the input square shaded red on a diagonal band between x1 plus x2 equals 0.5 and 1.5, which contains the two red triangles, and blue elsewhere."
+X_XOR = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=float)
+Y_XOR = np.array([0, 1, 1, 0])
+W_XOR, C_XOR, V_XOR = np.array([[1.0, 1.0], [1.0, 1.0]]), np.array([0.0, -1.0]), np.array([1.0, -2.0])
+H_XOR = relu(X_XOR @ W_XOR.T + C_XOR)
+fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.5))
+ax = axes[0]
+for k, (marker, color) in enumerate([("o", COLORS[0]), ("^", COLORS[1])]):
+    ax.scatter(*X_XOR[Y_XOR == k].T, marker=marker, s=40, color=color, zorder=3)
+s_line = np.linspace(-0.5, 1.5, 2)
+ax.plot(s_line, -s_line, "--", color="grey", lw=0.8)
+ax.plot(s_line, 1 - s_line, "--", color="grey", lw=0.8)
+ax.text(-0.36, 0.44, "$h_1$ on", fontsize=6.5, color="0.35", rotation=-45, rotation_mode="anchor")
+ax.text(0.24, 0.84, "$h_2$ on", fontsize=6.5, color="0.35", rotation=-45, rotation_mode="anchor")
+ax.set(xlim=(-0.4, 1.4), ylim=(-0.5, 1.4), aspect="equal", xlabel="$x_1$", ylabel="$x_2$", title="inputs")
+ax = axes[1]
+for k, (marker, color) in enumerate([("o", COLORS[0]), ("^", COLORS[1])]):
+    ax.scatter(*H_XOR[Y_XOR == k].T, marker=marker, s=40, color=color, zorder=3)
+ax.annotate("both 1s", (1, 0), xytext=(1.25, -0.3), fontsize=6.5, color="0.35", va="center",
+            arrowprops=dict(arrowstyle="-", lw=0.5, color="0.5"))
+h_line = np.linspace(-0.3, 2.4, 2)
+ax.plot(h_line, (h_line - 0.5) / 2, color="black", lw=1)
+ax.text(0.55, 0.12, "$h_1 - 2h_2 = 0.5$", fontsize=6.5, rotation=26.6, rotation_mode="anchor")
+ax.set(xlim=(-0.3, 2.4), ylim=(-0.4, 1.4), aspect="equal", xlabel="$h_1$", ylabel="$h_2$", title="hidden layer")
+ax = axes[2]
+g1, g2 = np.meshgrid(np.linspace(-0.4, 1.4, 300), np.linspace(-0.4, 1.4, 300))
+grid_xor = np.c_[g1.ravel(), g2.ravel()]
+out_xor = relu(grid_xor @ W_XOR.T + C_XOR) @ V_XOR
+ax.contourf(g1, g2, (out_xor > 0.5).reshape(g1.shape), levels=[-0.5, 0.5, 1.5], cmap=LIGHT2)
+for k, (marker, color) in enumerate([("o", COLORS[0]), ("^", COLORS[1])]):
+    ax.scatter(*X_XOR[Y_XOR == k].T, marker=marker, s=40, color=color, zorder=3)
+ax.set(xlim=(-0.4, 1.4), ylim=(-0.4, 1.4), aspect="equal", xlabel="$x_1$", ylabel="$x_2$", title="output")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+assert np.array_equal(H_XOR, [[0, 0], [1, 0], [1, 0], [2, 1]])
+assert np.array_equal(H_XOR @ V_XOR, Y_XOR)                              # every prediction right
+X_XOR1 = np.c_[np.ones(4), X_XOR]
+np.testing.assert_allclose(np.linalg.lstsq(X_XOR1, Y_XOR, rcond=None)[0], [0.5, 0, 0], atol=1e-12)   # least squares gives up
+np.testing.assert_allclose(X_XOR[:, 0] + X_XOR[:, 1] - 2 * X_XOR[:, 0] * X_XOR[:, 1], Y_XOR)     # the hand-made feature
+s_band = grid_xor.sum(axis=1)
+assert np.array_equal(out_xor > 0.5, (s_band > 0.5) & (s_band < 1.5))     # the band in the right panel
+```
+
+That's the whole idea of a neural network in one small example. The hidden layer builds features that make the problem easy, and the last layer is a linear model on top of them. Here we set the weights by hand. In practice, gradient descent finds them, and most of this chapter is about how.
+
+## How it works {#sec-nn-fundamentals-how}
+
+### From linear models to neural networks {#sec-nn-fundamentals-nonlinear}
+
+Let's line up the models you already know. Each one predicts $y$ from an input $\mathbf{x} \in \mathbb{R}^d$ with some parameters $\boldsymbol\theta$:
+
+- **A linear model**, $h_{\boldsymbol\theta}(\mathbf{x}) = \boldsymbol\theta^\top\mathbf{x}$, as in linear and logistic regression (@sec-linear-models).
+- **A linear model on fixed features**, $h_{\boldsymbol\theta}(\mathbf{x}) = \boldsymbol\theta^\top\phi(\mathbf{x})$. The *feature map* $\phi$ can be anything you like, such as squares and products of the inputs, as in fix 1 above. A kernel method uses a feature map implicitly (@sec-kernels-svm). The model is non-linear in $\mathbf{x}$, through $\phi$, but still linear in the parameters $\boldsymbol\theta$.
+
+Being linear in $\boldsymbol\theta$ is a big deal. It's why least squares has a closed-form solution and why the log loss of logistic regression is convex, with no local minima to get stuck in. But it also means someone has to choose $\phi$ before training starts.
+
+The natural next question: what if the model were non-linear in *both* the parameters and the input? You could write down any formula with the parameters buried inside it, such as $h_{\boldsymbol\theta}(\mathbf{x}) = \sqrt{\theta_1^3 x_2 + \sqrt{\theta_5 - \theta_4 x_1^2}}$, an example from my notes. A model like that can, in principle, capture more intricate patterns. But an arbitrary formula is a poor model. You'd have no idea which formula to pick, and this one isn't even defined when a square root gets a negative number. Neural networks are a particular, well-behaved family of models that are non-linear in both: compositions of simple layers, each one easy to compute and to differentiate.
+
+Whatever the model, the training recipe stays the same. Take training examples $\{(\mathbf{x}^{(i)}, y^{(i)})\}_{i=1}^n$ with $\mathbf{x}^{(i)} \in \mathbb{R}^d$ and $y^{(i)} \in \mathbb{R}$, a model $h_{\boldsymbol\theta}: \mathbb{R}^d \to \mathbb{R}$, and a cost such as the mean squared error,
+
+$$
+J(\boldsymbol\theta) = \frac{1}{n}\sum_{i=1}^{n}\left(y^{(i)} - h_{\boldsymbol\theta}(\mathbf{x}^{(i)})\right)^2 ,
+$$ {#eq-nn-fundamentals-mse}
+
+and minimize it by gradient descent. What changes is that there's no closed form any more, and the loss is usually not convex. Gradient descent usually finds a good set of weights, but not a guaranteed best one. We'll come back to training in @sec-nn-fundamentals-training.
+
+#### The neuron
+
+The building block is the *neuron*, or *unit*. It fits in one line:
+
+$$
+h_{\boldsymbol\theta}(\mathbf{x}) = \operatorname{ReLU}(\mathbf{w}^\top\mathbf{x} + b), \qquad \mathbf{w} \in \mathbb{R}^d,\ b \in \mathbb{R} .
+$$ {#eq-nn-fundamentals-neuron}
+
+In words: take a weighted sum of the inputs, add a number called the *bias*, and pass the result through a fixed function. Three names are worth knowing:
+
+- $z = \mathbf{w}^\top\mathbf{x} + b$ is the neuron's *pre-activation*, the weighted sum before the non-linearity.
+- The function, here $\operatorname{ReLU}(z) = \max(0, z)$, is its *activation function*. We'll write a general one as $g$.
+- The output, $g(z)$, is the neuron's *activation*.
+
+For example, with weights $\mathbf{w} = (1, -1)$, bias $b = 1$ and input $\mathbf{x} = (3, 1)$, the pre-activation is $z = 3 - 1 + 1 = 3$, and the neuron outputs $\max(0, 3) = 3$. Change the input to $(1, 3)$ and $z = 1 - 3 + 1 = -1$, so the neuron outputs 0. A ReLU neuron is a linear model that switches off below a threshold.
+
+You've met single neurons before. With the sigmoid as its activation, a neuron is logistic regression, and with no activation at all (the identity), it's linear regression (@sec-linear-models). The power comes from connecting many of them.
+
+::: {.callout-note title="Going deeper: where the name comes from" collapse="true"}
+The word "neuron" is historical. McCulloch and Pitts modeled a brain cell as a unit that fires when enough of its inputs are on, a threshold on their sum [@mcculloch1943logical]. Rosenblatt's *perceptron* added adjustable weights that it learned from examples [@rosenblatt1958perceptron]. Minsky and Papert then analyzed what a single layer of these units can't compute, with XOR as the simplest case [@minsky1969perceptrons], and their book is often blamed for a long lull in neural-network research. Networks with hidden layers could compute XOR, but nobody had a good way to train them. The reverse mode of automatic differentiation, the algorithm behind backpropagation, appeared in Linnainmaa's 1970 master's thesis, in Finnish, and in English in 1976, and Werbos later proposed using it to train neural networks [@griewank2012who; @linnainmaa1976taylor]. It took off after Rumelhart, Hinton and Williams showed in 1986 that backpropagation teaches hidden units useful features [@rumelhart1986learning]. The analogy with the brain is loose. A modern network is better thought of as a stack of differentiable functions than as a model of biology.
+:::
+
+### The multilayer perceptron and the forward pass {#sec-nn-fundamentals-mlp}
+
+Put several neurons side by side, all reading the same input, and you get a *layer*. Feed one layer's outputs into the next layer, and you get a network. @fig-nn-fundamentals-mlp shows one with three inputs, two *hidden layers* of four units each, and two outputs. The layers are called hidden because their values are never given in the data. The network invents them.
+
+```{python}
+#| label: fig-nn-fundamentals-mlp
+#| echo: false
+#| fig-cap: "A multilayer perceptron with three inputs, two hidden layers of four units, and two outputs. Every unit in a layer is connected to every unit of the layer before it, and each connection has its own weight. The weights between layer $l - 1$ and layer $l$ form the matrix $\\mathbf{W}^{[l]}$."
+#| fig-alt: "A diagram of circles in four columns: three input circles, two hidden columns of four circles, and two output circles. Every circle in a column is joined by a thin line to every circle in the next column. Labels W1, W2 and W3 sit above the three bands of lines, and the columns are labeled input x, hidden layer 1, hidden layer 2 and output."
+sizes_fig = [3, 4, 4, 2]
+names_fig = ["input $\\mathbf{x}$\n$= \\mathbf{h}^{[0]}$", "hidden layer 1\n$\\mathbf{h}^{[1]}$",
+             "hidden layer 2\n$\\mathbf{h}^{[2]}$", "output\n$\\mathbf{z}^{[3]}$"]
+fig, ax = plt.subplots(figsize=(5.6, 2.9))
+ax.axis("off")
+pos = [[(2.2 * c, (n - 1) / 2 - i) for i in range(n)] for c, n in enumerate(sizes_fig)]
+for c in range(len(sizes_fig) - 1):
+    for (x0, y0) in pos[c]:
+        for (x1, y1) in pos[c + 1]:
+            ax.plot([x0, x1], [y0, y1], color="0.7", lw=0.6, zorder=1)
+    ax.text(2.2 * c + 1.1, 2.05, f"$\\mathbf{{W}}^{{[{c + 1}]}}$", ha="center", fontsize=8)
+for c, layer in enumerate(pos):
+    color = [COLORS[6], COLORS[0], COLORS[0], COLORS[1]][c]
+    for (x0, y0) in layer:
+        ax.scatter([x0], [y0], s=230, color=color, edgecolor="black", lw=0.6, zorder=2)
+    ax.text(2.2 * c, -2.45, names_fig[c], ha="center", va="top", fontsize=7)
+ax.set(xlim=(-0.8, 7.4), ylim=(-3.4, 2.4))
+plt.show()
+```
+
+#### One layer, in symbols
+
+We number the layers $l = 1, \dots, L$ and call the input layer 0, so $\mathbf{h}^{[0]} = \mathbf{x}$. Layer $l$ has $d_l$ units, and the input has $d_0 = d$ features. Each layer does two things:
+
+$$
+\mathbf{z}^{[l]} = \mathbf{W}^{[l]}\mathbf{h}^{[l-1]} + \mathbf{b}^{[l]}, \qquad \mathbf{h}^{[l]} = g\left(\mathbf{z}^{[l]}\right).
+$$ {#eq-nn-fundamentals-layer}
+
+Here's what each symbol means:
+
+- $\mathbf{h}^{[l-1]} \in \mathbb{R}^{d_{l-1}}$ is the layer's input: the activations of the layer below.
+- $\mathbf{W}^{[l]}$ is a $d_l \times d_{l-1}$ matrix. Row $j$ holds the weights of unit $j$, one weight per input. So $W^{[l]}_{jk}$ is the weight on the connection from unit $k$ of the layer below to unit $j$ of this layer.
+- $\mathbf{b}^{[l]} \in \mathbb{R}^{d_l}$ holds one bias per unit.
+- $\mathbf{z}^{[l]} \in \mathbb{R}^{d_l}$ holds the pre-activations, one weighted sum per unit. The matrix–vector product computes all $d_l$ of them at once.
+- $g$ is the activation function, applied to each entry separately.
+
+The last layer is special. It usually has no activation of its own: its outputs $\mathbf{z}^{[L]}$ are raw scores, often called *logits* (a name borrowed from logistic regression, where the score is the log-odds, or logit), and the loss function decides how to read them, as a number, a probability or a set of class probabilities (@sec-nn-fundamentals-losses). Running @eq-nn-fundamentals-layer from layer 1 up to layer $L$ is called the *forward pass*.
+
+#### A forward pass by hand
+
+Let's run a tiny network with two inputs, two hidden ReLU units and one output. Its weights are
+
+$$
+\mathbf{W}^{[1]} = \begin{pmatrix} 1 & -1 \\ 0.5 & 0.5 \end{pmatrix}, \quad
+\mathbf{b}^{[1]} = \begin{pmatrix} 0 \\ 0 \end{pmatrix}, \quad
+\mathbf{W}^{[2]} = \begin{pmatrix} 1 & -1 \end{pmatrix}, \quad
+b^{[2]} = 1.5 ,
+$$
+
+and we feed it the input $\mathbf{x} = (1, 2)$.
+
+1. **Hidden pre-activations.** Each row of $\mathbf{W}^{[1]}$ dots with $\mathbf{x}$: unit 1 gets $1 \times 1 + (-1) \times 2 = -1$, and unit 2 gets $0.5 \times 1 + 0.5 \times 2 = 1.5$. So $\mathbf{z}^{[1]} = (-1,\ 1.5)$.
+2. **Hidden activations.** ReLU zeroes the negative one: $\mathbf{h}^{[1]} = (0,\ 1.5)$. Unit 1 is switched off for this input.
+3. **Output.** $z^{[2]} = 1 \times 0 + (-1) \times 1.5 + 1.5 = 0$.
+
+If this is a yes-or-no classifier, the output passes through a sigmoid, and $\sigma(0) = 0.5$. The network is undecided. We'll use this same network in @sec-nn-fundamentals-example to work out every gradient by hand and teach it to do better.
+
+#### Many examples at once
+
+In practice we push a whole minibatch of $B$ examples through the network at once. Stack the examples as the rows of a matrix, as in the design matrix $\mathbf{X}$, so that row $i$ of $\mathbf{H}^{[l]}$ holds the activations of example $i$. Then @eq-nn-fundamentals-layer becomes
+
+$$
+\mathbf{Z}^{[l]} = \mathbf{H}^{[l-1]}\mathbf{W}^{[l]\top} + \mathbf{1}\,\mathbf{b}^{[l]\top}, \qquad \mathbf{H}^{[l]} = g\left(\mathbf{Z}^{[l]}\right).
+$$ {#eq-nn-fundamentals-batch}
+
+The shapes tell the story: $(B \times d_{l-1})$ times $(d_{l-1} \times d_l)$ gives $B \times d_l$, one row per example. The term $\mathbf{1}\,\mathbf{b}^{[l]\top}$, a column of $B$ ones times the bias as a row, adds the bias vector to every row. In NumPy that's broadcasting, `H @ W.T + b`. This is exactly what PyTorch's `nn.Linear` computes, and why it stores its `weight` with shape (output size, input size). Why bother with batches? Because one big matrix–matrix product runs much faster on modern hardware than $B$ separate matrix–vector products.
+
+#### Counting parameters
+
+Layer $l$ has $d_l \times d_{l-1}$ weights and $d_l$ biases, so $(d_{l-1} + 1)\,d_l$ parameters. Sum over the layers for the whole network. A classic network for $28 \times 28$ images of handwritten digits flattens each image into 784 inputs, uses one hidden layer of 256 units and has 10 outputs. It has
+
+$$
+(784 + 1) \times 256 + (256 + 1) \times 10 = 200{,}960 + 2{,}570 = 203{,}530
+$$
+
+parameters. Almost all of them sit in the first layer, because the input is wide. The network we'll train on a three-armed spiral dataset later in this chapter (@fig-nn-fundamentals-spiral), with 2 inputs, two hidden layers of 64 units and 3 outputs, has $(2 + 1) \times 64 + (64 + 1) \times 64 + (64 + 1) \times 3 = 4{,}547$.
+
+#### Why the activation must be non-linear
+
+Suppose we left out the activations, or used the identity, $g(z) = z$. Then two layers give
+
+$$
+\mathbf{W}^{[2]}\left(\mathbf{W}^{[1]}\mathbf{x} + \mathbf{b}^{[1]}\right) + \mathbf{b}^{[2]} = \underbrace{\mathbf{W}^{[2]}\mathbf{W}^{[1]}}_{\text{one matrix}}\mathbf{x} + \underbrace{\mathbf{W}^{[2]}\mathbf{b}^{[1]} + \mathbf{b}^{[2]}}_{\text{one vector}} ,
+$$
+
+which is a single linear layer. By the same argument, a hundred linear layers are still one linear layer. A deep network without non-linearities can't solve XOR any better than logistic regression can. The non-linearity between the layers is what lets each layer build something new out of the one below.
+
+#### The last layer is a linear model on learned features
+
+Here's a useful way to read any network. Call everything below the last layer a feature map, $\phi_{\boldsymbol\theta}(\mathbf{x}) = \mathbf{h}^{[L-1]}$. The last layer computes
+
+$$
+\mathbf{z}^{[L]} = \mathbf{W}^{[L]}\phi_{\boldsymbol\theta}(\mathbf{x}) + \mathbf{b}^{[L]} ,
+$$
+
+and for a classifier the loss applies a softmax to those scores. That's softmax regression, exactly as in @sec-linear-models-softmax, with $\phi_{\boldsymbol\theta}(\mathbf{x})$ in place of $\mathbf{x}$. A one-output network with a sigmoid is logistic regression on learned features. So the difference between a network and the fixed-feature models above is only this: the feature map has parameters, and they're learned together with the last layer, by the same gradient descent. That's why deep learning is described as a form of *representation learning*.
+
+#### A few words you'll hear
+
+- **Depth** is the number of layers with weights, $L$, and **width** is the number of units in a layer. A network is usually called *deep* when it has more than one hidden layer.
+- **Fully connected**, or **dense**, means every unit is connected to every unit of the layer below, as in @fig-nn-fundamentals-mlp. **Feedforward** means information flows one way, from input to output, with no loops.
+- People count layers differently. "A two-layer network" usually means two layers of weights, so one hidden layer, which is how this book counts. Some authors count only hidden layers. If it matters, ask.
+- "Multilayer perceptron" is a historical misnomer. Rosenblatt's perceptron used a hard threshold, while an MLP's units use smooth or piecewise-linear activations so that gradients exist.
+
+#### In PyTorch
+
+PyTorch builds an MLP from `nn.Linear` layers and activation modules. For a plain stack, `nn.Sequential` chains them in order. When the forward pass needs anything more than a straight chain, you subclass `nn.Module` and write `forward` yourself. Both versions below build the 2-64-64-3 network we'll train later:
+
+```{python}
+#| label: nn-fundamentals-modules
+import torch
+from torch import nn
+
+# A plain stack: Linear -> ReLU -> Linear -> ReLU -> Linear.
+# nn.ReLU() is ReLU as a module, so it can sit in a Sequential.
+seq = nn.Sequential(
+    nn.Linear(2, 64), nn.ReLU(),
+    nn.Linear(64, 64), nn.ReLU(),
+    nn.Linear(64, 3),          # 3 logits, one per class
+)
+
+class MLP(nn.Module):
+    """The same network as a module: you write forward() yourself."""
+
+    def __init__(self, d_in=2, width=64, n_classes=3):
+        super().__init__()      # sets up parameter tracking
+        self.hidden1 = nn.Linear(d_in, width)
+        self.hidden2 = nn.Linear(width, width)
+        self.out = nn.Linear(width, n_classes)
+
+    def forward(self, x):
+        # torch.relu is the same function, called directly
+        h = torch.relu(self.hidden1(x))
+        h = torch.relu(self.hidden2(h))
+        return self.out(h)      # logits; the loss applies softmax
+
+for name, net in [("Sequential", seq), ("MLP module", MLP())]:
+    # numel() counts the entries of a tensor
+    n_params = sum(p.numel() for p in net.parameters())
+    print(f"{name:10s}: {n_params:,} parameters")
+print("first layer's weight shape:", tuple(seq[0].weight.shape))
+```
+
+```{python}
+#| include: false
+assert (784 + 1) * 256 + (256 + 1) * 10 == 203_530
+assert sum(p.numel() for p in seq.parameters()) == 4547 == 3 * 64 + 65 * 64 + 65 * 3
+assert tuple(seq[0].weight.shape) == (64, 2)                            # (out, in)
+z1_t, h1_t, z2_t, p_t = tiny_forward(W1_TINY, B1_TINY, W2_TINY, B2_TINY)
+np.testing.assert_allclose(z1_t, [-1.0, 1.5]); np.testing.assert_allclose(h1_t, [0.0, 1.5])
+np.testing.assert_allclose(z2_t, [0.0]); np.testing.assert_allclose(p_t, [0.5])
+assert relu(np.array([1.0, -1.0]) @ [3, 1] + 1) == 3 and relu(np.array([1.0, -1.0]) @ [1, 3] + 1) == 0
+# Two linear layers collapse into one.
+rng_lin = np.random.default_rng(0)
+A1, a1, A2, a2 = rng_lin.normal(size=(5, 3)), rng_lin.normal(size=5), rng_lin.normal(size=(2, 5)), rng_lin.normal(size=2)
+x_lin = rng_lin.normal(size=3)
+np.testing.assert_allclose(A2 @ (A1 @ x_lin + a1) + a2, (A2 @ A1) @ x_lin + (A2 @ a1 + a2))
+```
+
+Both versions have the same `{python} f"{sum(p.numel() for p in seq.parameters()):,}"` parameters, matching the count above. Notice that the weight matrix of the first layer has shape (64, 2): output size first, as in @eq-nn-fundamentals-layer.
+
+### Activation functions {#sec-nn-fundamentals-activations}
+
+Which function should go between the layers? Almost any non-linear one lets a wide enough network approximate any continuous function (@sec-nn-fundamentals-uat). So the choice is mostly about something else: how well the network *trains*. We'll see in @sec-nn-fundamentals-backprop that the backward pass multiplies the gradient by the activation's derivative, $g'(z)$, once per layer. If that derivative is often tiny, the gradient fades as it travels down the network. So for each activation, we care about its slope as much as its shape.
+
+@fig-nn-fundamentals-activations shows the common choices and their derivatives. Let's go through them, starting with the oldest.
+
+```{python}
+#| label: fig-nn-fundamentals-activations
+#| echo: false
+#| fig-cap: "Common activation functions (top) and their derivatives (bottom). The sigmoid's slope never exceeds 0.25, and both the sigmoid and tanh flatten out for large inputs. ReLU's slope is exactly 1 for every positive input. Leaky ReLU is drawn with $\\alpha = 0.1$ so its slope is visible; 0.01 is the usual default. ELU uses $\\alpha = 1$."
+#| fig-alt: "A grid of six line plots over z from minus 4 to 4. Top row, the functions: sigmoid and tanh as S-shaped curves; ReLU, leaky ReLU and ELU, which are zero, slightly sloped and curving down to minus 1 for negative z, and the identity for positive z; GELU and SiLU, smooth curves that dip slightly below zero for negative z. Bottom row, their derivatives: bell-shaped bumps peaking at 0.25 for the sigmoid and 1 for tanh; step functions from 0 or 0.1 up to 1 for ReLU and leaky ReLU, and a smooth rise to 1 for ELU; smooth S-shaped curves for GELU and SiLU that overshoot 1 slightly before settling at 1."
+z_act = np.linspace(-4, 4, 801)
+sig = expit(z_act)
+acts = [
+    ("squashing", [("sigmoid", sig, sig * (1 - sig)),
+                   ("tanh", np.tanh(z_act), 1 - np.tanh(z_act) ** 2)]),
+    ("ReLU family", [("ReLU", relu(z_act), (z_act > 0).astype(float)),
+                     ("leaky ReLU", np.where(z_act > 0, z_act, 0.1 * z_act), np.where(z_act > 0, 1.0, 0.1)),
+                     ("ELU", np.where(z_act > 0, z_act, np.expm1(z_act)), np.where(z_act > 0, 1.0, np.exp(z_act)))]),
+    ("smooth ReLUs", [("GELU", z_act * norm.cdf(z_act), norm.cdf(z_act) + z_act * norm.pdf(z_act)),
+                      ("SiLU (Swish)", z_act * sig, sig * (1 + z_act * (1 - sig)))]),
+]
+styles = ["-", "--", "-."]
+panel_colors = [[COLORS[0], COLORS[1]], [COLORS[2], COLORS[3], COLORS[5]], [COLORS[4], COLORS[1]]]
+fig, axes = plt.subplots(2, 3, figsize=(7.2, 4.0), sharex=True)
+for c, (title, curves) in enumerate(acts):
+    for k, (name, f, df) in enumerate(curves):
+        axes[0, c].plot(z_act, f, ls=styles[k], color=panel_colors[c][k], label=name)
+        axes[1, c].plot(z_act, df, ls=styles[k], color=panel_colors[c][k])
+    axes[0, c].set_title(title)
+    axes[0, c].legend(frameon=False, fontsize=6.5, loc="upper left")
+    axes[1, c].set_xlabel("$z$")
+    for r in range(2):
+        axes[r, c].axhline(0, color="grey", lw=0.4)
+        axes[r, c].axvline(0, color="grey", lw=0.4)
+axes[0, 0].set_ylabel("$g(z)$")
+axes[1, 0].set_ylabel("$g'(z)$")
+axes[0, 1].set_ylim(-1.3, 4.1)
+axes[0, 2].set_ylim(-0.6, 4.1)
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+from scipy.optimize import minimize_scalar
+assert np.isclose((sig * (1 - sig)).max(), 0.25) and np.isclose((1 - np.tanh(z_act) ** 2).max(), 1.0)
+np.testing.assert_allclose(np.tanh(z_act), 2 * expit(2 * z_act) - 1, atol=1e-12)      # tanh is a rescaled sigmoid
+np.testing.assert_allclose([expit(5) * (1 - expit(5)), expit(10) * (1 - expit(10))], [0.0066, 4.5e-5], rtol=0.01)
+silu_min = minimize_scalar(lambda t: t * expit(t), bounds=(-5, 0), method="bounded", options={"xatol": 1e-10})
+gelu_min = minimize_scalar(lambda t: t * norm.cdf(t), bounds=(-5, 0), method="bounded", options={"xatol": 1e-10})
+assert round(silu_min.fun, 3) == -0.278 and round(silu_min.x, 3) == -1.278                 # the notes' -0.278
+assert round(gelu_min.fun, 3) == -0.170 and round(gelu_min.x, 2) == -0.75
+gelu_tanh = 0.5 * z_act * (1 + np.tanh(np.sqrt(2 / np.pi) * (z_act + 0.044715 * z_act ** 3)))
+assert np.abs(gelu_tanh - z_act * norm.cdf(z_act)).max() < 5e-4                      # the tanh approximation
+z_wide = np.linspace(-60, 60, 120_001)
+gelu_wide = 0.5 * z_wide * (1 + np.tanh(np.sqrt(2 / np.pi) * (z_wide + 0.044715 * z_wide ** 3)))
+assert np.abs(gelu_wide - z_wide * norm.cdf(z_wide)).max() < 5e-4                    # "everywhere"
+# Derivatives used in the figure match finite differences.
+for _, curves in acts:
+    for name, f, df in curves:
+        num = np.gradient(f, z_act)
+        ok = np.abs(z_act) > 0.02                                 # skip the kinks at 0
+        assert np.allclose(num[ok][1:-1], df[ok][1:-1], atol=2e-3), name
+# PyTorch's ReLU passes gradient 0 at exactly 0; leaky ReLU's default slope is 0.01.
+z0 = torch.tensor([0.0, -1.0, 2.0], requires_grad=True)
+torch.relu(z0).sum().backward()
+assert z0.grad.tolist() == [0.0, 0.0, 1.0]
+assert nn.LeakyReLU().negative_slope == 0.01 and nn.ELU().alpha == 1.0
+# max(alpha z, z) is leaky ReLU only for alpha < 1: with alpha = 2 it doubles positive inputs.
+z_chk = np.array([-1.0, 3.0])
+assert np.array_equal(np.maximum(2 * z_chk, z_chk), [-1.0, 6.0])
+# The GELU and SiLU slopes overshoot 1 for moderate positive z (the fine-print box).
+assert (norm.cdf(z_act) + z_act * norm.pdf(z_act)).max() > 1.1 and (sig * (1 + z_act * (1 - sig))).max() > 1.05
+# Softplus' derivative is the sigmoid.
+np.testing.assert_allclose(np.gradient(np.log1p(np.exp(z_act)), z_act)[1:-1], sig[1:-1], atol=1e-4)
+# At initialization about half the ReLU units are off for a given input.
+rng_off = np.random.default_rng(0)
+Z_off = rng_off.normal(size=(500, 64)) @ rng_off.normal(0, np.sqrt(2 / 64), (64, 64)).T
+assert 0.45 < np.mean(Z_off <= 0) < 0.55
+```
+
+#### Sigmoid and tanh
+
+The **sigmoid**, $\sigma(z) = 1/(1 + e^{-z})$, squashes any number into the range $(0, 1)$. It was the standard hidden-layer activation for decades, partly because it looks like a neuron that's either off or firing. Its derivative is $\sigma'(z) = \sigma(z)\big(1 - \sigma(z)\big)$, which you can derive in two lines (@sec-linear-models-logistic). As a hidden-layer activation, it has three problems.
+
+1. **It saturates.** For large positive or negative $z$, the curve is flat, so the derivative is almost zero: $\sigma'(5) \approx 0.0066$ and $\sigma'(10) \approx 0.000045$. A saturated unit passes almost no gradient back, so neither it nor the layers below it learn much.
+2. **Its slope is at most 0.25,** reached at $z = 0$. So even a unit in its most sensitive range shrinks the gradient that passes through it by a factor of 4. Stack ten such layers and you multiply ten factors of at most 0.25. That's the vanishing-gradient problem, and we'll measure it in @sec-nn-fundamentals-vanishing.
+3. **Its output is always positive.** The next layer's inputs are then all positive, which makes its weights zigzag during training instead of heading straight for good values. The box below explains why. Inputs and activations centered on zero train better [@lecun1998efficient].
+
+::: {.callout-note title="Going deeper: why all-positive inputs make the weights zigzag" collapse="true"}
+This one makes more sense after @sec-nn-fundamentals-backprop-mlp, which shows that the gradient for the weight from input $k$ into unit $j$ is unit $j$'s *error signal*, the derivative of the loss with respect to its weighted sum, times input $k$. If every input is positive, then for a given example every incoming weight of unit $j$ gets a gradient with the same sign as that error signal. So in one step the weights can all go up or all go down, but they can't move in opposite directions. Reaching weights that need some to rise and others to fall takes a zigzag of steps. Averaging over a minibatch softens the effect, because different examples have error signals of different signs, but zero-centered inputs avoid it altogether.
+:::
+
+Exponentials also cost more to compute than a comparison, a small point next to the others. The sigmoid is still the right tool in two places: the output of a yes-or-no classifier, where you want a probability, and *gates*, units whose job is to output a fraction between 0 and 1 that scales another signal, as in LSTMs (@sec-rnn-sequences).
+
+The **hyperbolic tangent**, $\tanh(z) = (e^z - e^{-z})/(e^z + e^{-z})$, fixes the third problem. It's a sigmoid stretched to the range $(-1, 1)$: $\tanh(z) = 2\sigma(2z) - 1$. Its output is centered on zero, and its derivative, $1 - \tanh^2(z)$, reaches 1 at $z = 0$, four times the sigmoid's best. But it still saturates for large $|z|$, so deep tanh networks still have trouble passing gradients through units that are far from zero. Before 2010 it was the usual choice for hidden layers, and it remains common inside recurrent networks.
+
+#### ReLU and its variants
+
+The **rectified linear unit**, $\operatorname{ReLU}(z) = \max(0, z)$, changed deep learning. Its derivative is as simple as it gets: 1 for $z > 0$ and 0 for $z < 0$.
+
+- **No saturation for positive inputs.** An active unit passes the gradient back unchanged, whatever the size of $z$.
+- **It's cheap.** One comparison, no exponential.
+- **It's sparse.** Every unit with a negative pre-activation outputs exactly 0. At initialization, about half the units are off for any given input, and an off unit neither contributes to the output nor receives any gradient for that example.
+
+ReLUs became the default after a few papers showed how much more easily deep networks train with them [@nair2010rectified; @glorot2011deep]. In the paper that started the deep-learning boom in computer vision, a convolutional network with ReLUs reached 25% training error on the CIFAR-10 image dataset six times faster than the same network with tanh units [@krizhevsky2012imagenet].
+
+ReLU isn't differentiable at exactly $z = 0$, which worries people. In practice it doesn't matter. A pre-activation is almost never exactly 0.0 in floating point. And at the kink, any slope between the left slope, 0, and the right slope, 1, is a valid choice, called a *subgradient*. PyTorch uses 0.
+
+ReLU's weakness is the flip side of its zero slope. If a unit's pre-activation becomes negative for *every* training example, perhaps after one large gradient step pushed its bias far below zero, the unit outputs 0 everywhere and receives zero gradient everywhere. Its incoming weights stop changing, so it usually stays off for good. Only changes in the layers below, which shift its inputs, can bring it back. That's the **dying ReLU** problem. A network with many dead units has lost that much capacity. You can spot them by checking which units output 0 on every example of a large batch.
+
+The variants keep a small slope for negative inputs, so no unit can die completely:
+
+- **Leaky ReLU** is $z$ for $z > 0$ and $\alpha z$ for $z \le 0$, with a small slope such as $\alpha = 0.01$ [@maas2013rectifier], PyTorch's default. You'll often see it written $\max(\alpha z, z)$, which is right only when $0 < \alpha < 1$. Leaky ReLU fixes dying units, but whether it improves accuracy depends on the problem.
+- **PReLU** (parametric ReLU) learns the slope $\alpha$ during training, one per unit (or per channel, in a convolutional network) [@he2015delving].
+- **ELU**, the exponential linear unit, is $z$ for $z > 0$ and $\alpha(e^z - 1)$ for $z \le 0$ [@clevert2016fast]. Its range is $(-\alpha, \infty)$, so it can output negative values, which pulls the average activation toward zero. With $\alpha = 1$, it's also smooth at zero. It costs an exponential, and for large negative inputs it saturates at $-\alpha$, by design.
+
+Every member of the ReLU family is *piecewise linear* except ELU, so a ReLU network computes a piecewise-linear function of its input. Keep that in mind for @sec-nn-fundamentals-uat and @sec-nn-fundamentals-depth.
+
+#### Smooth versions: GELU and SiLU
+
+Modern transformers mostly use smooth cousins of ReLU.
+
+**GELU**, the Gaussian error linear unit, multiplies the input by the probability that a standard normal variable falls below it [@hendrycks2016gelu]:
+
+$$
+\operatorname{GELU}(z) = z\,\Phi(z),
+$$
+
+where $\Phi$ is the cumulative distribution function of $\mathcal{N}(0, 1)$. Read it as a soft gate. A large positive $z$ has $\Phi(z) \approx 1$ and passes almost unchanged. A large negative $z$ has $\Phi(z) \approx 0$ and is almost zeroed. In between, the input is scaled down smoothly, and the curve dips slightly below zero, to a minimum of about $-0.17$ near $z = -0.75$. BERT and the GPT models use it [@devlin2019bert; @radford2018gpt]. PyTorch's `nn.GELU()` computes it exactly, and `nn.GELU(approximate="tanh")` uses a slightly faster approximation (see the box below).
+
+**SiLU**, the sigmoid-weighted linear unit, uses the sigmoid as the gate instead: $\operatorname{SiLU}(z) = z\,\sigma(z)$. It's also known as *Swish*. Unlike ReLU, it isn't monotonic: it dips to a minimum of about $-0.278$ at $z \approx -1.278$, then climbs back toward 0 as $z \to -\infty$, so its range is about $[-0.278, \infty)$.
+
+::: {.callout-note title="Going deeper: the fine print on GELU and SiLU" collapse="true"}
+- **The GELU approximation.** The exact form needs the normal distribution function, $\Phi(z) = \frac{1}{2}\left(1 + \operatorname{erf}(z/\sqrt{2})\right)$. The GELU paper also offered a faster approximation, $\frac{1}{2}z\left(1 + \tanh\left(\sqrt{2/\pi}\,(z + 0.044715\,z^3)\right)\right)$, which stays within 0.0005 of the exact value everywhere [@hendrycks2016gelu]. Some models were trained with it, so libraries keep it: it's PyTorch's `approximate="tanh"`.
+- **SiLU's two names.** The name SiLU was coined in the GELU paper [@hendrycks2016gelu]. The function was then used in reinforcement learning [@elfwing2018sigmoid], and rediscovered by an automated search over activation functions, which named it Swish [@ramachandran2017searching]. The search version has a slope parameter, $z\,\sigma(\beta z)$, and $\beta = 1$ gives SiLU.
+- **The derivatives.** For GELU, $\Phi(z) + z\,\varphi(z)$, where $\varphi$ is the standard normal density. For SiLU, $\sigma(z)\big(1 + z(1 - \sigma(z))\big)$. Both overshoot 1 a little for moderate positive $z$, as the bottom-right panel of @fig-nn-fundamentals-activations shows.
+:::
+
+Two smaller ones complete the picture. **Softplus**, $\log(1 + e^z)$, is a smooth ReLU whose derivative is exactly the sigmoid. It's mostly used where an output must be positive, such as a predicted standard deviation. **SwiGLU** isn't an elementwise function at all: it's a small block with two weight matrices, where one linear map, passed through SiLU, gates another one entry by entry, $\operatorname{SiLU}(\mathbf{W}\mathbf{x}) \odot (\mathbf{V}\mathbf{x})$ [@shazeer2020glu]. It's used in the feed-forward layers of many recent language models, such as LLaMA [@touvron2023llama], and @sec-transformers covers it.
+
+#### Which one should you use?
+
+| Activation | Formula | Range | Slope | Strength | Weakness |
+|---|---|---|---|---|---|
+| Sigmoid | $\frac{1}{1 + e^{-z}}$ | $(0, 1)$ | $\sigma(1 - \sigma) \le \frac{1}{4}$ | outputs a probability | saturates; not zero-centered |
+| Tanh | $\frac{e^z - e^{-z}}{e^z + e^{-z}}$ | $(-1, 1)$ | $1 - \tanh^2 \le 1$ | zero-centered | saturates |
+| ReLU | $\max(0, z)$ | $[0, \infty)$ | 0 or 1 | cheap; no saturation for $z > 0$ | dying units |
+| Leaky ReLU | $z$, or $\alpha z$ if $z \le 0$ | $(-\infty, \infty)$ | $\alpha$ or 1 | units can't die | one more hyperparameter |
+| ELU | $z$, or $\alpha(e^z - 1)$ if $z \le 0$ | $(-\alpha, \infty)$ | $\alpha e^z$ or 1 | mean activation nearer zero | needs an exponential |
+| GELU | $z\,\Phi(z)$ | $\approx[-0.17, \infty)$ | smooth | smooth; common in transformers | costlier than ReLU |
+| SiLU (Swish) | $z\,\sigma(z)$ | $\approx[-0.28, \infty)$ | smooth | smooth | costlier than ReLU |
+
+: Activation functions at a glance. $\alpha$ is a positive constant, typically 0.01 for leaky ReLU and 1 for ELU. {#tbl-nn-fundamentals-activations}
+
+A sensible default is ReLU for the hidden layers of an MLP or a convolutional network, and GELU or SwiGLU in a transformer, mostly because that's what those architectures were tuned with. Switch to a leaky variant if you find many dead units. Keep the sigmoid and tanh for outputs, gates and recurrent networks. The newer smooth activations tend to win by modest margins: replacing ReLU with Swish improved ImageNet accuracy by 0.6 to 0.9 percentage points in the paper that introduced the name [@ramachandran2017searching]. The big step was from sigmoid and tanh to the ReLU family, not between its members.
+
+::: {.callout-tip title="Interview tip: answer the activation question with gradients"}
+Asked "why ReLU over sigmoid?", don't stop at "it works better". Say *why*: the gradient that reaches a layer is multiplied by $g'(z)$ at every layer above it. The sigmoid's derivative is at most 0.25 and nearly zero when it saturates, so gradients shrink layer after layer. ReLU's derivative is exactly 1 for active units, so the gradient passes through them unchanged, and it's cheaper to compute. Then name the trade-off: units with a negative pre-activation get no gradient, and a unit that's negative for every input dies, which leaky ReLU and careful initialization address.
+:::
+
+### Output layers and loss functions {#sec-nn-fundamentals-losses}
+
+The hidden layers can all look alike. The last layer and the loss depend on what you're predicting. The mean squared error of @eq-nn-fundamentals-mse fits a numeric target. Here's the full menu:
+
+| Target | Last layer outputs | Read as | Loss | PyTorch |
+|---|---|---|---|---|
+| a number | 1 value | the prediction itself | squared error | `nn.MSELoss` |
+| yes or no | 1 logit $z$ | $P(y = 1) = \sigma(z)$ | binary cross-entropy (log loss) | `nn.BCEWithLogitsLoss` |
+| one of $K$ classes | $K$ logits | softmax probabilities | cross-entropy | `nn.CrossEntropyLoss` |
+| any subset of $K$ labels | $K$ logits | $K$ separate sigmoids | binary cross-entropy for each label | `nn.BCEWithLogitsLoss` |
+
+: The last layer and loss for four kinds of target. {#tbl-nn-fundamentals-losses}
+
+None of these pairings is arbitrary. Each loss is the negative log-likelihood of a distribution: a Gaussian for numbers, a Bernoulli for yes or no, a categorical distribution for one of $K$ classes (@sec-linear-models-mle and @sec-linear-models-glm). If your numeric targets have heavy-tailed noise, the absolute error, which comes from a Laplace distribution, or the Huber loss, which is quadratic near zero and linear far out, are more robust to outliers.
+
+#### The gradient at the logits
+
+Here's the fact that makes these pairings so convenient, and the one the backward pass starts from. For each matched pair, the derivative of the loss with respect to the logits is *prediction minus target*:
+
+$$
+\frac{\partial\ell}{\partial\mathbf{z}^{[L]}} = \hat{\mathbf{y}} - \mathbf{y} .
+$$ {#eq-nn-fundamentals-output-grad}
+
+Let's check the three cases.
+
+- **Squared error, no activation.** With $\ell = \frac{1}{2}(z - y)^2$, the derivative is $z - y$, and the prediction is $z$ itself. (Without the $\frac{1}{2}$, as in @eq-nn-fundamentals-mse, you get $2(z - y)$. The factor 2 only rescales the learning rate.)
+- **Log loss with a sigmoid.** We derived $\partial\ell/\partial z = \sigma(z) - y$ in @sec-linear-models-logistic. The $\sigma'(z) = \sigma(z)(1 - \sigma(z))$ from the chain rule cancels against the $1/\sigma(z)$, or the $1/(1 - \sigma(z))$, that the logarithm brings down.
+- **Cross-entropy with a softmax.** We derived $\partial\ell/\partial z_k = p_k - y_k$ in @sec-linear-models-softmax, where $\mathbf{y}$ is the one-hot target. The logarithm undoes the exponential.
+
+It isn't a coincidence. These are the *canonical* pairings of generalized linear models, and @sec-linear-models-glm shows that every canonical pairing has this gradient. For a network, it means the error signal at the top is how far the prediction is from the target.
+
+Mix and match, and you lose it. Put a squared error on a sigmoid output, and the gradient becomes $(\sigma(z) - y)\,\sigma'(z)$. When the model is confidently wrong, the sigmoid is saturated, $\sigma'(z)$ is nearly zero, and the gradient vanishes exactly when the model most needs to learn (@sec-linear-models-logistic works an example).
+
+#### Hand the loss the logits
+
+Notice the last column of @tbl-nn-fundamentals-losses. PyTorch's classification losses take the raw logits, not probabilities. `nn.CrossEntropyLoss` applies the softmax itself, and `nn.BCEWithLogitsLoss` applies the sigmoid itself. Inside, they compute the log-probabilities directly with the log-sum-exp trick, which never takes the logarithm of a number that has rounded to zero (@sec-linear-models-softmax shows how). So the model's last layer should be a plain `nn.Linear`, with no softmax after it. You apply `torch.softmax` or `torch.sigmoid` yourself only when you want probabilities to report. `nn.CrossEntropyLoss` takes the class labels as integers, 0 to $K - 1$, or, for soft labels, a probability for each class.
+
+### Training: gradient descent, SGD and minibatches {#sec-nn-fundamentals-training}
+
+Let's walk through the training algorithms in the order the CS229 notes use [@ma-ng-cs229-2026, Chapter 7]: full gradient descent, then stochastic gradient descent, then minibatches. It's worth seeing all three, because the differences come up in interviews. Throughout, the cost is an average of per-example losses, $J(\boldsymbol\theta) = \frac{1}{n}\sum_{i=1}^n \ell^{(i)}(\boldsymbol\theta)$, where $\ell^{(i)}$ is the loss on example $i$, and $\eta$ is the learning rate.
+
+**Gradient descent** uses every example for every step:
+
+$$
+\boldsymbol\theta := \boldsymbol\theta - \eta\,\nabla J(\boldsymbol\theta) = \boldsymbol\theta - \eta\,\frac{1}{n}\sum_{i=1}^{n}\nabla\ell^{(i)}(\boldsymbol\theta) .
+$$
+
+Each step is accurate but expensive. With a million examples, you run the network on all million to take one small step.
+
+**Stochastic gradient descent** (SGD) uses one example per step. Its hyperparameters are the learning rate $\eta$ and the number of steps $T$:
+
+1. Initialize $\boldsymbol\theta$ randomly. (Not to zero: @sec-nn-fundamentals-vanishing explains why.)
+2. For $t = 1, \dots, T$: pick one index $j$ uniformly at random from $\{1, \dots, n\}$ and update
+   $$
+   \boldsymbol\theta := \boldsymbol\theta - \eta\,\nabla\ell^{(j)}(\boldsymbol\theta) .
+   $$ {#eq-nn-fundamentals-sgd}
+
+Each pick is independent of the others, so the same example can come up twice before some other example comes up at all. That's *sampling with replacement*. Why does a single example give a useful direction? Because the gradient of a random example is right on average. Each index has probability $1/n$, so the expected gradient is $\sum_i \frac{1}{n}\nabla\ell^{(i)} = \nabla J$, the true gradient. Each step is noisy but $n$ times cheaper.
+
+**Minibatch SGD** is the compromise everyone uses. Each step averages the gradients of a *minibatch* of $B$ examples:
+
+$$
+\boldsymbol\theta := \boldsymbol\theta - \frac{\eta}{B}\sum_{k \in \text{batch}}\nabla\ell^{(k)}(\boldsymbol\theta) .
+$$
+
+Two things make this better than plain SGD. Averaging $B$ gradients of randomly chosen examples cuts the noise's variance by roughly a factor of $B$, so its standard deviation by roughly $\sqrt{B}$. And hardware computes $B$ gradients at once almost as fast as one, because the batch turns matrix–vector products into one matrix–matrix product (@eq-nn-fundamentals-batch).
+
+#### Epochs and shuffling
+
+In practice, training code rarely samples indices independently. Libraries shuffle the training set once per pass, called an *epoch*, and then walk through it in order, one minibatch at a time. Here's that loop. It's what PyTorch's `DataLoader(shuffle=True)` does for you:
+
+```text
+for epoch in 1..n_epochs:
+    shuffle the training data
+    for each minibatch in the shuffled data:      # no replacement
+        prediction = forward(minibatch, W)
+        loss = compute_loss(prediction, minibatch labels)
+        gradients = backward(loss, W)
+        W = W - eta * gradients
+```
+
+Within an epoch, every example is used exactly once. That's sampling *without* replacement, and it's called *random reshuffling*. It usually converges faster than sampling with replacement, and in some settings that's been proved [@gurbuzbalaban2021random]. The two schemes are easy to mix up. A loop that shuffles once per epoch and then picks a random example at every step mixes the two, so pick one.
+
+How many updates make up an epoch? With $n$ examples and batch size $B$, it's $\lceil n/B\rceil$, rounding up, because the last batch holds whatever is left. With $n = 1{,}000$ and $B = 32$ there are 31 full batches and one of 8, so 32 updates per epoch. (`DataLoader(drop_last=True)` skips the short batch instead.)
+
+#### The batch size is a trade-off
+
+You'll hear that the smaller the batch size, the better the results. That isn't a rule. The batch size trades several things against each other:
+
+- **Noise.** Small batches give noisy gradients. Some noise can help the model find solutions that generalize well, and very large batches have been seen to generalize worse unless the training recipe is adjusted [@keskar2017large].
+- **Hardware.** A batch that's too small leaves a GPU mostly idle, so an epoch takes longer. Larger batches process more examples per second, until they run out of memory.
+- **Learning rate.** The best learning rate depends on the batch size. When you make batches bigger, you can usually take bigger steps, and large-batch training recipes scale the learning rate with the batch size and ramp it up at the start [@goyal2017accurate].
+
+So batch size is something you tune together with the learning rate, typically somewhere between a few dozen and a few thousand. @sec-dl-optimization covers it in detail, along with the optimizers that improve on plain SGD.
+
+#### The training loop in PyTorch
+
+Every PyTorch training loop has the same four lines at its core. Here they are, inside one epoch:
+
+```python
+for xb, yb in loader:              # one shuffled minibatch at a time
+    optimizer.zero_grad()          # clear last step's gradients
+    loss = loss_fn(model(xb), yb)  # forward pass and loss
+    loss.backward()                # backward pass: fill in .grad
+    optimizer.step()               # update every parameter
+```
+
+The order matters. We'll see in @sec-nn-fundamentals-autodiff why the gradients have to be cleared, and the full loop runs in @sec-nn-fundamentals-code.
+
+#### The loss is no longer a bowl
+
+One big difference from the models of @sec-linear-models: a network's loss isn't convex. It has many minima, and some are exact copies of each other. Swap two hidden units, along with their incoming and outgoing weights, and the network computes exactly the same function, so a hidden layer of 64 units comes with $64!$ equivalent arrangements of its weights. So there's no single "right" set of weights for gradient descent to find, and different random starts end up in different places. In practice, gradient descent on large networks reliably finds weights with low training loss, and why it works so well is still an active research question. @sec-dl-optimization picks up the story.
+
+### Backpropagation {#sec-nn-fundamentals-backprop}
+
+Every training step needs $\nabla J$, the derivative of the loss with respect to every single parameter. The small network we'll train on spirals in @sec-nn-fundamentals-code has 4,547 parameters. A modest image model has millions, and a large language model has billions. How do you compute all those derivatives?
+
+#### The slow way: nudge each weight
+
+The obvious method is to nudge one weight and watch the loss. Change $\theta_j$ by a tiny $\epsilon$, rerun the network, and divide the change in loss by $\epsilon$:
+
+$$
+\frac{\partial J}{\partial\theta_j} \approx \frac{J(\boldsymbol\theta + \epsilon\,\mathbf{e}_j) - J(\boldsymbol\theta - \epsilon\,\mathbf{e}_j)}{2\epsilon} ,
+$$ {#eq-nn-fundamentals-finite-diff}
+
+where $\mathbf{e}_j$ is the vector with a 1 in position $j$ and zeros elsewhere. This is a *central finite difference*, and it's a great way to *check* gradients, as we'll do in @sec-nn-fundamentals-code. But it needs two forward passes per parameter. For a million parameters, that's two million forward passes for a single training step.
+
+Backpropagation computes all the partial derivatives at once, for roughly the cost of two forward passes, however many parameters there are. That one fact is why training large networks is possible at all.
+
+#### The chain rule, twice
+
+Backpropagation is the chain rule from calculus, applied carefully. Two forms of it are all we need.
+
+**One path.** If $\ell$ depends on $u$, and $u$ depends on $x$, then
+
+$$
+\frac{d\ell}{dx} = \frac{d\ell}{du}\,\frac{du}{dx} .
+$$
+
+**Several paths.** If $x$ affects $\ell$ through several intermediate values $u_1, \dots, u_m$, the contributions add up:
+
+$$
+\frac{\partial\ell}{\partial x} = \sum_{k=1}^{m}\frac{\partial\ell}{\partial u_k}\,\frac{\partial u_k}{\partial x} .
+$$ {#eq-nn-fundamentals-chain}
+
+In words: to find how much the loss depends on $x$, follow every route from $x$ to the loss, multiply the derivatives along each route, and add up the routes.
+
+#### A computational graph, by hand
+
+To apply the chain rule systematically, we draw the computation as a *computational graph*: one node per elementary operation, with arrows showing which values feed which. @fig-nn-fundamentals-graph shows a single sigmoid neuron with the log loss, for one example with label $y = 1$:
+
+$$
+\ell = -\log\sigma(w_1x_1 + w_2x_2 + b) .
+$$
+
+We'll use $w_1 = 1$, $w_2 = -1$, $b = 1$ and the input $\mathbf{x} = (1, 2)$.
+
+```{python}
+#| label: fig-nn-fundamentals-graph
+#| echo: false
+#| fig-cap: "Backpropagation through one sigmoid neuron with the log loss, for an example with label 1. The forward pass runs left to right: the input boxes hold the starting values, and the black numbers above the arrows are the values computed from them. The backward pass runs right to left: the red numbers below the arrows are the gradients of the loss, and each node multiplies the gradient arriving from its right by its own local derivative."
+#| fig-alt: "A left-to-right graph. Input boxes w1 equals 1 and x1 equals 1 feed a multiply node whose output is 1; w2 equals minus 1 and x2 equals 2 feed a second multiply node whose output is minus 2. Those two outputs and a box b equals 1 feed an add node giving z equals 0, then a sigmoid node giving p equals 0.5, then a minus-log node giving the loss 0.693. Under each arrow is a red gradient: 1 at the loss, minus 2 into the minus-log node, minus 0.5 into the sigmoid, minus 0.5 on each of the three inputs of the add node, minus 0.5 for w1, minus 0.5 for x1, minus 1 for w2 and 0.5 for x2."
+fig, ax = plt.subplots(figsize=(7.2, 3.0))
+ax.axis("off")
+ax.set(xlim=(-0.2, 10.4), ylim=(-0.3, 4.9))
+white = dict(fc="white", ec="none", pad=0.4)
+
+
+def node(x, y, text, color="#EEEEEE", w=0.9, h=0.6):
+    """Draw a rounded box centered at (x, y)."""
+    ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, boxstyle="round,pad=0.04",
+                                fc=color, ec="grey", lw=0.8))
+    ax.text(x, y, text, ha="center", va="center", fontsize=8)
+
+
+def edge(x0, y0, x1, y1, value=None, grad=None, dy=0.12, frac=0.5):
+    """Arrow from (x0, y0) to (x1, y1), with the forward value above and the gradient below."""
+    ax.annotate("", (x1, y1), (x0, y0), arrowprops=dict(arrowstyle="->", lw=0.9, color="0.3"))
+    xm, ym = x0 + frac * (x1 - x0), y0 + frac * (y1 - y0)
+    if value is not None:
+        ax.text(xm, ym + dy, value, ha="center", va="bottom", fontsize=7, bbox=white)
+    if grad is not None:
+        ax.text(xm, ym - dy, grad, ha="center", va="top", fontsize=7, color=COLORS[1], bbox=white)
+
+
+for x0, y0, text in [(0.5, 4.4, "$w_1 = 1$"), (0.5, 3.4, "$x_1 = 1$"), (0.5, 2.2, "$w_2 = -1$"),
+                     (0.5, 1.2, "$x_2 = 2$"), (2.7, 0.2, "$b = 1$")]:
+    node(x0, y0, text, color="#C6D7EB", w=1.05)
+node(2.7, 3.9, "$\\times$")
+node(2.7, 1.7, "$\\times$")
+node(4.9, 2.5, "$+$")
+node(6.7, 2.5, "$\\sigma$")
+node(8.5, 2.5, "$-\\log$")
+ax.text(10.1, 2.5, "$\\ell$", ha="center", va="center", fontsize=9)
+edge(1.05, 4.4, 2.22, 4.0, grad="$-0.5$")
+edge(1.05, 3.4, 2.22, 3.8, grad="$-0.5$")
+edge(1.05, 2.2, 2.22, 1.8, grad="$-1$")
+edge(1.05, 1.2, 2.22, 1.6, grad="$0.5$")
+edge(3.17, 3.85, 4.42, 2.65, "1", "$-0.5$", frac=0.45)
+edge(3.17, 1.75, 4.42, 2.35, "$-2$", "$-0.5$", frac=0.45)
+edge(3.25, 0.3, 4.5, 2.2, grad="$-0.5$", frac=0.55, dy=0.0)
+edge(5.37, 2.5, 6.23, 2.5, "$z = 0$", "$-0.5$")
+edge(7.17, 2.5, 8.03, 2.5, "$p = 0.5$", "$-2$")
+edge(8.97, 2.5, 9.9, 2.5, "0.693", "1")
+plt.show()
+```
+
+**Forward pass, left to right.** The two products are $w_1x_1 = 1$ and $w_2x_2 = -2$. The sum is $z = 1 - 2 + 1 = 0$. The sigmoid gives $p = \sigma(0) = 0.5$, and the loss is $\ell = -\log 0.5 = 0.693$. The neuron is undecided about an example whose label is 1, so the loss is high.
+
+**Backward pass, right to left.** Start with $\partial\ell/\partial\ell = 1$ at the end, and move one node at a time. Each node receives a gradient from its right, called the *upstream gradient*, multiplies it by its own *local derivative*, and passes the result to its left.
+
+1. **The $-\log$ node.** Its local derivative is $\frac{d}{dp}(-\log p) = -1/p = -2$. So $\partial\ell/\partial p = 1 \times (-2) = -2$.
+2. **The sigmoid node.** Its local derivative is $\sigma(z)(1 - \sigma(z)) = 0.5 \times 0.5 = 0.25$, computed from the output $p$ saved during the forward pass. So $\partial\ell/\partial z = -2 \times 0.25 = -0.5$. That's $p - y = 0.5 - 1$, the prediction-minus-target of @eq-nn-fundamentals-output-grad.
+3. **The add node.** The derivative of a sum with respect to each of its terms is 1, so the add node copies the gradient to all three inputs: $-0.5$ each, so $\partial\ell/\partial b = -0.5$.
+4. **The multiply nodes.** The derivative of $w_1x_1$ with respect to $w_1$ is $x_1$, the *other* input. So $\partial\ell/\partial w_1 = -0.5 \times x_1 = -0.5$ and $\partial\ell/\partial w_2 = -0.5 \times x_2 = -1$. The inputs get gradients too, $\partial\ell/\partial x_1 = -0.5 \times w_1 = -0.5$ and $\partial\ell/\partial x_2 = -0.5 \times w_2 = 0.5$, although we can't change the data. In a deeper network, the "inputs" would be the previous layer's activations, and these gradients would keep flowing backward.
+
+All three gradients are negative, so gradient descent raises $w_1$, $w_2$ and $b$, and each change raises $z$ and the probability of the right label. The gradient for $w_2$ is twice as large because $x_2$ is twice as large: a weight's gradient is proportional to the input it multiplies.
+
+#### The local rules
+
+Every node in the graph followed one recipe: *gradient out = upstream gradient times local derivative.* It helps to know what that does for the common operations:
+
+- **Add** copies the upstream gradient to every input, unchanged.
+- **Multiply** sends each input the upstream gradient times the *other* input.
+- **ReLU** lets the gradient through where its input was positive and blocks it where it was negative. It acts as a gate. (More generally, a max sends the whole gradient to whichever input won.)
+- **Sigmoid** multiplies the gradient by $\sigma(z)(1 - \sigma(z))$, read off its saved output.
+- **A value used in several places**, such as an input feeding several units, gets the *sum* of the gradients arriving from each use. That's @eq-nn-fundamentals-chain.
+
+The recipe is local. A node needs only its own inputs from the forward pass and the gradient from its right. It doesn't need to know anything about the rest of the network. That's what makes backpropagation modular: a framework that knows the backward rule of each operation can differentiate any program built from them.
+
+#### Backpropagation through an MLP {#sec-nn-fundamentals-backprop-mlp}
+
+Now the real thing: the gradient of the loss with respect to every weight of an $L$-layer network. We could draw a graph with a node per weight, but working with whole layers is cleaner. The key quantity is the gradient of the loss with respect to a layer's pre-activations,
+
+$$
+\boldsymbol\delta^{[l]} = \frac{\partial\ell}{\partial\mathbf{z}^{[l]}} \in \mathbb{R}^{d_l} .
+$$
+
+Think of $\delta^{[l]}_j$ as unit $j$'s *error signal*: how fast the loss would change if that unit's weighted sum went up a little. Backpropagation computes the $\boldsymbol\delta$'s from the top layer down, and reads each layer's gradients off its $\boldsymbol\delta$. For one example, four equations do everything:
+
+$$
+\begin{aligned}
+\boldsymbol\delta^{[L]} &= \hat{\mathbf{y}} - \mathbf{y} && \text{(the output layer)} \\
+\boldsymbol\delta^{[l]} &= \left(\mathbf{W}^{[l+1]\top}\boldsymbol\delta^{[l+1]}\right) \odot g'\left(\mathbf{z}^{[l]}\right) && \text{(one layer down, for } l = L - 1, \dots, 1\text{)} \\
+\frac{\partial\ell}{\partial\mathbf{W}^{[l]}} &= \boldsymbol\delta^{[l]}\,\mathbf{h}^{[l-1]\top} && \text{(the weights)} \\
+\frac{\partial\ell}{\partial\mathbf{b}^{[l]}} &= \boldsymbol\delta^{[l]} && \text{(the biases)}
+\end{aligned}
+$$ {#eq-nn-fundamentals-backprop}
+
+Here $\odot$ means multiplying two vectors entry by entry. Let's read each line.
+
+1. **The top.** With a matched output and loss, the error signal at the logits is the prediction minus the target (@eq-nn-fundamentals-output-grad).
+2. **One layer down.** Unit $k$ of layer $l$ sends its activation to every unit of layer $l + 1$, through the weights in column $k$ of $\mathbf{W}^{[l+1]}$. So its activation's gradient collects the error signals of all those units, each weighted by the connecting weight: that's the product $\mathbf{W}^{[l+1]\top}\boldsymbol\delta^{[l+1]}$, the backward version of the forward pass's $\mathbf{W}\mathbf{h}$. Then, because $\mathbf{h}^{[l]} = g(\mathbf{z}^{[l]})$, the chain rule multiplies each entry by the activation's slope, $g'(z^{[l]}_k)$. For ReLU, that's the gate: units that were off pass back nothing.
+3. **The weights.** The gradient of weight $W^{[l]}_{jk}$ is $\delta^{[l]}_j\,h^{[l-1]}_k$: unit $j$'s error signal times the input that weight multiplies. That's the same "error times input" pattern as the gradient of logistic regression (@sec-linear-models-logistic). For the whole matrix, it's the outer product of two vectors.
+4. **The biases.** A bias acts like a weight on a constant input of 1, so its gradient is the error signal itself.
+
+::: {.callout-note title="Derivation: the backpropagation equations, entry by entry" collapse="true"}
+Write out one entry of the forward pass of layer $l + 1$:
+
+$$
+z^{[l+1]}_j = \sum_k W^{[l+1]}_{jk}\,h^{[l]}_k + b^{[l+1]}_j, \qquad h^{[l]}_k = g\left(z^{[l]}_k\right).
+$$
+
+**The activations.** $h^{[l]}_k$ affects the loss through every $z^{[l+1]}_j$, with $\partial z^{[l+1]}_j/\partial h^{[l]}_k = W^{[l+1]}_{jk}$. Summing over those paths (@eq-nn-fundamentals-chain),
+
+$$
+\frac{\partial\ell}{\partial h^{[l]}_k} = \sum_j\frac{\partial\ell}{\partial z^{[l+1]}_j}\,\frac{\partial z^{[l+1]}_j}{\partial h^{[l]}_k} = \sum_j\delta^{[l+1]}_j W^{[l+1]}_{jk} = \left(\mathbf{W}^{[l+1]\top}\boldsymbol\delta^{[l+1]}\right)_k .
+$$
+
+**The pre-activations.** $z^{[l]}_k$ affects the loss only through $h^{[l]}_k$, so there's one path:
+
+$$
+\delta^{[l]}_k = \frac{\partial\ell}{\partial h^{[l]}_k}\,g'\left(z^{[l]}_k\right) .
+$$
+
+Together, these give the second line of @eq-nn-fundamentals-backprop.
+
+**The weights and biases.** $W^{[l]}_{jk}$ affects the loss only through $z^{[l]}_j$, and $\partial z^{[l]}_j/\partial W^{[l]}_{jk} = h^{[l-1]}_k$. So
+
+$$
+\frac{\partial\ell}{\partial W^{[l]}_{jk}} = \delta^{[l]}_j\,h^{[l-1]}_k, \qquad \frac{\partial\ell}{\partial b^{[l]}_j} = \delta^{[l]}_j .
+$$
+
+The matrix whose $(j, k)$ entry is $\delta_j h_k$ is the outer product $\boldsymbol\delta\,\mathbf{h}^\top$, which gives the last two lines.
+:::
+
+#### For a whole minibatch
+
+In code we process a batch of $B$ examples, with one example per row, as in @eq-nn-fundamentals-batch. Stack the error signals the same way, in a $B \times d_l$ matrix $\boldsymbol\Delta^{[l]} = \partial J/\partial\mathbf{Z}^{[l]}$: row $i$ is example $i$'s $\boldsymbol\delta^{[l]}$, written as a row and divided by $B$, because $J$ averages over the batch. For the average loss over the batch, the four equations become:
+
+$$
+\begin{aligned}
+\boldsymbol\Delta^{[L]} &= \frac{1}{B}\left(\hat{\mathbf{Y}} - \mathbf{Y}\right), &
+\frac{\partial J}{\partial\mathbf{W}^{[l]}} &= \boldsymbol\Delta^{[l]\top}\mathbf{H}^{[l-1]}, \\
+\boldsymbol\Delta^{[l]} &= \left(\boldsymbol\Delta^{[l+1]}\mathbf{W}^{[l+1]}\right) \odot g'\left(\mathbf{Z}^{[l]}\right), &
+\frac{\partial J}{\partial\mathbf{b}^{[l]}} &= \boldsymbol\Delta^{[l]\top}\mathbf{1} .
+\end{aligned}
+$$ {#eq-nn-fundamentals-backprop-batch}
+
+Why did $\mathbf{W}^{[l+1]\top}\boldsymbol\delta^{[l+1]}$ turn into $\boldsymbol\Delta^{[l+1]}\mathbf{W}^{[l+1]}$? Because each example is now a row instead of a column, and transposing a product reverses it: $(\mathbf{W}^\top\boldsymbol\delta)^\top = \boldsymbol\delta^\top\mathbf{W}$. It's the same computation for every row at once. The $\frac{1}{B}$ enters once, at the top, and carries down through every layer. The products $\boldsymbol\Delta^\top\mathbf{H}$ and $\boldsymbol\Delta^\top\mathbf{1}$ then add up the contributions of the $B$ examples, so the bias gradient is the column sums of $\boldsymbol\Delta^{[l]}$.
+
+If you're ever unsure where a transpose goes, check the shapes. A gradient always has the same shape as the thing it's the gradient of:
+
+| Quantity | Shape | Computed as | Check |
+|---|---|---|---|
+| $\boldsymbol\Delta^{[l]}$ | $B \times d_l$ | | same as $\mathbf{Z}^{[l]}$ |
+| $\partial J/\partial\mathbf{W}^{[l]}$ | $d_l \times d_{l-1}$ | $\boldsymbol\Delta^{[l]\top}\mathbf{H}^{[l-1]}$ | $(d_l \times B)(B \times d_{l-1})$ |
+| $\partial J/\partial\mathbf{b}^{[l]}$ | $d_l$ | column sums of $\boldsymbol\Delta^{[l]}$ | |
+| $\partial J/\partial\mathbf{H}^{[l-1]}$, before the $\odot\,g'$ | $B \times d_{l-1}$ | $\boldsymbol\Delta^{[l]}\mathbf{W}^{[l]}$ | $(B \times d_l)(d_l \times d_{l-1})$ |
+
+Interviewers love this check. Write the shapes next to each line, and a misplaced transpose shows up at once.
+
+#### The algorithm
+
+Putting it together, one training step looks like this:
+
+```text
+forward:   H[0] = X
+           for l = 1..L:
+               Z[l] = H[l-1] @ W[l].T + b[l]      # save Z[l] and H[l-1]
+               H[l] = g(Z[l])        (no g on the last layer)
+loss:      J = loss(Z[L], Y);   Delta = (Yhat - Y) / B
+backward:  for l = L..1:
+               dW[l] = Delta.T @ H[l-1]
+               db[l] = Delta summed over the rows
+               if l > 1:
+                   Delta = (Delta @ W[l]) * g'(Z[l-1])
+update:    W[l] -= eta * dW[l];   b[l] -= eta * db[l]
+```
+
+Notice what the backward pass needs from the forward pass: every layer's input $\mathbf{H}^{[l-1]}$ and pre-activation $\mathbf{Z}^{[l]}$. That's why the forward pass saves them, and it has consequences for memory, as we'll see next.
+
+#### What it costs
+
+Count the work in one layer. The forward pass does one matrix product, $\mathbf{H}\mathbf{W}^\top$, with $B \times d_{l-1} \times d_l$ multiply-adds. The backward pass does two products of exactly the same size: $\boldsymbol\Delta^\top\mathbf{H}$ for the weight gradient and $\boldsymbol\Delta\mathbf{W}$ for the error signal sent down. Everything else, such as the activations and their derivatives, is small next to these products. So:
+
+- **The backward pass costs about twice the forward pass**, and a training step about three times. (The first layer can skip $\boldsymbol\Delta\mathbf{W}$, since nobody needs gradients for the data.)
+- **In floating-point operations**, a multiply-add counts as 2. So the forward pass costs about 2 operations per weight per example, and a training step about $2 + 4 = 6$. That's the "6 times the number of parameters, per example" rule of thumb used to estimate the cost of training large models, where an example is a token [@kaplan2020scaling].
+- **Memory is the other cost.** Training has to keep every layer's activations until the backward pass uses them, so activation memory grows with the batch size times the total width of all layers. For large models that's often more than the weights themselves. Prediction can throw each layer's activations away as soon as the next layer has used them. *Gradient checkpointing* trades compute for memory: keep only some layers' activations and recompute the rest during the backward pass. With checkpoints every $\sqrt{L}$ layers, memory grows like $\sqrt{L}$ instead of $L$, for the price of roughly one extra forward pass [@chen2016training].
+
+In general, for any program built from differentiable operations, reverse-mode differentiation computes the full gradient of a scalar output in time proportional to the program's own running time [@ma-ng-cs229-2026, Theorem 7.4.1; @griewank2008evaluating]. Backpropagation is that result, applied to neural networks.
+
+::: {.callout-tip title="Interview tip: backprop is not the training algorithm"}
+Backpropagation only *computes* the gradient. The optimizer, whether SGD, momentum or Adam, decides what to do with it. If you're asked "how does a neural network learn?", the clean answer has two parts: backpropagation computes $\nabla J$ with the chain rule in one backward pass, then gradient descent, or one of its variants, takes a step against it.
+:::
+
+### Automatic differentiation {#sec-nn-fundamentals-autodiff}
+
+Backpropagation for an MLP is a special case of a general technique. There are three ways to get derivatives out of a computer:
+
+- **Symbolic differentiation**, as in a computer algebra system, manipulates formulas, the way you would on paper. The results are exact, but the formulas can grow enormous, because every repeated piece of an expression gets written out again, and loops and `if` statements are awkward to handle.
+- **Numerical differentiation** uses finite differences, as in @eq-nn-fundamentals-finite-diff. It's easy, but it needs one or two forward passes per input, and it's only approximate. Its error comes from two sides. A large $\epsilon$ gives a crude slope, though the central difference is better than it looks: expand $J(\theta \pm \epsilon)$ as a Taylor series around $\theta$, and the second-derivative terms cancel when you subtract, so the error shrinks like $\epsilon^2$ rather than $\epsilon$. A tiny $\epsilon$, on the other hand, subtracts two nearly equal numbers and loses digits to rounding.
+- **Automatic differentiation** (autodiff) runs the program, breaks it into elementary operations whose derivatives are known, and combines those derivatives with the chain rule, numerically, at the current values. The result is exact up to rounding, and it costs a small multiple of running the program once [@baydin2018automatic].
+
+Automatic differentiation comes in two modes, and the difference is a favorite interview question.
+
+#### Forward mode and reverse mode
+
+Take a small function of two inputs, $f(x_1, x_2) = (x_1 + x_2)\,x_2$, at $(x_1, x_2) = (3, 2)$. As a program, it's two steps: $v_1 = x_1 + x_2 = 5$, then $f = v_1 x_2 = 10$. Notice that $x_2$ is used twice. We want both partial derivatives, which by hand are $\partial f/\partial x_1 = x_2 = 2$ and $\partial f/\partial x_2 = x_1 + 2x_2 = 7$.
+
+**Forward mode** carries a second number along with every value: its derivative with respect to one input you've chosen in advance, called the *tangent* and written with a dot. To get $\partial f/\partial x_1$, start with $\dot{x}_1 = 1$ and $\dot{x}_2 = 0$, and apply the chain rule at each step, as the program runs:
+
+$$
+\dot{v}_1 = \dot{x}_1 + \dot{x}_2 = 1, \qquad \dot{f} = \dot{v}_1 x_2 + v_1\dot{x}_2 = 1 \times 2 + 5 \times 0 = 2 .
+$$
+
+That's $\partial f/\partial x_1 = 2$. For $\partial f/\partial x_2$ we need a second run, seeded with $\dot{x}_1 = 0$ and $\dot{x}_2 = 1$: then $\dot{v}_1 = 1$ and $\dot{f} = 1 \times 2 + 5 \times 1 = 7$. One run per input.
+
+**Reverse mode** runs the program forward once, saving the intermediate values, then sweeps backward, carrying the derivative of the *output* with respect to each value, called its *adjoint* and written with a bar. Start from $\bar{f} = 1$:
+
+$$
+\bar{v}_1 = \bar{f}\,x_2 = 2, \qquad \bar{x}_1 = \bar{v}_1 = 2, \qquad \bar{x}_2 = \underbrace{\bar{f}\,v_1}_{\text{via } f = v_1x_2} + \underbrace{\bar{v}_1}_{\text{via } v_1} = 5 + 2 = 7 .
+$$
+
+Both partial derivatives come out of one backward sweep. Notice how $\bar{x}_2$ adds up its two uses, the several-paths chain rule of @eq-nn-fundamentals-chain. Backpropagation is exactly this, applied to a network.
+
+So which mode is better? It depends on the shape of the function. Picture a function with $p$ inputs and $q$ outputs, and a table with one row per output and one column per input, holding every output's derivative with respect to every input. That $q \times p$ table is called the *Jacobian*. For our $f$, with $q = 1$ output and $p = 2$ inputs, it's the single row $(2,\ 7)$. A forward-mode run fills in one *column* of the table, the derivatives of every output with respect to the one input we seeded, so a full table takes $p$ runs. A reverse-mode sweep fills in one *row*, the derivatives of one output with respect to every input, so it takes $q$ sweeps. (More generally, the seed can be any direction $\mathbf{v}$ in input space, and a forward run then gives the Jacobian times $\mathbf{v}$, a *Jacobian-vector product*. A reverse sweep likewise gives a *vector-Jacobian product*. You'll see both names in documentation.)
+
+| | Forward mode | Reverse mode |
+|---|---|---|
+| Carries | each value's derivative with respect to one input | the output's derivative with respect to each value |
+| One run gives | one column of the Jacobian | one row of the Jacobian |
+| Runs for a full Jacobian | $p$, one per input | $q$, one per output |
+| Memory | small: one tangent next to each value | must store the intermediate values for the backward sweep |
+| Best when | few inputs, many outputs | many inputs, few outputs |
+
+Training is the extreme case of "many inputs, few outputs": millions of parameters in, one scalar loss out. Reverse mode gets the whole gradient in one sweep, while forward mode would need one run per parameter. That's why every deep-learning framework is built on reverse mode, and why its memory cost, storing the intermediate values, is the price we pay. Forward mode still has its uses. It needs no stored intermediate values, and it's the efficient choice when a few inputs drive many outputs, for example when you want the effect of one hyperparameter on every prediction.
+
+::: {.callout-note title="Going deeper: dual numbers" collapse="true"}
+Forward mode has a neat algebraic form. Extend the real numbers with a symbol $\varepsilon$ whose square is zero, $\varepsilon^2 = 0$, and compute with *dual numbers* $a + b\,\varepsilon$. Multiplying two of them gives $(a + b\varepsilon)(c + d\varepsilon) = ac + (ad + bc)\,\varepsilon$, and the $\varepsilon$ part follows the product rule all by itself. For any smooth function, $f(a + \varepsilon) = f(a) + f'(a)\,\varepsilon$: evaluate $f$ at a dual number and the derivative appears as the coefficient of $\varepsilon$. A forward-mode implementation runs the program on dual numbers, which is what PyTorch's `torch.autograd.forward_ad` does, as the code below shows. Combining the two modes, forward over reverse, also gives *Hessian-vector products*, the matrix of second derivatives times a vector, at a small multiple of the cost of a gradient and without ever forming that matrix [@baydin2018automatic]. Some second-order optimizers rely on them.
+:::
+
+#### How PyTorch's autograd works
+
+PyTorch implements reverse mode with a *dynamic* computational graph [@paszke2019pytorch]. As your Python code runs, every operation on a tensor that requires gradients records itself in a graph, so loops, `if` statements and function calls work as usual: the graph is whatever your code actually did on that run. Calling `.backward()` on a scalar then walks that graph in reverse. The listing below rebuilds the neuron of @fig-nn-fundamentals-graph and peeks at the graph PyTorch recorded:
+
+```{python}
+#| label: nn-fundamentals-autograd
+import torch
+
+x = torch.tensor([1.0, 2.0])                  # data: no gradient needed
+w = torch.tensor([1.0, -1.0], requires_grad=True)
+b = torch.tensor(1.0, requires_grad=True)
+
+z = w @ x + b                                 # each op records itself
+p = torch.sigmoid(z)
+loss = -torch.log(p)                          # label y = 1
+print("loss:", round(loss.item(), 3))
+# Each result knows the backward function that produced it
+print("loss came from:", type(loss.grad_fn).__name__)
+print("p came from:   ", type(p.grad_fn).__name__)
+
+loss.backward()                               # reverse sweep
+print("dloss/dw:", w.grad.tolist(), " dloss/db:", b.grad.item())
+
+# Run forward and backward again WITHOUT clearing: gradients add up
+loss = -torch.log(torch.sigmoid(w @ x + b))
+loss.backward()
+print("after a second backward:", w.grad.tolist())
+```
+
+```{python}
+#| include: false
+assert type(loss.grad_fn).__name__ == "NegBackward0"
+assert w.grad.tolist() == [-1.0, -2.0] and b.grad.item() == -1.0          # accumulated twice
+w.grad = None; b.grad = None
+loss = -torch.log(torch.sigmoid(w @ x + b)); loss.backward()
+assert w.grad.tolist() == [-0.5, -1.0] and b.grad.item() == -0.5           # matches the figure
+```
+
+The gradients match the hand calculation of @fig-nn-fundamentals-graph: $-0.5$ and $-1$ for the weights, $-0.5$ for the bias. Five details are worth knowing, because they explain most autograd bugs:
+
+- **Leaves and `grad_fn`.** Tensors you create with `requires_grad=True` are the *leaves* of the graph, usually the parameters. Every tensor computed from them carries a `grad_fn`, the backward function of the operation that made it, linked to the backward functions of its inputs. That chain of links *is* the recorded graph.
+- **Gradients accumulate.** `.backward()` *adds* into each leaf's `.grad` rather than overwriting it, as the second backward pass in the listing shows. That's why every training step starts with `optimizer.zero_grad()`. The accumulation is deliberate: adding up the gradients of several small batches before one `step()` simulates a bigger batch that wouldn't fit in memory. (Divide each batch's loss by the number of batches, so the sum becomes an average.)
+- **Only leaves keep `.grad`.** To save memory, PyTorch doesn't store the gradients of intermediate tensors such as `z` and `p`: it passes them backward and moves on. Call `z.retain_grad()` before `.backward()` if you need one. We'll do that in @sec-nn-fundamentals-vanishing. The recorded graph is also freed after `.backward()`, so a second backward pass through the same graph needs `retain_graph=True`.
+- **Turning tracking off.** Inside `with torch.no_grad():` nothing is recorded, which saves memory and time during evaluation. Don't confuse it with `model.eval()`, which switches layers such as dropout and batch normalization to their prediction behavior (@sec-dl-regularization, @sec-norm-init). Evaluation code usually needs both. `t.detach()` returns a tensor with the same values but no history, so gradients stop flowing there. That's useful whenever you want to use a value without training through it.
+- **Non-scalar outputs.** `.backward()` on a tensor with several entries raises an error unless you pass a vector $\mathbf{u}$ of the same shape. PyTorch then backpropagates the weighted sum $\sum_k u_k\,\text{output}_k$, a vector-Jacobian product, which is all reverse mode can do in one sweep.
+
+Both modes are available, and the next listing computes the derivatives of $f(x_1, x_2) = (x_1 + x_2)\,x_2$ both ways. PyTorch's forward mode stores each value together with its tangent, as a pair called a *dual number* (the box above explains the name). `make_dual(value, tangent)` builds one, every operation then updates the value and the tangent together, and `unpack_dual` returns the pair: the value, which PyTorch calls the `primal`, and the `tangent`, which is the derivative. Reverse mode uses `torch.autograd.grad`, which works like `.backward()` but returns the gradients instead of adding them into `.grad`.
+
+```{python}
+#| label: nn-fundamentals-modes
+import torch.autograd.forward_ad as fwAD
+
+def f(x1, x2):
+    """The example function (x1 + x2) * x2."""
+    return (x1 + x2) * x2
+
+x1, x2 = torch.tensor(3.0), torch.tensor(2.0)
+
+# Forward mode: one run per input, each seeded with a tangent
+for seed in [(1.0, 0.0), (0.0, 1.0)]:
+    with fwAD.dual_level():           # dual numbers live in here
+        # Pair each input with its tangent (its "dot")
+        d1 = fwAD.make_dual(x1, torch.tensor(seed[0]))
+        d2 = fwAD.make_dual(x2, torch.tensor(seed[1]))
+        out = fwAD.unpack_dual(f(d1, d2))   # (primal, tangent)
+    print(f"forward mode, seed {seed}: f = {out.primal.item():.0f},"
+          f" derivative = {out.tangent.item():.0f}")
+
+# Reverse mode: one backward sweep gives both partial derivatives.
+# clone() copies the input; requires_grad_() turns on tracking (a
+# trailing underscore marks a PyTorch method that works in place).
+x1_r = x1.clone().requires_grad_()
+x2_r = x2.clone().requires_grad_()
+grads = torch.autograd.grad(f(x1_r, x2_r), [x1_r, x2_r])
+print("reverse mode:", [g.item() for g in grads])
+```
+
+```{python}
+#| include: false
+assert [g.item() for g in grads] == [2.0, 7.0]
+with fwAD.dual_level():
+    tangents = [fwAD.unpack_dual(f(fwAD.make_dual(x1, torch.tensor(s1)), fwAD.make_dual(x2, torch.tensor(s2)))).tangent.item()
+                for s1, s2 in [(1.0, 0.0), (0.0, 1.0)]]
+assert tangents == [2.0, 7.0]
+v_chk = torch.tensor([1.0, 2.0], requires_grad=True)
+try:
+    (v_chk ** 2).backward()
+    raised = False
+except RuntimeError:
+    raised = True
+assert raised                                                # non-scalar output needs a vector
+(v_chk ** 2).backward(torch.ones(2))
+assert v_chk.grad.tolist() == [2.0, 4.0]
+```
+
+Forward mode needed two runs, one per input. Reverse mode needed one sweep for both, which is the whole argument for reverse mode in one small listing.
+
+::: {.callout-note title="Going deeper: writing your own backward function" collapse="true"}
+PyTorch knows the backward rule of every built-in operation, but you can add your own with `torch.autograd.Function`. You write two static methods: `forward` computes the output and saves whatever the backward pass will need, and `backward` receives the upstream gradient and returns the gradient with respect to each input, the local rule of @sec-nn-fundamentals-backprop. Here's ReLU written that way, checked with `torch.autograd.gradcheck`, which compares your `backward` with finite differences in double precision:
+
+```{python}
+#| label: nn-fundamentals-custom-function
+class MyReLU(torch.autograd.Function):
+    """ReLU with a hand-written backward pass."""
+
+    @staticmethod
+    def forward(ctx, z):
+        ctx.save_for_backward(z)       # keep the input for backward
+        return z.clamp(min=0)
+
+    @staticmethod
+    def backward(ctx, grad_out):
+        (z,) = ctx.saved_tensors
+        return grad_out * (z > 0)      # the gate: pass where z > 0
+
+torch.manual_seed(0)
+z_test = torch.randn(6, dtype=torch.float64, requires_grad=True)
+print("gradcheck passed:",
+      torch.autograd.gradcheck(MyReLU.apply, (z_test,)))
+```
+
+Custom functions are how libraries add fused or memory-saving operations, and occasionally how you fix a numerically unstable gradient.
+:::
+
+### Universal approximation {#sec-nn-fundamentals-uat}
+
+What can a network with a single hidden layer represent? The surprising answer: any continuous function, on any closed and bounded region, as closely as you like, provided the layer is wide enough.
+
+The **universal approximation theorem** says this. Take any continuous function $f$ on a closed, bounded set $K \subset \mathbb{R}^d$, and any tolerance $\epsilon > 0$. Then there's a network with one hidden layer of $m$ units,
+
+$$
+\hat{f}(\mathbf{x}) = \sum_{j=1}^{m} v_j\,g\left(\mathbf{w}_j^\top\mathbf{x} + b_j\right) + c ,
+$$
+
+whose error is below $\epsilon$ everywhere on $K$: $|f(\mathbf{x}) - \hat{f}(\mathbf{x})| < \epsilon$ for every $\mathbf{x} \in K$. It was first proved for sigmoid-like activations [@cybenko1989approximation; @hornik1989multilayer], and later for any continuous activation that *isn't a polynomial*, which includes ReLU [@leshno1993multilayer].
+
+Why the exception for polynomials? If $g$ is a polynomial of degree $k$, every hidden unit is a polynomial of degree at most $k$ in $\mathbf{x}$, and so is their weighted sum. A fixed-degree polynomial can't approximate every function, however many units you add. The linear activation is the extreme case, degree 1, which is the collapse we saw in @sec-nn-fundamentals-mlp.
+
+#### Why it's true: connecting the dots with ReLUs
+
+In one dimension you can see the theorem at work. Pick points $t_0 < t_1 < \dots < t_N$ on an interval, called *knots*, and draw straight lines between the values $f(t_0), f(t_1), \dots, f(t_N)$. A one-hidden-layer ReLU network can draw exactly that connect-the-dots curve, with one hidden unit per straight segment:
+
+$$
+\hat{f}(x) = f(t_0) + \sum_{k=0}^{N-1} c_k\,\operatorname{ReLU}(x - t_k) .
+$$ {#eq-nn-fundamentals-relu-interp}
+
+Hidden unit $k$ has weight 1 and bias $-t_k$, so it switches on at the knot $t_k$ and rises with slope 1 after it. Its output weight $c_k$ is the *change* in slope at that knot: $c_k = s_k - s_{k-1}$, where $s_k = (f(t_{k+1}) - f(t_k))/(t_{k+1} - t_k)$ is the slope of the $k$-th segment and $s_{-1} = 0$. Between $t_0$ and $t_1$ only the first unit is on, so the curve starts at $f(t_0)$ with slope $s_0$. Each later unit bends the line by exactly the right amount at its knot.
+
+A tiny example makes it concrete. Take three dots, $(0, 0)$, $(1, 1)$ and $(2, 1)$. The two segments have slopes $s_0 = 1$ and $s_1 = 0$, so $c_0 = 1 - 0 = 1$ and $c_1 = 0 - 1 = -1$, and the network is $\hat{f}(x) = \operatorname{ReLU}(x) - \operatorname{ReLU}(x - 1)$. It rises with slope 1 until $x = 1$, where the second unit switches on and cancels that slope, so the curve goes flat at height 1, through all three dots.
+
+How good is it? For a function with a continuous second derivative, the connect-the-dots curve with equally spaced knots $h$ apart is never off by more than $\frac{h^2}{8}\max|f''|$, where $f''$ measures how sharply $f$ curves. Halve the spacing and you double the units but cut the error by four. @fig-nn-fundamentals-uat shows this construction with 4, 8 and 16 hidden units. Nothing was trained: every weight comes straight from @eq-nn-fundamentals-relu-interp.
+
+```{python}
+#| label: fig-nn-fundamentals-uat
+#| echo: false
+#| fig-cap: "One-hidden-layer ReLU networks built by hand to approximate a wiggly function (grey) on $[0, 1]$, using @eq-nn-fundamentals-relu-interp with equally spaced knots (dots). Each hidden unit adds one bend. Doubling the units cuts the worst-case error by about four, as the bound $h^2 \\max|f''|/8$ predicts."
+#| fig-alt: "Three panels with the same smooth wiggly grey curve on the interval 0 to 1. Each overlays a piecewise-linear blue curve through dots on the grey curve: with 4 hidden units it cuts corners badly, with 8 it follows the shape roughly, and with 16 it is almost on top of the grey curve. Each title gives the maximum error, falling from 0.54 to 0.13 to 0.04."
+f_uat = lambda t: np.sin(3 * np.pi * t) * np.exp(-t) + 0.5 * t
+
+
+def relu_interp(f, N, a=0.0, b=1.0):
+    """Weights of the one-hidden-layer ReLU network that connects N + 1 equally spaced dots."""
+    t = np.linspace(a, b, N + 1)
+    s = np.diff(f(t)) / np.diff(t)            # slope of each segment
+    c = np.diff(np.r_[0.0, s])                # change of slope at each knot
+    return t, c, lambda x: f(t[0]) + relu(np.asarray(x)[:, None] - t[None, :-1]) @ c
+
+
+x_uat = np.linspace(0, 1, 2001)
+uat_err = {}
+fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.3), sharey=True)
+for ax, N in zip(axes, [4, 8, 16]):
+    t_k, c_k, net_k = relu_interp(f_uat, N)
+    uat_err[N] = np.abs(net_k(x_uat) - f_uat(x_uat)).max()
+    ax.plot(x_uat, f_uat(x_uat), color="grey", lw=2.5, alpha=0.6)
+    ax.plot(x_uat, net_k(x_uat), color=COLORS[0], lw=1.2)
+    ax.scatter(t_k, f_uat(t_k), color=COLORS[0], s=10, zorder=3)
+    ax.set(title=f"{N} hidden units: max error {uat_err[N]:.2f}", xlabel="$x$")
+axes[0].set_ylabel("$f(x)$")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+fpp_uat = np.gradient(np.gradient(f_uat(x_uat), x_uat), x_uat)[10:-10]
+for N in [4, 8, 16, 32, 64]:
+    _, _, net_k = relu_interp(f_uat, N)
+    err_k = np.abs(net_k(x_uat) - f_uat(x_uat)).max()
+    assert err_k <= (1 / N) ** 2 / 8 * np.abs(fpp_uat).max() * 1.01        # the h^2 max|f''| / 8 bound
+    uat_err[N] = err_k
+for N in [8, 16, 32]:
+    assert 3.3 < uat_err[N] / uat_err[2 * N] < 4.1                        # double the units, a quarter the error
+assert [round(uat_err[N], 2) for N in (4, 8, 16)] == [0.54, 0.13, 0.04]           # titles and alt text
+# The three-dot example: ReLU(x) - ReLU(x - 1) passes through (0, 0), (1, 1), (2, 1).
+np.testing.assert_allclose(relu(np.array([0.0, 1, 2])) - relu(np.array([0.0, 1, 2]) - 1), [0, 1, 1])
+t_k, c_k, net_k = relu_interp(f_uat, 16)
+np.testing.assert_allclose(net_k(t_k), f_uat(t_k), atol=1e-12)              # passes through every dot
+assert len(c_k) == 16
+```
+
+The same idea works in more dimensions, with units that switch on along lines and planes instead of at points. That's the intuition behind the theorem, though the general proofs take different routes.
+
+#### What the theorem doesn't promise
+
+The theorem is often quoted as "neural networks can learn anything". It says much less than that.
+
+1. **It doesn't say how many units.** Our construction needs one unit per bend. In $d$ dimensions, a grid with spacing $h$ has about $(1/h)^d$ cells, so a naive construction needs a number of units that grows exponentially with the dimension. In the worst case, some functions do need exponentially many [@goodfellow2016dl, Section 6.4.1]. For functions that are smooth in a particular sense, Barron showed that the average squared error of the best network with $m$ hidden units shrinks like $1/m$, whatever the dimension [@barron1993universal]. But that's a special class of functions, not everything.
+2. **It doesn't say training will find the weights.** The theorem says good weights *exist*. Gradient descent on a non-convex loss may or may not find them.
+3. **It says nothing about generalization.** It's about approximating a known function, not learning one from a finite, noisy sample. A network flexible enough to approximate anything is also flexible enough to memorize noise (@sec-generalization).
+4. **It only holds on a bounded region.** Outside it, there's no guarantee. A ReLU network computes a piecewise-linear function, so far from the training data it continues its outermost linear pieces. A sigmoid network flattens out.
+5. **It doesn't say one hidden layer is a good idea.** It says one is *enough*, not that it's efficient. The next section shows why depth can be exponentially cheaper.
+
+And universal approximation isn't special to neural networks. Polynomials can approximate any continuous function on a bounded interval (the Weierstrass approximation theorem), and so can a decision tree with enough leaves, or a kernel machine with a Gaussian kernel. So the theorem can't explain why neural networks work so well in practice. It only rules out one worry, that they might be too limited.
+
+::: {.callout-note title="Going deeper: deep and narrow networks are universal too" collapse="true"}
+The classic theorems fix the depth at one hidden layer and let the width grow. You can also fix the width and let the depth grow. Lu and colleagues showed that ReLU networks only $d + 4$ units wide, where $d$ is the input dimension, can approximate any integrable function on $\mathbb{R}^d$ as closely as you like, measured by the absolute error integrated over the whole input space, given enough layers [@lu2017expressive]. So width and depth can each be traded for the other, at least in principle.
+:::
+
+### Why depth helps {#sec-nn-fundamentals-depth}
+
+If one hidden layer is enough, why do practitioners stack dozens? Because some functions take exponentially fewer units to build in layers than side by side.
+
+Here's a clean example. The *tent map* rises from 0 to 1 on $[0, \frac{1}{2}]$ and falls back to 0 on $[\frac{1}{2}, 1]$. It takes only two ReLU units to build:
+
+$$
+T(x) = 2\operatorname{ReLU}(x) - 4\operatorname{ReLU}\left(x - \tfrac{1}{2}\right) .
+$$
+
+Check it: for $x \le \frac{1}{2}$ only the first unit is on, giving $2x$. For $x > \frac{1}{2}$ both are on, giving $2x - 4x + 2 = 2 - 2x$.
+
+Now feed the tent into itself. $T(T(x))$ has two tents, because as $x$ runs from 0 to 1, $T(x)$ sweeps from 0 up to 1 and back down, so the second tent is traced twice. Each extra composition doubles the number of tents. Write $T^k$ for $T$ applied $k$ times (not a power). Then $T^k$ has $2^{k-1}$ tents and $2^k$ straight pieces, as @fig-nn-fundamentals-depth shows. As a network, $T^k$ is $k$ hidden layers of 2 units each, $2k$ units in total, since each layer computes $T$ of the layer below it.
+
+How many units would a network with *one* hidden layer need? Each ReLU unit $\operatorname{ReLU}(wx + b)$ bends the line at one point, so the sum of $m$ of them has at most $m$ bends and at most $m + 1$ straight pieces. To make $2^k$ pieces it needs at least $2^k - 1$ units. With $k = 10$, the deep network uses 20 units and the shallow one at least 1,023. With $k = 20$, it's 40 against more than a million.
+
+```{python}
+#| label: fig-nn-fundamentals-depth
+#| echo: false
+#| fig-cap: "Composing the tent map $T$ with itself. $T^k$ is a ReLU network with $k$ hidden layers of 2 units, and it has $2^k$ linear pieces. A network with a single hidden layer needs at least one unit per bend, so at least $2^k - 1$ units, to draw the same function. (After @telgarsky2016benefits.)"
+#| fig-alt: "Three panels on x from 0 to 1. Left: a single tent rising from 0 to 1 at x equals one half and falling back to 0, labeled 1 layer, 2 units, 2 pieces. Middle: two tents, labeled 2 layers, 4 units, 4 pieces. Right: eight narrow tents, labeled 4 layers, 8 units, 16 pieces."
+
+
+def tent(x):
+    """The tent map, built from two ReLU units."""
+    return 2 * relu(x) - 4 * relu(x - 0.5)
+
+
+def count_pieces(y, x):
+    """Number of linear pieces of a piecewise-linear curve sampled at x."""
+    slopes = np.diff(y) / np.diff(x)
+    return 1 + int(np.sum(np.abs(np.diff(slopes)) > 1e-6))
+
+
+x_tent = np.linspace(0, 1, 2 ** 14 + 1)          # every breakpoint lands on a grid point
+fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.1), sharey=True)
+tent_pieces = {}
+for ax, k in zip(axes, [1, 2, 4]):
+    y_t = x_tent
+    for _ in range(k):
+        y_t = tent(y_t)
+    tent_pieces[k] = count_pieces(y_t, x_tent)
+    ax.plot(x_tent, y_t, color=COLORS[0], lw=1)
+    ax.set(title=f"$T^{k}$: {k} layer{'s' if k > 1 else ''}, {2 * k} units, {tent_pieces[k]} pieces", xlabel="$x$")
+axes[0].set_ylabel("output")
+plt.tight_layout()
+plt.show()
+```
+
+```{python}
+#| include: false
+for k in range(1, 9):
+    y_t = x_tent
+    for _ in range(k):
+        y_t = tent(y_t)
+    assert count_pieces(y_t, x_tent) == 2 ** k                     # 2^k pieces from 2k units
+# A one-hidden-layer ReLU network with m units has at most m + 1 pieces on a line:
+# between consecutive kinks -b/w no unit changes state, so the output is linear there.
+rng_sh = np.random.default_rng(0)
+for m in [3, 10, 50]:
+    w_sh, b_sh, v_sh = rng_sh.normal(size=m), rng_sh.normal(size=m), rng_sh.normal(size=m)
+    kinks = np.sort(-b_sh / w_sh)
+    edges = np.r_[-5.0, kinks[(kinks > -5) & (kinks < 5)], 5.0]
+    assert len(edges) - 1 <= m + 1
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        y_piece = relu(np.outer(np.linspace(lo, hi, 7)[1:-1], w_sh) + b_sh) @ v_sh
+        assert np.allclose(np.diff(y_piece, 2), 0, atol=1e-9)
+assert 2 ** 10 - 1 == 1023 and 2 ** 20 - 1 > 1_000_000
+```
+
+That's an exact count, for one specially built function. Telgarsky proved a stronger version: for every $k$, there are functions that a network with about $k^3$ layers of constant width computes, but that a network with only about $k$ layers can't even *approximate* unless it has on the order of $2^k$ units [@telgarsky2016benefits].
+
+::: {.callout-note title="Going deeper: more depth-separation results" collapse="true"}
+Eldan and Shamir found a function in $d$ dimensions that a network with two hidden layers approximates well with a modest number of units, while a network with one hidden layer needs a number of units exponential in $d$ to get even moderately close [@eldan2016power]. More generally, the number of linear pieces a deep ReLU network can carve its input into can grow exponentially with depth, while a network with one hidden layer and the same number of units gets only polynomially many [@montufar2014number].
+:::
+
+The intuition is reuse. Each tent layer folds the interval in half, and every later layer works on the folded copy, so whatever the later layers build gets repeated in every fold for free. Real data seem to have this kind of compositional structure: images are built from edges, which form textures and parts, which form objects; sentences are built from characters, words and phrases. A deep network can learn each level once and reuse it.
+
+Two caveats keep this honest. First, depth separations are proved for carefully constructed functions, and nobody can prove that your data needs them. Second, depth makes networks harder to train, for the reason we turn to next. For MLPs on tabular data, two to four hidden layers is typical. The deepest networks, in vision and language, rely on architectural fixes, such as residual connections, that keep gradients flowing.
+
+### A first look at vanishing and exploding gradients {#sec-nn-fundamentals-vanishing}
+
+Look again at the second line of @eq-nn-fundamentals-backprop. Each step down the network multiplies the error signal by a transposed weight matrix and by the activation's slope. Unroll it from the top layer to the first, and the error signal at layer 1 is a product of $L - 1$ such factors:
+
+$$
+\boldsymbol\delta^{[1]} = \mathbf{D}^{[1]}\mathbf{W}^{[2]\top}\,\mathbf{D}^{[2]}\mathbf{W}^{[3]\top} \cdots \mathbf{D}^{[L-1]}\mathbf{W}^{[L]\top}\,\boldsymbol\delta^{[L]}, \qquad \mathbf{D}^{[l]} = \operatorname{diag}\left(g'(\mathbf{z}^{[l]})\right),
+$$
+
+where $\operatorname{diag}$ puts the slopes on the diagonal of a matrix, so multiplying by $\mathbf{D}^{[l]}$ scales each entry by its unit's slope. If each factor tends to shrink a vector by some ratio $r$, the error signal reaching the first layer is about $r^{L-1}$ times the one at the top. With $r < 1$ it *vanishes*: it shrinks exponentially with depth, and the early layers barely learn. With $r > 1$ it *explodes*: it grows exponentially, steps become huge, and the loss turns into `NaN`.
+
+The simplest version has one unit per layer, so every matrix is a single number:
+
+$$
+\delta^{[1]} = \delta^{[L]}\prod_{l=1}^{L-1} g'\left(z^{[l]}\right)w^{[l+1]} .
+$$
+
+With sigmoid units, $g' \le \frac{1}{4}$. If the weights are no bigger than 1 in size, every factor is at most $\frac{1}{4}$, and ten such factors shrink the error signal to at most $(1/4)^{10} \approx 10^{-6}$ of its size. That's the quantitative reason behind "sigmoids cause vanishing gradients". With tanh, $g' \le 1$, with equality only at $z = 0$, so the shrinking comes from saturation and the weights. With ReLU, $g'$ is 1 for active units and 0 for the rest. About half the units are active, which halves the signal's squared size at each layer, and He initialization, below, doubles the weights' variance to make up for exactly that.
+
+Let's measure it. The listing builds networks with ten hidden layers of 128 units, using sigmoid, tanh or ReLU. Each one starts from a standard random initialization for its activation, so each gets a fair start. *Xavier* initialization, designed for tanh and commonly used for the sigmoid too, draws each weight with a variance of about 1 divided by the number of inputs to the unit. *He* initialization, for ReLU, doubles that variance to make up for ReLU zeroing about half its inputs. PyTorch calls it `kaiming_normal_`, after Kaiming He. @sec-norm-init derives both. We push 256 random inputs through, use a made-up regression target, and record the average size of the gradient of the loss with respect to each hidden layer's output, before any training:
+
+```{python}
+#| label: nn-fundamentals-vanishing
+import numpy as np
+from torch import nn
+
+def gradient_sizes(act, depth=10, width=128, seed=0):
+    """Average size of dloss/dh for each hidden layer, at init."""
+    torch.manual_seed(seed)
+    layers = [nn.Linear(width, width) for _ in range(depth)]
+    out = nn.Linear(width, 1)
+    for lin in layers + [out]:
+        if act is torch.relu:            # He init, made for ReLU
+            nn.init.kaiming_normal_(lin.weight, nonlinearity="relu")
+        else:                            # Xavier init, for tanh/sigmoid
+            nn.init.xavier_normal_(lin.weight)
+        nn.init.zeros_(lin.bias)
+    X, y = torch.randn(256, width), torch.randn(256, 1)
+    h, hidden = X, []
+    for lin in layers:
+        h = act(lin(h))
+        h.retain_grad()                  # keep .grad on a non-leaf
+        hidden.append(h)
+    loss = ((out(h) - y) ** 2).mean()
+    loss.backward()
+    # Per example: the length of the gradient vector, then the mean
+    return np.array([hl.grad.norm(dim=1).mean().item()
+                     for hl in hidden])
+
+sizes = {name: gradient_sizes(fn) for name, fn in
+         [("sigmoid", torch.sigmoid), ("tanh", torch.tanh),
+          ("ReLU", torch.relu)]}
+for name, s in sizes.items():
+    shrink = (s[0] / s[-1]) ** (1 / (len(s) - 1))
+    print(f"{name:8s} layer 1 / layer 10 = {s[0] / s[-1]:.1e},"
+          f"  shrink per layer = {shrink:.2f}")
+```
+
+```{python}
+#| include: false
+shrink_rate = {name: (s[0] / s[-1]) ** (1 / (len(s) - 1)) for name, s in sizes.items()}
+assert sizes["sigmoid"][0] / sizes["sigmoid"][-1] < 1e-4          # vanishes
+assert 0.15 < shrink_rate["sigmoid"] < 0.27                        # close to the 1/4 bound
+assert 0.1 < sizes["tanh"][0] / sizes["tanh"][-1] < 1.0            # shrinks, but mildly
+assert 0.3 < sizes["ReLU"][0] / sizes["ReLU"][-1] < 3.0            # roughly constant
+# The claims hold for other seeds too.
+for seed_v in [1, 2, 3]:
+    sg = gradient_sizes(torch.sigmoid, seed=seed_v)
+    rl = gradient_sizes(torch.relu, seed=seed_v)
+    assert sg[0] / sg[-1] < 1e-4 and 0.3 < rl[0] / rl[-1] < 3.0
+assert abs(0.25 ** 10 - 9.5e-7) < 5e-9                          # "about 10^-6"
+```
+
+```{python}
+#| label: fig-nn-fundamentals-vanishing
+#| echo: false
+#| fig-cap: "The size of the gradient reaching each hidden layer of a ten-layer network at initialization, on a log scale, averaged over 256 random inputs. Each network uses a standard initialization for its activation: Xavier for sigmoid and tanh, He for ReLU. With sigmoid units the gradient shrinks by roughly the factor 0.25 at every layer on the way down, so the first layer receives a few millionths of what the last one gets. With tanh it shrinks mildly, and with ReLU it stays roughly constant."
+#| fig-alt: "Line plot with layer number from 1 to 10 on the horizontal axis and gradient size on a log scale. The sigmoid line rises steeply in a straight line from a few millionths of the top value at layer 1 to its highest value at layer 10. The tanh line is nearly flat with a gentle upward slope, and the ReLU line is roughly flat."
+fig, ax = plt.subplots(figsize=(4.8, 2.7))
+for (name, s), color, marker in zip(sizes.items(), COLORS, "o^s"):
+    ax.plot(np.arange(1, len(s) + 1), s / s[-1], marker=marker, ms=3, color=color, label=name)
+ax.set(yscale="log", xlabel="hidden layer (1 = nearest the input)",
+       ylabel="gradient size, relative to layer 10", xticks=range(1, 11))
+ax.legend(frameon=False)
+plt.show()
+```
+
+@fig-nn-fundamentals-vanishing plots the sizes layer by layer. The sigmoid network's gradient shrinks by a factor of about `{python} f"{shrink_rate['sigmoid']:.2f}"` per layer, close to the $\frac{1}{4}$ bound, because the pre-activations start near zero, where the sigmoid's slope is exactly 0.25. By the first layer it's down to about `{python} f"{sizes['sigmoid'][0] / sizes['sigmoid'][-1] * 1e6:.0f}"` millionths of its size at the top, so the first layer's weights barely move during training. The tanh network loses a little at each layer, and the ReLU network keeps the gradient roughly level. This is a big part of why deep networks were so hard to train before about 2010 [@hochreiter1998vanishing; @bengio1994learning; @glorot2010understanding], and why the ReLU family took over.
+
+Exploding gradients are the same product with factors above 1. They show up when weights are initialized too large, and above all in recurrent networks, which multiply by the *same* weight matrix at every time step (@sec-rnn-sequences). The symptom is a loss that suddenly jumps or becomes `NaN`.
+
+The fixes each get their own treatment later in the book:
+
+- **Activations** whose slope is 1 for active units: the ReLU family, as here.
+- **Initialization** that keeps the size of the signal roughly constant from layer to layer, such as Xavier and He initialization (@sec-norm-init).
+- **Normalization layers**, such as batch and layer normalization, that re-center and rescale activations inside the network (@sec-norm-init).
+- **Residual connections**, $\mathbf{h}^{[l+1]} = \mathbf{h}^{[l]} + F(\mathbf{h}^{[l]})$, which give the gradient a path through every block with derivative exactly 1 (@sec-cnn) [@he2016resnet].
+- **Gating**, as in LSTMs, which lets a network choose to carry information and gradients across many steps (@sec-rnn-sequences).
+- **Gradient clipping**, which caps the size of a gradient step when it explodes (@sec-dl-optimization).
+
+#### Why not start every weight at zero?
+
+The SGD recipe in @sec-nn-fundamentals-training begins with "initialize $\boldsymbol\theta$ randomly". The reason comes straight from the backpropagation equations. Suppose all the weights and biases of each layer start at the same value. Then every unit in a hidden layer computes the same output, every unit gets the same error signal from @eq-nn-fundamentals-backprop, and every unit receives the same update. After any number of steps they're still identical, so the layer acts like a single unit, however wide it is. Starting all weights and biases at exactly zero is even worse with ReLU: every hidden activation is 0 and every error signal below the top is 0, so no hidden weight ever gets a nonzero gradient. Random initial weights break this *symmetry*. How large the random values should be is a question of its own, and it's tied to the vanishing gradients above (@sec-norm-init).
+
+```{python}
+#| include: false
+# Equal initial weights stay equal: the two hidden units remain copies of each other.
+torch.manual_seed(0)
+sym = nn.Sequential(nn.Linear(2, 2), nn.Sigmoid(), nn.Linear(2, 1))
+with torch.no_grad():
+    sym[0].weight.fill_(0.3); sym[0].bias.fill_(0.1); sym[2].weight.fill_(0.5)
+X_sym, y_sym = torch.randn(64, 2), torch.randn(64, 1)
+opt_sym = torch.optim.SGD(sym.parameters(), lr=0.5)
+for _ in range(200):
+    opt_sym.zero_grad(); ((sym(X_sym) - y_sym) ** 2).mean().backward(); opt_sym.step()
+assert torch.allclose(sym[0].weight[0], sym[0].weight[1]) and torch.allclose(sym[2].weight[0, 0], sym[2].weight[0, 1])
+# All-zero ReLU network: no hidden weight ever receives a gradient.
+zero = nn.Sequential(nn.Linear(2, 4), nn.ReLU(), nn.Linear(4, 1))
+for p in zero.parameters():
+    nn.init.zeros_(p)
+((zero(X_sym) - y_sym) ** 2).mean().backward()
+assert zero[0].weight.grad.abs().max() == 0 and zero[2].weight.grad.abs().max() == 0 and zero[2].bias.grad.abs() > 0
+```
+
+## Worked example {#sec-nn-fundamentals-example}
+
+Let's backpropagate by hand through the tiny network from @sec-nn-fundamentals-mlp, then take one step of gradient descent and check that the loss goes down. Here's the network again: two inputs, two hidden ReLU units, and one output passed through a sigmoid, trained with the log loss.
+
+$$
+\mathbf{W}^{[1]} = \begin{pmatrix} 1 & -1 \\ 0.5 & 0.5 \end{pmatrix}, \quad
+\mathbf{b}^{[1]} = \begin{pmatrix} 0 \\ 0 \end{pmatrix}, \quad
+\mathbf{W}^{[2]} = \begin{pmatrix} 1 & -1 \end{pmatrix}, \quad
+b^{[2]} = 1.5 .
+$$
+
+The training example is $\mathbf{x} = (1, 2)$ with label $y = 1$.
+
+**Step 1: forward pass.** We did this already: $\mathbf{z}^{[1]} = (-1,\ 1.5)$, so $\mathbf{h}^{[1]} = (0,\ 1.5)$, then $z^{[2]} = 0$ and $\hat{y} = \sigma(0) = 0.5$. The loss is $\ell = -\log 0.5 = 0.693$.
+
+**Step 2: the error signal at the output.** By @eq-nn-fundamentals-output-grad, $\delta^{[2]} = \hat{y} - y = 0.5 - 1 = -0.5$. It's negative, so the loss wants the output score to go up.
+
+**Step 3: the output layer's gradients.** The weight gradient is the error signal times the layer's input, $\mathbf{h}^{[1]}$:
+
+$$
+\frac{\partial\ell}{\partial\mathbf{W}^{[2]}} = \delta^{[2]}\,\mathbf{h}^{[1]\top} = -0.5 \times \begin{pmatrix} 0 & 1.5 \end{pmatrix} = \begin{pmatrix} 0 & -0.75 \end{pmatrix}, \qquad \frac{\partial\ell}{\partial b^{[2]}} = -0.5 .
+$$
+
+The weight from hidden unit 1 gets no gradient, because that unit's output was 0: it contributed nothing, so nudging its weight changes nothing.
+
+**Step 4: back to the hidden layer.** First send the error signal through the weights: $\mathbf{W}^{[2]\top}\delta^{[2]} = (1,\ -1)^\top \times (-0.5) = (-0.5,\ 0.5)$. Then multiply by the ReLU slopes, which are 0 for unit 1 (its pre-activation was $-1$) and 1 for unit 2:
+
+$$
+\boldsymbol\delta^{[1]} = \begin{pmatrix} -0.5 \\ 0.5 \end{pmatrix} \odot \begin{pmatrix} 0 \\ 1 \end{pmatrix} = \begin{pmatrix} 0 \\ 0.5 \end{pmatrix} .
+$$
+
+**Step 5: the hidden layer's gradients.** The error signal times the input, $\mathbf{x}$:
+
+$$
+\frac{\partial\ell}{\partial\mathbf{W}^{[1]}} = \boldsymbol\delta^{[1]}\,\mathbf{x}^\top = \begin{pmatrix} 0 \\ 0.5 \end{pmatrix}\begin{pmatrix} 1 & 2 \end{pmatrix} = \begin{pmatrix} 0 & 0 \\ 0.5 & 1 \end{pmatrix}, \qquad \frac{\partial\ell}{\partial\mathbf{b}^{[1]}} = \begin{pmatrix} 0 \\ 0.5 \end{pmatrix} .
+$$
+
+Read the result like a story. Hidden unit 1 was switched off for this input, so it gets no blame and its weights don't change: ReLU's gate in action. Hidden unit 2 was on, and it pushed the output *down*, through its weight of $-1$, on an example whose label is 1. So the gradient tells gradient descent to shrink unit 2's activation, which is why its incoming weights have positive gradients, and to make its outgoing weight less negative.
+
+**Step 6: one step of gradient descent.** With learning rate $\eta = 0.1$, every parameter moves by $-0.1$ times its gradient:
+
+- $\mathbf{W}^{[2]}$ becomes $(1,\ -1) - 0.1 \times (0,\ -0.75) = (1,\ -0.925)$, and $b^{[2]}$ becomes $1.5 + 0.05 = 1.55$;
+- the second row of $\mathbf{W}^{[1]}$ becomes $(0.5,\ 0.5) - 0.1 \times (0.5,\ 1) = (0.45,\ 0.4)$, and $b^{[1]}_2$ becomes $-0.05$. Unit 1's weights don't move.
+
+**Step 7: did it help?** Run the forward pass again. Unit 2's pre-activation is now $0.45 \times 1 + 0.4 \times 2 - 0.05 = 1.2$, down from 1.5. The output score is $z^{[2]} = 1 \times 0 + (-0.925) \times 1.2 + 1.55 = 0.44$, so $\hat{y} = \sigma(0.44) = 0.608$ and the loss is $-\log 0.608 = 0.497$, down from 0.693. One step, and the network is more confident about the right answer.
+
+The code checks every number three ways: with the four equations in NumPy, with finite differences, and with PyTorch's autograd.
+
+```{python}
+#| label: nn-fundamentals-example
+import numpy as np
+import torch
+
+# The tiny network and the example, as in the text
+x, y = np.array([1.0, 2.0]), 1.0
+W1, b1 = np.array([[1.0, -1.0], [0.5, 0.5]]), np.zeros(2)
+W2, b2 = np.array([[1.0, -1.0]]), np.array([1.5])
+sigmoid = lambda z: 1 / (1 + np.exp(-z))
+
+def loss_fn(W1, b1, W2, b2):
+    """Forward pass and log loss for the single example."""
+    h1 = np.maximum(W1 @ x + b1, 0)        # ReLU hidden layer
+    p = sigmoid(W2 @ h1 + b2)[0]          # one output: unwrap it
+    return -np.log(p) if y == 1 else -np.log(1 - p)
+
+# Backpropagation by hand: the four equations
+z1 = W1 @ x + b1
+h1 = np.maximum(z1, 0)
+p = sigmoid(W2 @ h1 + b2)
+d2 = p - y                                 # output error signal
+dW2, db2 = np.outer(d2, h1), d2
+d1 = (W2.T @ d2) * (z1 > 0)                # through W2, then ReLU
+dW1, db1 = np.outer(d1, x), d1
+print("loss:", round(loss_fn(W1, b1, W2, b2), 3))
+# (+ 0.0 prints -0.0 as plain 0.0)
+print("dW1:", (dW1 + 0.0).tolist(), " db1:", (db1 + 0.0).tolist())
+print("dW2:", (dW2 + 0.0).tolist(), " db2:", (db2 + 0.0).tolist())
+
+# Finite differences for one weight: W1[1, 1]
+eps, E = 1e-6, np.zeros((2, 2))
+E[1, 1] = eps
+numeric = (loss_fn(W1 + E, b1, W2, b2)
+           - loss_fn(W1 - E, b1, W2, b2)) / (2 * eps)
+print(f"dW1[1,1]: backprop {dW1[1, 1]:.6f}, numeric {numeric:.6f}")
+
+# PyTorch: same network, gradients from autograd
+params = [torch.tensor(a, requires_grad=True)
+          for a in (W1, b1, W2, b2)]
+tW1, tb1, tW2, tb2 = params
+h = torch.relu(tW1 @ torch.tensor(x) + tb1)
+loss = -torch.log(torch.sigmoid(tW2 @ h + tb2))[0]   # unwrap
+loss.backward()
+print("autograd agrees:", all(np.allclose(t.grad.numpy(), g)
+      for t, g in zip(params, (dW1, db1, dW2, db2))))
+
+# One step of gradient descent, then the loss again
+eta = 0.1
+new = [a - eta * g for a, g in zip((W1, b1, W2, b2),
+                                   (dW1, db1, dW2, db2))]
+print("loss after one step:", round(loss_fn(*new), 3))
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(dW1, [[0, 0], [0.5, 1.0]]); np.testing.assert_allclose(db1, [0, 0.5])
+np.testing.assert_allclose(dW2, [[0, -0.75]]); np.testing.assert_allclose(db2, [-0.5])
+np.testing.assert_allclose(W2.T @ d2, [-0.5, 0.5])
+assert abs(numeric - 1.0) < 1e-8
+np.testing.assert_allclose(new[0], [[1, -1], [0.45, 0.4]]); np.testing.assert_allclose(new[1], [0, -0.05])
+np.testing.assert_allclose(new[2], [[1, -0.925]]); np.testing.assert_allclose(new[3], [1.55])
+z1_n, h1_n, z2_n, p_n = tiny_forward(*new)
+np.testing.assert_allclose([z1_n[1], z2_n[0]], [1.2, 0.44]); assert round(p_n[0], 3) == 0.608
+assert round(loss_fn(W1, b1, W2, b2), 3) == 0.693 and round(loss_fn(*new), 3) == 0.497
+# A full central-difference check of every parameter.
+for k, (a, g) in enumerate(zip((W1, b1, W2, b2), (dW1, db1, dW2, db2))):
+    for idx in np.ndindex(a.shape):
+        bump = [b_.copy() for b_ in (W1, b1, W2, b2)]
+        bump[k][idx] += eps; up = loss_fn(*bump)
+        bump[k][idx] -= 2 * eps; down = loss_fn(*bump)
+        assert abs((up - down) / (2 * eps) - g[idx]) < 1e-7
+```
+
+All three agree, and the loss falls from 0.693 to 0.497 after one step, as computed by hand.
+
+## In code {#sec-nn-fundamentals-code}
+
+My notes end with a to-do: "Revisit implementation of neural net!" Here it is. We'll build an MLP in NumPy with a hand-written backward pass, check its gradients with finite differences, train it on a dataset no linear model can handle, and then build the same network in PyTorch and confirm that autograd computes the same gradients.
+
+### An MLP in NumPy
+
+The first listing holds the forward pass and the loss. The network is a list of layers, each a weight matrix and a bias vector. The forward pass applies @eq-nn-fundamentals-batch layer by layer and saves what the backward pass will need. The loss is the softmax cross-entropy, computed with the log-sum-exp trick from @sec-linear-models-softmax, and it returns its gradient with respect to the logits, $(\hat{\mathbf{Y}} - \mathbf{Y})/B$.
+
+```{python}
+#| label: nn-fundamentals-numpy-forward
+def init_mlp(sizes, rng):
+    """Random weights for layer sizes such as [2, 64, 64, 3]."""
+    params = []
+    for d_in, d_out in zip(sizes[:-1], sizes[1:]):
+        # He initialization: random, with variance 2 / d_in, the
+        # scale that suits ReLU layers
+        W = rng.normal(0, np.sqrt(2 / d_in), (d_out, d_in))
+        params.append([W, np.zeros(d_out)])
+    return params
+
+def forward(params, X):
+    """Logits for a batch X (B x d), plus a cache for backward."""
+    H, cache = X, []
+    for l, (W, b) in enumerate(params):
+        Z = H @ W.T + b                  # one row per example
+        cache.append((H, Z))             # backward needs both
+        last = l == len(params) - 1
+        H = Z if last else np.maximum(Z, 0)   # no ReLU at the top
+    return H, cache
+
+def softmax_cross_entropy(Z, y):
+    """Mean cross-entropy of logits Z (B x K) for integer labels y.
+
+    Returns the loss and its gradient with respect to Z.
+    """
+    # Subtract each row's max: exp can't overflow, and the softmax
+    # is unchanged, because only differences between logits matter
+    Z = Z - Z.max(axis=1, keepdims=True)
+    log_p = Z - np.log(np.exp(Z).sum(axis=1, keepdims=True))
+    B = len(y)
+    rows = np.arange(B)
+    loss = -log_p[rows, y].mean()         # -log p of the true class
+    dZ = np.exp(log_p)                    # the probabilities...
+    dZ[rows, y] -= 1                      # ...minus the one-hot target
+    return loss, dZ / B
+```
+
+The backward pass is @eq-nn-fundamentals-backprop-batch, one layer at a time from the top. For ReLU, $g'(z)$ is 1 where $z > 0$ and 0 elsewhere, so multiplying by it is the same as zeroing the entries where the pre-activation wasn't positive.
+
+```{python}
+#| label: nn-fundamentals-numpy-backward
+def backward(params, cache, dZ):
+    """Gradients [dW, db] of every layer, given dloss/dlogits."""
+    grads = [None] * len(params)
+    for l in reversed(range(len(params))):
+        H_prev, _ = cache[l]
+        W, _ = params[l]
+        # Weight and bias gradients, summed over the batch rows
+        grads[l] = [dZ.T @ H_prev, dZ.sum(axis=0)]
+        if l > 0:
+            dH = dZ @ W                    # back through the weights
+            _, Z_prev = cache[l - 1]       # pre-activations below
+            dZ = dH * (Z_prev > 0)         # back through the ReLU
+    return grads
+```
+
+That's the entire backward pass: about ten lines, and it works for any depth.
+
+### The data: three spiral arms
+
+To test the network we need data that no straight line can split. `make_spiral` puts points on three arms that wind around the center, one arm per class. Each point gets a random distance from the center, its arm's angle grows with that distance, and a little noise blurs the arms so they nearly touch.
+
+```{python}
+#| label: nn-fundamentals-spiral-data
+def make_spiral(n_per_class=100, K=3, noise=0.3, wind=5.0, seed=0):
+    """Points on K interleaved spiral arms in 2-D, labels 0..K-1."""
+    rng = np.random.default_rng(seed)
+    r = rng.uniform(0.1, 1.0, (K, n_per_class))   # distance from center
+    # Arm k starts at angle 2 pi k / K and winds further as r grows
+    angle = 2 * np.pi * np.arange(K)[:, None] / K + wind * r
+    angle = angle + rng.normal(0, noise, angle.shape)   # blur the arms
+    X = np.stack([r * np.cos(angle), r * np.sin(angle)], axis=-1)
+    y = np.repeat(np.arange(K), n_per_class)     # arm k -> label k
+    return X.reshape(-1, 2), y
+
+X_spiral, y_spiral = make_spiral()            # 300 training points
+X_test, y_test = make_spiral(seed=1)          # fresh points, same arms
+print(X_spiral.shape, np.bincount(y_spiral))
+```
+
+@fig-nn-fundamentals-spiral, further down, shows the points.
+
+### Checking the gradients
+
+Before trusting hand-written gradients, check them. The test compares every entry of every gradient with the central difference of @eq-nn-fundamentals-finite-diff. Three habits make the check reliable:
+
+- **Use double precision** (NumPy's default, float64). In single precision, rounding errors swamp the finite difference.
+- **Use $\epsilon$ around $10^{-6}$.** Much larger, and the slope is crude; much smaller, and rounding takes over.
+- **Compare relative errors,** the size of the difference divided by the size of the gradient, so that large and small gradients are judged alike. The code below divides each layer's largest difference by its largest gradient. (Dividing entry by entry instead blows up for tiny or exactly zero gradients, and a ReLU network has many of those, so add a small floor to the denominator if you do.) In double precision, a correct gradient typically agrees to $10^{-7}$ or better, while a bug usually shows up as an error of $10^{-2}$ or more, often near 1.
+
+One trap: ReLU has a kink at zero. If a pre-activation sits within $\epsilon$ of zero, the two nudges land on different sides of the kink and the finite difference is wrong, not the backprop. With random weights that's rare, and a check on a few examples avoids most of it.
+
+```{python}
+#| label: nn-fundamentals-gradcheck
+rng = np.random.default_rng(0)
+params = init_mlp([2, 64, 64, 3], rng)
+Xs, ys = X_spiral[:20], y_spiral[:20]        # a small batch is enough
+
+def batch_loss():
+    """The loss on the small batch, at the current parameters."""
+    return softmax_cross_entropy(forward(params, Xs)[0], ys)[0]
+
+logits, cache = forward(params, Xs)
+_, dZ = softmax_cross_entropy(logits, ys)
+grads = backward(params, cache, dZ)
+
+eps, worst = 1e-6, 0.0
+for layer, layer_grads in zip(params, grads):
+    for P, G in zip(layer, layer_grads):     # weights, then biases
+        # P is the array inside params, so changing P[idx] changes
+        # the network that batch_loss() evaluates
+        num = np.zeros_like(P)
+        for idx in np.ndindex(P.shape):      # nudge one entry
+            old = P[idx]
+            P[idx] = old + eps
+            up = batch_loss()
+            P[idx] = old - eps
+            down = batch_loss()
+            P[idx] = old                     # put it back
+            num[idx] = (up - down) / (2 * eps)
+        # Relative error: largest difference / largest gradient
+        rel = np.abs(num - G).max() / np.abs(num).max()
+        worst = max(worst, rel)
+n_checked = sum(P.size for layer in params for P in layer)
+print(f"checked {n_checked} parameters;"
+      f" worst relative error {worst:.1e}")
+```
+
+```{python}
+#| include: false
+assert worst < 1e-7
+n_par = sum(P.size for l in params for P in l)
+assert n_par == 4547
+```
+
+The largest relative error is around `{python} f"{worst:.0e}"`, far below $10^{-7}$, so the backward pass is right. A check like this takes seconds on a small network, and it's worth running every time you write or change a backward pass by hand. For custom PyTorch operations, `torch.autograd.gradcheck` does the same test for you.
+
+### Training on a spiral
+
+Now let's train it on the spiral. No straight line separates one arm from the others, so softmax regression, which draws straight boundaries, can't do much there, and we'll fit it too for comparison. The training loop is the one from @sec-nn-fundamentals-training: shuffle at the start of each epoch, then sweep through the data in minibatches, without replacement.
+
+```{python}
+#| label: nn-fundamentals-numpy-train
+from sklearn.linear_model import LogisticRegression
+
+def train(params, X, y, eta=0.3, epochs=200, B=32, seed=0):
+    """Minibatch SGD: shuffle each epoch, sweep the batches."""
+    rng = np.random.default_rng(seed)
+    n = len(y)
+    for epoch in range(epochs):
+        order = rng.permutation(n)            # reshuffle every epoch
+        for start in range(0, n, B):          # ceil(n / B) batches
+            idx = order[start:start + B]
+            logits, cache = forward(params, X[idx])
+            _, dZ = softmax_cross_entropy(logits, y[idx])
+            grads = backward(params, cache, dZ)
+            for (W, b), (dW, db) in zip(params, grads):
+                W -= eta * dW                 # in place, so params
+                b -= eta * db                 # sees the update
+    return params
+
+def accuracy(params, X, y):
+    """Fraction of examples whose largest logit is the true class."""
+    return np.mean(forward(params, X)[0].argmax(axis=1) == y)
+
+mlp = train(init_mlp([2, 64, 64, 3], np.random.default_rng(0)),
+            X_spiral, y_spiral)
+# Softmax regression: a linear model, for comparison
+linear = LogisticRegression().fit(X_spiral, y_spiral)
+for name, train_acc, test_acc in [
+        ("MLP", accuracy(mlp, X_spiral, y_spiral),
+         accuracy(mlp, X_test, y_test)),
+        ("softmax regression", linear.score(X_spiral, y_spiral),
+         linear.score(X_test, y_test))]:
+    print(f"{name:18s}  train {train_acc:.3f}  test {test_acc:.3f}")
+```
+
+```{python}
+#| include: false
+acc_mlp_test, acc_lin_test = accuracy(mlp, X_test, y_test), linear.score(X_test, y_test)
+assert acc_mlp_test > 0.9 and acc_lin_test < 0.6                  # the network wins by a mile
+assert accuracy(mlp, X_spiral, y_spiral) > 0.95
+assert int(np.ceil(300 / 32)) == 10 and int(np.ceil(1000 / 32)) == 32
+assert 1000 // 32 == 31 and 1000 - 31 * 32 == 8                                # 31 full batches and one of 8
+assert int(np.ceil(50_000 / 128)) == 391 and 50_000 - 390 * 128 == 80          # Q4
+```
+
+```{python}
+#| label: fig-nn-fundamentals-spiral
+#| echo: false
+#| fig-cap: "Decision regions on the three-armed spiral. Softmax regression (left) can only cut the plane with straight lines, so it gets about half the test points right. The MLP with two hidden layers of 64 ReLU units (right), trained with the hand-written backpropagation above, follows the arms."
+#| fig-alt: "Two square panels with the same three interleaved spiral arms of points in blue, red and green. Left: the background is split into three wedge-shaped regions by straight lines, each covering parts of all three arms. Right: the background regions curve along the spiral arms, so each arm sits in its own colored region."
+g1, g2 = np.meshgrid(np.linspace(-1.15, 1.15, 300), np.linspace(-1.15, 1.15, 300))
+grid_sp = np.c_[g1.ravel(), g2.ravel()]
+fig, axes = plt.subplots(1, 2, figsize=(6.4, 3.1))
+for ax, pred, title in [(axes[0], linear.predict(grid_sp), f"softmax regression: test {acc_lin_test:.2f}"),
+                        (axes[1], forward(mlp, grid_sp)[0].argmax(1), f"MLP: test {acc_mlp_test:.2f}")]:
+    ax.contourf(g1, g2, pred.reshape(g1.shape), levels=[-0.5, 0.5, 1.5, 2.5], cmap=LIGHT3)
+    for k, marker in enumerate("o^s"):
+        ax.scatter(*X_spiral[y_spiral == k].T, s=6, marker=marker, color=COLORS[[0, 1, 2][k]])
+    ax.set(title=title, aspect="equal", xticks=[], yticks=[])
+plt.tight_layout()
+plt.show()
+```
+
+The network gets `{python} f"{acc_mlp_test:.1%}"` of fresh test points right, against `{python} f"{acc_lin_test:.1%}"` for softmax regression. That's the XOR story again, at a larger scale: the hidden layers bend the space until the arms come apart, and the last layer, which is softmax regression itself, draws straight lines in that bent space.
+
+### The same network in PyTorch
+
+In PyTorch the network is three `nn.Linear` layers with ReLUs between them, and autograd replaces our `backward`. To check that they compute the same thing, the listing copies our NumPy weights into the PyTorch model, runs both on the full dataset, and compares the gradients. We use double precision, `torch.float64`, so that rounding doesn't hide a real difference.
+
+```{python}
+#| label: nn-fundamentals-torch-match
+import torch.nn.functional as F
+from torch import nn
+
+net = nn.Sequential(nn.Linear(2, 64), nn.ReLU(),
+                    nn.Linear(64, 64), nn.ReLU(),
+                    nn.Linear(64, 3)).double()
+start = init_mlp([2, 64, 64, 3], np.random.default_rng(0))
+linears = [m for m in net if isinstance(m, nn.Linear)]
+with torch.no_grad():                 # copying isn't part of training
+    for lin, (W, b) in zip(linears, start):
+        lin.weight.copy_(torch.from_numpy(W))   # same (out, in) shape
+        lin.bias.copy_(torch.from_numpy(b))
+
+# NumPy: our forward and backward
+logits, cache = forward(start, X_spiral)
+loss_np, dZ = softmax_cross_entropy(logits, y_spiral)
+grads_np = backward(start, cache, dZ)
+
+# PyTorch: F.cross_entropy is the function form of
+# nn.CrossEntropyLoss; it takes logits and integer labels
+loss_t = F.cross_entropy(net(torch.from_numpy(X_spiral)),
+                         torch.from_numpy(y_spiral))
+loss_t.backward()
+gap = max(np.abs(lin.weight.grad.numpy() - g[0]).max()
+          for lin, g in zip(linears, grads_np))
+print(f"loss: NumPy {loss_np:.6f}, PyTorch {loss_t.item():.6f}")
+print(f"largest weight-gradient difference: {gap:.1e}")
+```
+
+```{python}
+#| include: false
+assert abs(loss_np - loss_t.item()) < 1e-12 and gap < 1e-12
+assert all(np.abs(lin.bias.grad.numpy() - g[1]).max() < 1e-12 for lin, g in zip(linears, grads_np))
+```
+
+The losses agree to every printed digit and the gradients to within rounding error. Our ten lines of backward pass compute exactly what PyTorch's autograd computes.
+
+### Training in PyTorch
+
+Finally, the way you'd write it day to day. `DataLoader` handles the shuffling and the minibatches, `torch.optim.SGD` applies the update, and the loop is the four lines from @sec-nn-fundamentals-training. This time we use PyTorch's own initialization and single precision, its default:
+
+```{python}
+#| label: nn-fundamentals-torch-train
+from torch.utils.data import DataLoader, TensorDataset
+
+torch.manual_seed(0)                       # init and shuffling
+model = nn.Sequential(nn.Linear(2, 64), nn.ReLU(),
+                      nn.Linear(64, 64), nn.ReLU(),
+                      nn.Linear(64, 3))
+data = TensorDataset(torch.tensor(X_spiral, dtype=torch.float32),
+                     torch.tensor(y_spiral))
+loader = DataLoader(data, batch_size=32, shuffle=True)
+optimizer = torch.optim.SGD(model.parameters(), lr=0.3)
+
+for epoch in range(200):
+    for xb, yb in loader:                  # 10 minibatches per epoch
+        optimizer.zero_grad()              # 1. clear old gradients
+        loss = F.cross_entropy(model(xb), yb)   # 2. forward, loss
+        loss.backward()                    # 3. backpropagation
+        optimizer.step()                   # 4. gradient step
+
+with torch.no_grad():                      # evaluation: no graph
+    logits = model(torch.tensor(X_test, dtype=torch.float32))
+    hits = logits.argmax(dim=1) == torch.tensor(y_test)
+    test_acc = hits.float().mean()
+print(f"PyTorch MLP test accuracy: {test_acc.item():.3f}")
+```
+
+```{python}
+#| include: false
+assert test_acc.item() > 0.9
+assert abs(test_acc.item() - acc_mlp_test) < 0.05                            # "in line with the NumPy version"
+assert len(loader) == 10
+```
+
+It reaches `{python} f"{test_acc.item():.1%}"` on the test points, in line with the NumPy version. The numbers differ slightly because the initial weights and the shuffling order differ. Notice the `torch.no_grad()` block at the end: during evaluation there's nothing to backpropagate, so there's no reason to record a graph.
+
+## Practical notes {#sec-nn-fundamentals-practical}
+
+### Counting the cost
+
+Three formulas cover most back-of-the-envelope questions about an MLP:
+
+- **Parameters:** $\sum_l (d_{l-1} + 1)\,d_l$, as in @sec-nn-fundamentals-mlp.
+- **Compute:** about 2 floating-point operations per weight per example for a forward pass, and about 6 for a training step (@sec-nn-fundamentals-backprop).
+- **Memory during training:** the weights, their gradients (the same size again), any optimizer state (Adam keeps two more numbers per weight, @sec-dl-optimization), and the activations of every layer for the whole batch, which the backward pass needs.
+
+For the digits network of @sec-nn-fundamentals-mlp, with 203,530 parameters, a forward pass costs about 0.4 million operations per image, and one epoch of training on 60,000 images about $6 \times 203{,}530 \times 60{,}000 \approx 7 \times 10^{10}$. That's a few seconds of work for a laptop's CPU, in principle. For large models, the activation memory is often the binding constraint, because it grows with the batch size (and, for sequences, their length), which the weights don't.
+
+### Sanity checks before you train for hours
+
+```{python}
+#| include: false
+# The loss at initialization: PyTorch's default init lands near log 3 on the spiral.
+torch.manual_seed(0)
+init_net = nn.Sequential(nn.Linear(2, 64), nn.ReLU(), nn.Linear(64, 64), nn.ReLU(), nn.Linear(64, 3))
+with torch.no_grad():
+    init_loss = F.cross_entropy(init_net(torch.tensor(X_spiral, dtype=torch.float32)), torch.tensor(y_spiral)).item()
+assert abs(init_loss - np.log(3)) < 0.1
+np.testing.assert_allclose([np.log(3), np.log(10), np.log(1000)], [1.10, 2.30, 6.91], atol=0.005)
+# Overfitting a small batch: 20 examples, loss near zero.
+tiny_fit = train(init_mlp([2, 64, 64, 3], np.random.default_rng(1)), X_spiral[::15], y_spiral[::15], eta=0.3, epochs=300, B=20)
+assert softmax_cross_entropy(forward(tiny_fit, X_spiral[::15])[0], y_spiral[::15])[0] < 0.05
+assert abs(2 * 203_530 - 0.4e6) < 0.01e6 and abs(6 * 203_530 * 60_000 - 7e10) < 0.5e10
+```
+
+A few cheap checks catch most bugs before they waste a long run. The first two, and starting simple, are part of a widely shared practical recipe [@karpathy2019recipe]:
+
+1. **Check the loss at initialization.** With $K$ classes and small initial logits, the network predicts nearly uniform probabilities, so the cross-entropy should start near $\log K$: 1.10 for 3 classes, 2.30 for 10, 6.91 for 1,000. A much higher starting loss means the initial logits are too large, so the network starts out confidently wrong and spends its first steps undoing that. A common fix is to make the last layer's initial weights small. On the spiral data, the PyTorch model of @sec-nn-fundamentals-code starts at a loss of `{python} f"{init_loss:.2f}"`, close to $\log 3$.
+2. **Overfit one small batch.** Train on 10 or 20 examples. A working network drives the loss to nearly zero. If it can't, look for a bug before tuning anything.
+3. **Check hand-written gradients** with finite differences, as in @sec-nn-fundamentals-code, or `torch.autograd.gradcheck`.
+4. **Watch the internals.** Plot the gradient size per layer and the fraction of ReLU units that are zero for a whole batch. Vanishing gradients and dead units show up there long before they show up in the loss.
+5. **Start simple.** Get a small network, or even logistic regression, working first, so you have a baseline to beat.
+
+### When the loss misbehaves
+
+- **The loss becomes `NaN` or infinite.** Usually the learning rate is too high and the weights are exploding, or the code takes the logarithm of a probability that rounded to zero. Pass logits to the loss function (@sec-nn-fundamentals-losses), lower the learning rate, and consider gradient clipping (@sec-dl-optimization).
+- **The loss is stuck at $\log K$.** The network predicts the same uniform probabilities for every input, so its output doesn't depend on the input. Suspect dead ReLUs, an optimizer that was never given the model's parameters, a missing `step()`, a learning rate of zero, or labels that got shuffled separately from their inputs.
+- **The loss falls, then shoots up.** The learning rate is too high for this stage of training. A learning-rate schedule helps (@sec-dl-optimization).
+- **The training loss falls but the validation loss rises.** That's overfitting, not a bug. @sec-dl-regularization covers the cures.
+
+### Preparing the inputs
+
+Networks are sensitive to the scale of their inputs, unlike trees. A feature measured in the thousands dominates the first layer's pre-activations and can saturate its units, and the zero-centering argument from @sec-nn-fundamentals-activations applies to the inputs too. So standardize numeric features to mean 0 and standard deviation 1, using statistics from the training set only (@sec-features). Categorical features go in as one-hot vectors or, when there are many categories, as learned *embeddings*: a small table of trainable vectors, one per category, looked up by index (`nn.Embedding`).
+
+### When an MLP is the right tool
+
+- **On tabular data, try gradient-boosted trees first.** On typical medium-sized tabular datasets, tree ensembles (@sec-ensembles) usually match or beat MLPs [@grinsztajn2022why]. An MLP can still be worth it when you have a lot of data, or when it's part of a bigger network.
+- **On images, text and audio, use an architecture that knows the structure.** A plain MLP on raw pixels treats neighboring pixels as unrelated, so it has to learn the same pattern separately at every position. Convolutions (@sec-cnn) and attention (@sec-transformers) build that structure in.
+- **As a component, MLPs are everywhere.** Every transformer layer contains a two-layer MLP, its feed-forward block. Recommender systems score candidates with MLP towers and ranking heads (@sec-recsys-retrieval). Many classification models end in a small MLP head.
+
+::: {.callout-important title="In production"}
+In a standard transformer layer with model width $d$, the feed-forward block expands to $4d$ hidden units and back, so it holds $2 \times 4d \times d = 8d^2$ weights, while the attention block's four $d \times d$ projections hold $4d^2$. So about two-thirds of the layer's weights sit in a plain MLP, and for short sequences about two-thirds of its compute per token too (@sec-transformers). At serving time, MLP inference is a chain of matrix multiplications, so throughput depends mostly on batching requests together and on the numeric precision of the weights (@sec-efficient-inference). Latency-critical systems, such as ad ranking, also keep their MLPs small, because every layer adds to the time a request waits.
+:::
+
+## How it compares {#sec-nn-fundamentals-compare}
+
+| | MLP | Logistic or softmax regression | Kernel SVM | Gradient-boosted trees |
+|---|---|---|---|---|
+| Features | learned by the hidden layers | given; you engineer them | fixed by the kernel | learned split by split |
+| Training problem | non-convex; minibatch SGD | convex; no local minima | convex; a quadratic program | greedy, one tree at a time |
+| Feature scaling | needed | needed if regularized, since the penalty depends on scale | essential | not needed |
+| Training cost | epochs $\times$ $n$ $\times$ weights | about $n \times d$ per pass | grows like $n^2$ to $n^3$ in the number of examples | grows with trees $\times$ $n \times d$ |
+| Prediction cost | about 2 operations per weight | $O(d)$ | grows with the support vectors | grows with trees $\times$ depth |
+| Interpretability | low | high (coefficients) | low | medium (feature importances) |
+| Prefer when | lots of data, unstructured inputs, or as part of a bigger network | a baseline, or sparse high-dimensional data | small or medium data with a good kernel | tabular data |
+
+: An MLP next to three classical models. {#tbl-nn-fundamentals-compare}
+
+## Interview questions {#sec-nn-fundamentals-questions}
+
+::: {.callout-tip title="Q1 (easy). Why does a neural network need non-linear activation functions?" collapse="true"}
+**Answer.** Without them, the whole network collapses into one linear model. A layer computes $\mathbf{W}\mathbf{h} + \mathbf{b}$, and composing two such maps gives $\mathbf{W}_2\mathbf{W}_1\mathbf{h} + (\mathbf{W}_2\mathbf{b}_1 + \mathbf{b}_2)$, which is again a single linear map. So a hundred linear layers can't solve XOR any better than logistic regression can. A non-linearity between the layers lets each layer bend the space the next one sees, and with any non-polynomial activation, a wide enough network can approximate any continuous function. The price is that the loss is no longer convex, so training finds a good solution rather than a guaranteed best one.
+
+**Likely follow-up.** *Does the output layer need an activation?* Not an extra one. The last layer outputs raw scores, and the loss supplies the link: the identity for regression, a sigmoid for yes-or-no, a softmax for $K$ classes. Read that way, the last layer is a linear model on features the hidden layers learned.
+:::
+
+::: {.callout-tip title="Q2 (easy). Sigmoid, tanh or ReLU for the hidden layers?" collapse="true"}
+**Answer.** ReLU, or a variant of it, by default. The gradient reaching a layer is multiplied by the activation's slope at every layer above it. The sigmoid's slope is at most 0.25 and almost zero once it saturates, so gradients shrink layer after layer. Tanh is zero-centered and its slope reaches 1, which helps, but it saturates too. ReLU's slope is exactly 1 for active units, and it's cheap and sparse. Its weakness is that units with negative pre-activations pass no gradient, so a unit can die, which leaky ReLU and good initialization address. In transformers, GELU or SwiGLU is the usual choice, and the sigmoid stays useful for output probabilities and gates.
+
+**Likely follow-up.** *What are their ranges and largest slopes?* Sigmoid: $(0, 1)$, slope at most $\frac{1}{4}$, at $z = 0$. Tanh: $(-1, 1)$, slope at most 1, at $z = 0$. ReLU: $[0, \infty)$, slope 1 for every $z > 0$.
+
+**Red flag.** "ReLU has no vanishing gradients at all." Its slope is 0 for negative inputs, and gradients can still shrink or blow up through the weight matrices.
+:::
+
+::: {.callout-tip title="Q3 (easy). What's the difference between backpropagation and gradient descent?" collapse="true"}
+**Answer.** Backpropagation computes the gradient, and gradient descent uses it. Backprop applies the chain rule backward through the computational graph, from the loss to every parameter, reusing the intermediate values saved during the forward pass, so the full gradient costs about two forward passes. Gradient descent, or SGD, or Adam, then moves each parameter against its gradient. The two are independent: you can pair backprop with any gradient-based optimizer, and run gradient descent on gradients from anywhere. In PyTorch, `loss.backward()` is the backpropagation and `optimizer.step()` is the update.
+
+**Likely follow-up.** *Why not get the gradient from finite differences?* It needs two forward passes per parameter, so millions of passes per step, and the result is only approximate. Finite differences are for *checking* gradients, not for training.
+:::
+
+::: {.callout-tip title="Q4 (easy). With 50,000 training examples and a batch size of 128, how many updates are in an epoch? How do full-batch gradient descent, SGD and minibatch SGD differ?" collapse="true"}
+**Answer.** There are $\lceil 50{,}000/128 \rceil = 391$ updates: 390 full batches of 128 and a last one of 80. Full-batch gradient descent uses every example for each update, so one exact but expensive step per epoch. SGD uses one example per update, so 50,000 cheap, noisy steps per epoch, and each step's gradient is right on average. Minibatch SGD sits in between: averaging $B$ gradients cuts the noise's variance by a factor of $B$, and a batch fills the parallel hardware. In practice, you shuffle the data at the start of each epoch and sweep it in batches, without replacement.
+
+**Likely follow-up.** *Is a smaller batch always better?* No. Smaller batches are noisier and use the hardware poorly. Larger ones are faster per epoch but usually need a larger learning rate and a warm-up, and very large ones can generalize worse unless tuned. You tune the batch size together with the learning rate (@sec-dl-optimization).
+:::
+
+::: {.callout-tip title="Q5 (medium). Derive the gradients for a network with one ReLU hidden layer and a softmax output trained with cross-entropy." collapse="true"}
+**Answer.** The forward pass is $\mathbf{z}_1 = \mathbf{W}_1\mathbf{x} + \mathbf{b}_1$, $\mathbf{h} = \operatorname{ReLU}(\mathbf{z}_1)$, $\mathbf{z}_2 = \mathbf{W}_2\mathbf{h} + \mathbf{b}_2$, $\mathbf{p} = \operatorname{softmax}(\mathbf{z}_2)$ and $\ell = -\log p_y$. Going backward: write the loss as $-z_{2,y} + \log\sum_j e^{z_{2,j}}$, so the log cancels the exponential. Its derivative with respect to $z_{2,k}$ is $e^{z_{2,k}}/\sum_j e^{z_{2,j}} = p_k$, minus 1 when $k$ is the true class, so $\boldsymbol\delta_2 = \mathbf{p} - \mathbf{y}$, with $\mathbf{y}$ the one-hot label. The output layer's gradients are $\boldsymbol\delta_2\mathbf{h}^\top$ for $\mathbf{W}_2$ and $\boldsymbol\delta_2$ for $\mathbf{b}_2$. The hidden layer's error signal is $\boldsymbol\delta_1 = (\mathbf{W}_2^\top\boldsymbol\delta_2) \odot \mathbb{1}\{\mathbf{z}_1 > 0\}$, where $\mathbb{1}\{\mathbf{z}_1 > 0\}$ is 1 where the pre-activation was positive and 0 elsewhere: back through the weights, then through the ReLU gate. Its gradients are $\boldsymbol\delta_1\mathbf{x}^\top$ for $\mathbf{W}_1$ and $\boldsymbol\delta_1$ for $\mathbf{b}_1$. For a batch with one example per row, $\boldsymbol\Delta_2 = (\mathbf{P} - \mathbf{Y})/B$ and $\partial J/\partial\mathbf{W}_2 = \boldsymbol\Delta_2^\top\mathbf{H}$, and I'd check every product by its shapes.
+
+**Likely follow-up.** *What changes with sigmoid hidden units?* Only the gate: multiply by $\sigma(\mathbf{z}_1) \odot (1 - \sigma(\mathbf{z}_1))$, which is $\mathbf{h} \odot (1 - \mathbf{h})$, computed from the saved activations.
+:::
+
+::: {.callout-tip title="Q6 (medium). What is the dying ReLU problem, and how do you detect and fix it?" collapse="true"}
+**Answer.** A ReLU unit whose pre-activation is negative for every training input outputs 0 everywhere and gets a gradient of exactly 0 for every example. Its incoming weights stop changing, so it's dead for good unless the layers below happen to shift its inputs, and the network has lost that capacity. It usually follows a large update, from too high a learning rate, that pushes a unit's bias far negative, or a poor initialization. To detect it, measure the fraction of units that are zero on every example of a large batch, and track it during training. To fix it, lower the learning rate, use He initialization, add normalization layers that keep pre-activations centered, or switch to an activation with a nonzero slope for negative inputs, such as leaky ReLU, ELU or GELU.
+
+**Likely follow-up.** *Is a unit that's zero for most inputs dead?* No. Sparse activity is normal and even useful. A unit is dead only when it's zero for *every* input, because then no example can send it a gradient to bring it back.
+:::
+
+::: {.callout-tip title="Q7 (medium). Why do deep-learning frameworks use reverse-mode automatic differentiation? When is forward mode better?" collapse="true"}
+**Answer.** For a function from $n$ inputs to $m$ outputs, forward mode computes one column of the Jacobian per pass, a Jacobian-vector product, and reverse mode computes one row per pass, a vector-Jacobian product. Training has millions of inputs, the parameters, and one output, the loss, so reverse mode gets the whole gradient in one backward pass, at a small constant multiple of the forward cost, while forward mode would need a pass per parameter. The price of reverse mode is memory: it has to store the intermediate values of the forward pass. Forward mode wins when there are few inputs and many outputs, and it needs no stored intermediates.
+
+**Likely follow-up.** *What happens if you call `.backward()` on a tensor with several entries?* PyTorch raises an error unless you pass a vector $\mathbf{u}$ of the same shape, and then it backpropagates the weighted sum $\sum_k u_k\,\text{output}_k$, one vector-Jacobian product.
+:::
+
+::: {.callout-tip title="Q8 (medium). How would you check that a hand-written backward pass is correct?" collapse="true"}
+**Answer.** With a gradient check. For each parameter, or a random sample of them in a big network, compare the analytic gradient with the central difference $(\ell(\theta + \epsilon) - \ell(\theta - \epsilon))/2\epsilon$. Use double precision and $\epsilon$ around $10^{-6}$, and compare relative errors, for example the largest difference in each weight matrix divided by its largest gradient: a correct gradient typically agrees to $10^{-7}$ or better, and a bug usually shows up as $10^{-2}$ or more. Avoid dividing entry by entry without a floor, because tiny or zero gradients, which ReLU networks have plenty of, make per-entry ratios blow up. Use a small network and a few examples, turn off randomness such as dropout, and watch for ReLU kinks, where a nudge crosses zero. I'd also make sure the network can overfit a tiny batch, and compare against autograd where possible.
+
+**Likely follow-up.** *Why the central difference rather than the one-sided one?* By Taylor expansion, the one-sided difference has an error proportional to $\epsilon$, while in the central difference the $\epsilon^2$ terms cancel and the error is proportional to $\epsilon^2$.
+:::
+
+::: {.callout-tip title="Q9 (medium). What does the universal approximation theorem say? If one hidden layer is enough, why go deep?" collapse="true"}
+**Answer.** It says that a network with one hidden layer and any non-polynomial activation can approximate any continuous function on a closed, bounded set to any accuracy, given enough hidden units. But "enough" can be exponentially many, the theorem doesn't say gradient descent will find the weights, and it says nothing about generalizing from finite data or about inputs outside the bounded set. Depth helps because composition reuses work. The tent map composed with itself $k$ times is a network of $k$ layers with 2 units each, and it has $2^k$ linear pieces, while a one-hidden-layer ReLU network needs at least $2^k - 1$ units to draw it. Real data often have that compositional, layered structure. The trade-off is that deep networks are harder to train, which is why they rely on ReLUs, normalization and residual connections.
+
+**Likely follow-up.** *Is universal approximation special to neural networks?* No. Polynomials, Gaussian-kernel machines and large enough trees are universal approximators too. So the theorem can't be why networks work so well in practice.
+:::
+
+::: {.callout-tip title="Q10 (medium). Why do gradients vanish in a deep sigmoid network, and what fixed it?" collapse="true"}
+**Answer.** Backpropagation multiplies the error signal by a weight matrix and by the activation slopes at every layer, so the signal reaching the first layer is a product of $L - 1$ factors. The sigmoid's slope is at most $\frac{1}{4}$ and nearly zero when it saturates, so with standard initializations each layer shrinks the signal about fourfold, and ten layers shrink it by about $(1/4)^{10} \approx 10^{-6}$. The early layers barely learn. The fixes came from several directions: ReLU-like activations, whose slope is 1 for active units; Xavier and He initialization, which keep the signal's size steady from layer to layer; normalization layers; residual connections, which give the gradient an identity path around each block; and, in recurrent networks, gating as in LSTMs. Exploding gradients are the same product with factors above 1, and gradient clipping handles them.
+
+**Likely follow-up.** *Does ReLU solve it completely?* No. Products of weight matrices can still shrink or grow, and dead units pass nothing back, which is why initialization, normalization and residual connections still matter.
+:::
+
+::: {.callout-tip title="Q11 (hard). Roughly how much more compute and memory does a training step take than inference, for an MLP?" collapse="true"}
+**Answer.** Per layer, the forward pass is one matrix product with $B \times d_{\text{in}} \times d_{\text{out}}$ multiply-adds. The backward pass does two products of the same size, one for the weight gradient and one for the error signal sent to the layer below, so it costs about twice the forward pass, and a training step about three times. Counting a multiply-add as 2 operations, that's about 2 operations per weight per example for inference and 6 for training, the rule of thumb used for large models. Memory differs more. Inference only needs the weights and the current layer's activations. Training also keeps every layer's activations for the backward pass, which grows with the batch size and the depth, plus a gradient for every weight and the optimizer's state, two more copies of the weights for Adam. Gradient checkpointing cuts the activation memory, to about $\sqrt{L}$ layers' worth, by recomputing the rest during the backward pass, for roughly one extra forward pass.
+
+**Likely follow-up.** *Put numbers on it for a 784-256-10 network.* It has 203,530 parameters, so a forward pass costs about 0.4 million operations per image, and an epoch of training on 60,000 images about $6 \times 203{,}530 \times 60{,}000 \approx 7 \times 10^{10}$ operations.
+:::
+
+::: {.callout-tip title="Q12 (hard). A classifier's training loss sits at about log K from the first step and never moves. What could be wrong?" collapse="true"}
+**Answer.** A loss of $\log K$ is what you get from predicting the uniform distribution, so the output doesn't depend on the input. I'd check three groups of causes. The network: all its ReLUs may be dead, after a huge learning rate or a large negative bias, or all its weights and biases may have started at zero, which leaves a ReLU network stuck at the start. The training code: the optimizer may hold the parameters of a different model instance, for example one built before the model was recreated, `step()` may be missing, the learning rate may be zero, or `zero_grad()` may sit between `backward()` and `step()`. (A forward pass under `torch.no_grad()` fails loudly instead: `backward()` raises an error.) The data: the labels may have been shuffled separately from the inputs, or the inputs may be constant, for example all zeros after a preprocessing bug. To find out, print the gradient size for each layer, check the fraction of zero activations, try to overfit a single batch, and look at a few raw examples going into the model.
+
+**Likely follow-up.** *What if the loss starts far above $\log K$ instead?* The initial logits are too large, so the network starts out confidently wrong. Scaling down the last layer's initial weights fixes it.
+:::
+
+## Common mistakes {#sec-nn-fundamentals-mistakes}
+
+The first four mistakes come from my own notes. The rest are easy traps when you write training code, each with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: saying SGD samples a set of examples"}
+It's tempting because practical SGD does use batches. But plain SGD uses *one* random example per step, $\boldsymbol\theta := \boldsymbol\theta - \eta\nabla\ell^{(j)}(\boldsymbol\theta)$, and averaging over a set of examples is minibatch SGD (@sec-nn-fundamentals-training).
+:::
+
+::: {.callout-warning title="Mistake: mixing two sampling schemes, and counting n/B minibatches"}
+Shuffling once per epoch and then drawing a random example at every step mixes sampling without replacement with sampling with replacement. Pick one: reshuffle and sweep, as libraries do, or draw independently. And an epoch has $\lceil n/B\rceil$ minibatches, because the last one is usually short.
+:::
+
+::: {.callout-warning title="Mistake: thinking a smaller batch always gives better results"}
+Small batches sometimes generalize a little better, which makes the rule tempting. But they're noisier and slower on parallel hardware, and the best batch size depends on the learning rate. Tune the two together (@sec-dl-optimization).
+:::
+
+::: {.callout-warning title="Mistake: writing leaky ReLU as max(alpha z, z) without saying alpha < 1"}
+The short formula is convenient, but it's only leaky ReLU when $0 < \alpha < 1$. With $\alpha > 1$, $\max(\alpha z, z)$ multiplies positive inputs by $\alpha$ and leaves negative ones alone, a different function.
+:::
+
+::: {.callout-warning title="Mistake: stacking linear layers and expecting more power"}
+More layers sound like more capacity. Without activations between them, any number of linear layers equals a single linear layer, so the model is still linear (@sec-nn-fundamentals-mlp).
+:::
+
+::: {.callout-warning title="Mistake: putting a softmax in front of nn.CrossEntropyLoss"}
+It looks right, since cross-entropy needs probabilities. But `nn.CrossEntropyLoss` applies its own log-softmax to whatever it receives, so the softmax is applied twice. The model still trains, but badly: with 3 classes, even a perfectly confident, correct prediction can't get its loss below $\log(1 + 2/e) \approx 0.55$. Hand the loss raw logits.
+:::
+
+```{python}
+#| include: false
+# Double softmax: the best the loss can do with 3 classes is log(1 + 2/e).
+confident = torch.tensor([[50.0, 0.0, 0.0]])
+double = F.cross_entropy(torch.softmax(confident, dim=1), torch.tensor([0])).item()
+assert abs(double - np.log(1 + 2 / np.e)) < 1e-6 and round(np.log(1 + 2 / np.e), 2) == 0.55
+assert F.cross_entropy(confident, torch.tensor([0])).item() < 1e-6
+```
+
+::: {.callout-warning title="Mistake: calling zero_grad() in the wrong place"}
+Gradients accumulate across `backward()` calls, which is easy to forget. Leave out `zero_grad()` and every step uses the sum of all past gradients. Put it between `backward()` and `step()` and it erases the gradients before they're used. The order is: `zero_grad()`, forward, loss, `backward()`, `step()`.
+:::
+
+::: {.callout-warning title="Mistake: evaluating the activation's slope at the output instead of the input"}
+In a hand-written backward pass, the slope belongs at the pre-activation: $g'(\mathbf{z})$. For ReLU it makes no difference, since $\mathbf{z} > 0$ exactly when $\mathbf{h} > 0$. For the sigmoid it does: the slope is $\mathbf{h}(1 - \mathbf{h})$, while $\sigma(\mathbf{h})(1 - \sigma(\mathbf{h}))$ applies the sigmoid twice.
+:::
+
+::: {.callout-warning title="Mistake: reading the universal approximation theorem as \"one hidden layer is all you need\""}
+The theorem says one hidden layer *can* approximate any continuous function, which sounds like the end of the story. It doesn't say how many units that takes, which can be exponentially many, whether training finds them, or whether the result generalizes (@sec-nn-fundamentals-uat).
+:::
+
+## Cheat sheet {#sec-nn-fundamentals-cheatsheet}
+
+| Concept | Formula or fact |
+|---|---|
+| A layer | $\mathbf{z}^{[l]} = \mathbf{W}^{[l]}\mathbf{h}^{[l-1]} + \mathbf{b}^{[l]}$, $\mathbf{h}^{[l]} = g(\mathbf{z}^{[l]})$; $\mathbf{W}^{[l]}$ is $d_l \times d_{l-1}$ |
+| Batch form | $\mathbf{Z} = \mathbf{H}\mathbf{W}^\top + \mathbf{b}$, one example per row, as in `nn.Linear` |
+| Parameters | $\sum_l (d_{l-1} + 1)\,d_l$ |
+| Why non-linear | stacked linear layers equal one linear layer |
+| Output and loss | identity + squared error; sigmoid + log loss; softmax + cross-entropy; each gives $\boldsymbol\delta^{[L]} = \hat{\mathbf{y}} - \mathbf{y}$ |
+| Backpropagation | $\boldsymbol\delta^{[l]} = (\mathbf{W}^{[l+1]\top}\boldsymbol\delta^{[l+1]}) \odot g'(\mathbf{z}^{[l]})$; $\partial\ell/\partial\mathbf{W}^{[l]} = \boldsymbol\delta^{[l]}\mathbf{h}^{[l-1]\top}$; $\partial\ell/\partial\mathbf{b}^{[l]} = \boldsymbol\delta^{[l]}$ |
+| Cost | backward $\approx 2\times$ forward; about 6 operations per weight per example to train; activations kept for the backward pass |
+| Automatic differentiation | forward mode: $\mathbf{J}\mathbf{v}$, one pass per input; reverse mode: $\mathbf{u}^\top\mathbf{J}$, one pass per output, so training uses reverse mode |
+| Activations | $\sigma' \le \frac{1}{4}$; $\tanh' \le 1$; ReLU slope 0 or 1; leaky ReLU slope $\alpha \approx 0.01$; GELU $= z\Phi(z)$; SiLU $= z\sigma(z)$, minimum $-0.278$ |
+| SGD | one example per step; minibatch of $B$; $\lceil n/B\rceil$ updates per epoch; reshuffle every epoch |
+| Universal approximation | one hidden layer, non-polynomial activation, enough units: any continuous function on a closed, bounded set; no promise about size, training or generalization |
+| Depth | $T^k$ ($T$ applied $k$ times): $2k$ units in $k$ layers, $2^k$ pieces; one hidden layer needs $\ge 2^k - 1$ units |
+| Vanishing gradients | the signal at layer 1 is a product of $L - 1$ factors; with sigmoids and standard initializations, roughly $(1/4)^{L-1}$, since $\sigma' \le \frac{1}{4}$; fixes: ReLU, initialization, normalization, residual connections |
+| Five things to remember | non-linearity is what makes depth useful; the last layer is a linear model on learned features; backprop is the chain rule with saved intermediate values; hand the loss logits; check gradients with finite differences |
+
+## Further reading {#sec-nn-fundamentals-reading}
+
+- @goodfellow2016dl, Chapter 6, covers feedforward networks from the XOR example to backpropagation on general graphs, and discusses universal approximation and depth.
+- @zhang2023d2l, Chapter 5, and @prince2023udl, Chapters 3 to 7, are free, clear modern treatments, with code in the first and excellent figures in the second.
+- The training section follows the deep-learning chapter of the CS229 notes [@ma-ng-cs229-2026, Chapter 7], which also derives backpropagation for general modules.
+- @baydin2018automatic is the standard survey of automatic differentiation for machine learning, and @griewank2008evaluating is the reference book. @griewank2012who tells the history of reverse mode.
+- @rumelhart1986learning is the short paper that made backpropagation famous. @glorot2010understanding studies why deep sigmoid networks are hard to train, and @telgarsky2016benefits proves the depth separation behind the tent-map example.
+- @karpathy2019recipe is a practical checklist for training networks without wasting days on bugs.

@@ -24,7 +24,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 15 | Ensembles: bagging, random forests, boosting & stacking (`ensembles`) | 16 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 66 printed pages; 2 open questions in review.md |
 | 16 | Clustering & mixture models: k-means, GMMs & EM (`clustering-em`) | 14 | 9 | Claude | 2026-10-29 | approved and merged 29 Oct 2026; 62 printed pages; open questions in review.md |
 | 17 | Dimensionality reduction: PCA, SVD & factor analysis (`dim-reduction`) | 14 | 9 | Claude | 2026-10-29 | approved and merged 29 Oct 2026; 67 printed pages; open questions in review.md |
-| 18 | Neural network fundamentals: MLPs, activations & backpropagation (`nn-fundamentals`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
+| 18 | Neural network fundamentals: MLPs, activations & backpropagation (`nn-fundamentals`) | 3 | 8 | Claude | 2026-10-30 | drafted (mostly bridge content), verified, test-read and technically reviewed; 66 printed pages; awaiting your review; open questions in review.md |
 | 19 | Optimizing deep networks: SGD, momentum, RMSProp, Adam & LR schedules (`dl-optimization`) | 8 | 0 |  | 2026-10-24 |  |
 | 20 | Regularizing deep networks: augmentation, early stopping, weight decay & dropout (`dl-regularization`) | 10 | 0 |  | 2026-10-24 |  |
 | 21 | Normalization & initialization: BatchNorm, LayerNorm, Xavier & He (`norm-init`) | 10 | 0 |  | 2026-10-24 |  |
