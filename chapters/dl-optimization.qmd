@@ -1,11 +1,2196 @@
 # Optimizing deep networks: SGD, momentum, RMSProp, Adam & LR schedules {#sec-dl-optimization}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** minibatch, LR decay/schedulers, checkpoints, momentum, RMSProp, Adam.
+```{python}
+#| include: false
+import io
+import math
+import warnings
 
-**Source notes:** d021–d028 (deep-learning notebook).
+import numpy as np
+import matplotlib.pyplot as plt
+import torch
+import torch.nn.functional as F
+from sklearn.datasets import make_moons
 
-**Not in the notes, to add:** AdamW, warmup + cosine schedules.
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377"]   # Paul Tol "bright"
+torch.set_num_threads(1)    # the models here are tiny: one thread is fast and keeps runs steady
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+
+def descend(step, grad, start, steps):
+    """Run an update rule step(theta, g) from start; return every iterate (hidden figures)."""
+    theta, path = np.array(start, dtype=float), [np.array(start, dtype=float)]
+    for _ in range(steps):
+        theta = step(theta, grad(theta))
+        path.append(theta.copy())
+    return np.array(path)
+```
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** every neural network is trained by one of a handful of optimizers, and how you choose and tune them, the learning rate above all, decides whether training works at all. A few questions about momentum, Adam and learning-rate schedules quickly show whether you've trained models yourself or only read about it.\
+**You should be able to:** explain why deep learning uses minibatch gradients and not Newton's method; write the updates of SGD with momentum, RMSProp, Adam and AdamW from memory, and explain Adam's bias correction; pick a learning rate and a schedule, warmup included; rescale the learning rate when the batch size changes, and say when that stops working; debug a loss that diverges or stalls; save a checkpoint you can resume from exactly.\
+**Prerequisites:** gradient descent and Newton's method (@sec-linear-models), backpropagation (@sec-nn-fundamentals) and weight decay (@sec-generalization)\
+**How often it comes up:** in nearly every deep learning round, and in coding rounds that ask for a training loop · **Reading time:** about 110 minutes
 :::
+
+## The 60-second answer {#sec-dl-optimization-short}
+
+Training a network means finding weights that make the average loss on the training data small. There are millions of weights, so the only practical guide is the gradient: for each weight, it points uphill, so a small step the other way goes downhill. The exact gradient needs a pass over the whole dataset, so instead we estimate it from a small random *minibatch*, take a step downhill, and repeat. That's *stochastic gradient descent* (SGD). Each step is noisy, but it's cheap, so you get many more steps for the same compute.
+
+Plain SGD has two weaknesses. In a long, narrow valley it zigzags across the steep walls and crawls along the floor. And one learning rate has to suit every weight, though gradient sizes differ wildly from weight to weight. *Momentum* fixes the first: it keeps a running sum of recent gradients, so steps that agree add up and steps that flip-flop cancel. *RMSProp* fixes the second: it divides each weight's step by the recent typical size of that weight's gradient. *Adam* does both, with a correction for its first few steps, and *AdamW* applies weight decay the right way. AdamW is the default for transformers; SGD with momentum is still common for vision models.
+
+The learning rate matters more than the choice of optimizer. Too large and the loss explodes; too small and training crawls. In practice you warm it up over the first steps, then decay it, often along a cosine curve. When you multiply the batch size by $k$, you can multiply the learning rate by about $k$, up to a limit. And you clip gradients, so one bad batch can't wreck the run.
+
+## Intuition {#sec-dl-optimization-intuition}
+
+Imagine you're on a mountain in thick fog, and you want to reach the lowest point of the valley. You can't see more than a step ahead. All you can feel is the slope under your feet. The natural plan is to take a step in the steepest downhill direction, feel the slope again, and repeat. That's gradient descent.
+
+Now suppose the valley is a long, narrow canyon, with steep walls and a floor that slopes gently toward the lowest point. Standing on a wall, the steepest direction points almost straight across the canyon, not along it. So you step toward the far wall, overshoot onto it, step back, and so on. You zigzag from wall to wall and make little progress along the floor. Bigger steps make the zigzag worse. Smaller steps make the progress slower. There's no good step size.
+
+Two fixes suggest themselves:
+
+- **Roll like a heavy ball.** A ball rolling down the canyon doesn't change direction at every bump. It picks up speed along the floor, where the downhill pull always points the same way, while its sideways swings cancel out. That's *momentum*.
+- **Take a different step size in each direction.** Across the canyon the slope is steep and flips sign every step, so take short steps there. Along the floor it's gentle and steady, so take long ones. That's what *adaptive* methods such as RMSProp and Adam do.
+
+@fig-dl-optimization-ravine shows plain gradient descent and the two fixes on the same loss, a bowl stretched so that it's 25 times steeper across than along.
+
+```{python}
+#| label: fig-dl-optimization-ravine
+#| echo: false
+#| fig-cap: "Forty steps of three optimizers on the loss $\\frac{1}{2}(\\theta_1^2 + 25\\theta_2^2)$, a bowl 25 times steeper across ($\\theta_2$) than along ($\\theta_1$). The cross marks the minimum."
+#| fig-alt: "Three panels with elliptical contours, wide along the horizontal axis and narrow along the vertical one, centered on a cross at the origin. Each path starts at the left, at about minus 9 and 1.5. Left, gradient descent: a zigzag that bounces between positive and negative theta 2 while slowly moving right, ending about half a unit short of the cross. Middle, momentum: a smooth path that swings up and down a few times with shrinking amplitude and ends close to the cross. Right, RMSProp: the path drops to the horizontal axis within a few steps and then moves along it in steps that shrink as it nears the cross."
+RAVINE_CURV = np.array([1.0, 25.0])                    # curvature along and across
+ravine_grad = lambda th: RAVINE_CURV * th
+
+
+def momentum_rule(lr, beta):
+    """Heavy-ball update (PyTorch's form), as a step(theta, g) function."""
+    state = {"v": None}
+    def step(th, g):
+        state["v"] = g if state["v"] is None else beta * state["v"] + g
+        return th - lr * state["v"]
+    return step
+
+
+def rmsprop_rule(lr, beta2, eps=1e-8):
+    """RMSProp update, as a step(theta, g) function."""
+    state = {"r": 0.0}
+    def step(th, g):
+        state["r"] = beta2 * state["r"] + (1 - beta2) * g ** 2
+        return th - lr * g / (np.sqrt(state["r"]) + eps)
+    return step
+
+
+ravine_runs = {"Gradient descent": descend(lambda th, g: th - 0.07 * g, ravine_grad, [-9, 1.5], 40),
+               "Momentum": descend(momentum_rule(0.02, 0.8), ravine_grad, [-9, 1.5], 40),
+               "RMSProp": descend(rmsprop_rule(0.3, 0.9), ravine_grad, [-9, 1.5], 40)}
+fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.1), sharey=True)
+g1, g2 = np.meshgrid(np.linspace(-10, 2, 300), np.linspace(-2, 2, 200))
+for ax, (name, path), color in zip(axes, ravine_runs.items(), COLORS):
+    ax.contour(g1, g2, 0.5 * (g1 ** 2 + 25 * g2 ** 2), levels=[0.5, 2, 5, 10, 20, 35, 50],
+               colors="0.78", linewidths=0.6)
+    ax.plot(path[:, 0], path[:, 1], "o-", ms=2, lw=0.9, color=color)
+    ax.plot(0, 0, "x", color="black")
+    ax.set(title=name, xlabel=r"$\theta_1$")
+    ax.text(-9.8, -1.85, f"distance after 40 steps: {np.linalg.norm(path[-1]):.2f}", fontsize=6.5)
+axes[0].set_ylabel(r"$\theta_2$")
+plt.show()
+```
+
+```{python}
+#| include: false
+dist40 = {k: np.linalg.norm(v[-1]) for k, v in ravine_runs.items()}
+assert dist40["Momentum"] < dist40["Gradient descent"] / 2 and dist40["RMSProp"] < dist40["Gradient descent"] / 2
+gd_signs = np.sign(ravine_runs["Gradient descent"][1:12, 1])
+assert np.all(gd_signs[1:] == -gd_signs[:-1])                    # it zigzags across the valley
+assert np.abs(ravine_runs["RMSProp"][5:, 1]).max() < 0.05         # RMSProp is on the floor within 5 steps
+```
+
+Gradient descent zigzags across the valley and creeps along it. Momentum swings past the floor a few times, but travels along it much faster. RMSProp scales each direction separately, so it steps at about the same speed in both: it drops to the floor and then walks along it.
+
+Deep networks aren't simple bowls, and @sec-dl-optimization-landscape looks at what their loss surfaces look like. But long, narrow valleys are common in them, and the two fixes that work here, averaging the gradient over time and scaling each direction separately, are what every optimizer in this chapter is built from.
+
+One thing the fog picture leaves out: in deep learning, even the slope under your feet is uncertain, because it's estimated from a few examples at a time. We'll come to that shortly, after a more basic question: why use only the slope at all?
+
+## How it works {#sec-dl-optimization-how}
+
+### Why only gradients? {#sec-dl-optimization-first-order}
+
+Write $J(\boldsymbol\theta)$ for the average loss on the training data, as a function of all the network's parameters $\boldsymbol\theta$. There are $p$ of them, and $p$ is big. A small image classifier has a few million; a large language model has hundreds of billions. Training means searching for a $\boldsymbol\theta$ with a small $J$.
+
+Two kinds of information about $J$ could guide the search. The *gradient* $\nabla J(\boldsymbol\theta)$ is a vector of $p$ numbers: for each parameter, how fast the loss changes when you nudge it. The *Hessian* $\nabla^2 J(\boldsymbol\theta)$ is a $p \times p$ matrix of second derivatives: how the gradient itself changes, which is the curvature of the loss. Methods that use only the gradient are called *first-order*. Methods that also use the Hessian, such as Newton's method, are *second-order*.
+
+Newton's method, the best-known second-order method, fits a bowl to the loss at the current point, matching its slope and curvature, and jumps straight to the bottom of that bowl: $\boldsymbol\theta \leftarrow \boldsymbol\theta - \mathbf{H}^{-1}\nabla J$, where $\mathbf{H}$ is the Hessian. Computing the jump means solving a system of $p$ linear equations with $\mathbf{H}$. @sec-linear-models-newton showed what it can do for logistic regression: a handful of steps where gradient descent needs thousands. So why does deep learning almost always use first-order methods? Three reasons.
+
+1. **The Hessian is far too big.** With $p = 10^8$ parameters it has $10^{16}$ entries. At 4 bytes each, that's 40 petabytes, for a model whose weights fit in 400 megabytes. Solving a linear system with it would cost on the order of $p^3 = 10^{24}$ operations per step. The gradient, by contrast, costs only a few times as much as one forward pass through the network, thanks to backpropagation (@sec-nn-fundamentals).
+2. **The loss isn't a bowl.** Each Newton step jumps to the flat point of its fitted bowl. On a *convex* loss, one shaped like a single bowl, that's a minimum. On a network's loss the fitted shape can curve downward in some directions, so its flat point can just as well be a saddle point or a maximum, and plain Newton steps are attracted to all of them.
+3. **The gradients are noisy.** As the next section explains, we compute them from small random batches. Curvature estimated from a few dozen examples is noisier still, and quasi-Newton methods such as L-BFGS [@liu1989lbfgs], which build a curvature estimate from successive gradients, are easily thrown off by the noise.
+
+So deep learning takes first-order steps and puts its cleverness into making them better. As you'll see, adaptive methods such as Adam do sneak in a cheap stand-in for curvature: one number per parameter instead of a $p \times p$ matrix.
+
+::: {.callout-note title="Going deeper: second-order ideas that do scale" collapse="true"}
+Second-order methods aren't dead; they avoid forming the Hessian. Three ideas keep coming back.
+
+- **Hessian-vector products.** You don't need the whole Hessian to multiply it by one vector: $\nabla^2 J\,\mathbf{u}$ costs about as much as a couple of gradient evaluations [@pearlmutter1994fast]. *Hessian-free* optimization runs a conjugate-gradient solver on products like these, usually with a Gauss–Newton approximation in place of the Hessian, so it gets a Newton-like step without ever storing the matrix [@martens2010deep].
+- **Structured approximations.** K-FAC approximates each layer's block of the curvature by a Kronecker product of two small matrices, one built from the layer's inputs and one from the gradients of its outputs [@martens2015optimizing]. Shampoo keeps one small preconditioning matrix for each dimension of each weight tensor [@gupta2018shampoo].
+- **Diagonal approximations.** Adam's per-parameter scaling is the cheapest version. It rescales each coordinate by the size of its recent gradients, which you can read as a diagonal stand-in for curvature. (Strictly, what it estimates is closer to the diagonal of the gradients' second-moment matrix than to the Hessian's.) @sec-dl-optimization-adaptive shows exactly what it divides by.
+
+These methods are an active research area. The 2024 AlgoPerf competition timed training algorithms on several workloads, measuring how long each took to reach a target result. In the ruleset where submissions could tune their hyperparameters, a distributed version of Shampoo won, about 28% faster than the baseline, a version of Adam with Nesterov momentum and decoupled weight decay called NAdamW [@kasimbeg2025accelerating]. PyTorch also ships L-BFGS as `torch.optim.LBFGS`, which works well on small problems with exact, full-batch gradients.
+:::
+
+### Minibatch stochastic gradient descent {#sec-dl-optimization-sgd}
+
+The training loss is an average over the $n$ training examples,
+
+$$
+J(\boldsymbol\theta) = \frac{1}{n}\sum_{i=1}^{n} \ell_i(\boldsymbol\theta),
+$$
+
+where $\ell_i$ is the loss on example $i$. Its gradient is the average of the $n$ per-example gradients, $\nabla J = \frac{1}{n}\sum_i \nabla\ell_i$. Computing it exactly takes a forward and a backward pass over the whole training set, perhaps millions of images, for every single step. That's *full-batch* gradient descent, and nobody trains a deep network that way.
+
+Instead, pick a small random set $\mathcal{B}$ of $B$ examples, called a *minibatch*, average their gradients, and step:
+
+$$
+\mathbf{g} = \frac{1}{B}\sum_{i \in \mathcal{B}} \nabla\ell_i(\boldsymbol\theta),
+\qquad
+\boldsymbol\theta \leftarrow \boldsymbol\theta - \eta\,\mathbf{g} .
+$$ {#eq-dl-optimization-sgd}
+
+Here $\eta$ is the learning rate and $\mathbf{g}$ is the minibatch gradient. This is *minibatch stochastic gradient descent*. The textbook SGD uses one example per step, $B = 1$, but in deep learning "SGD" nearly always means the minibatch version. Typical batch sizes run from 32 to a few thousand.
+
+Why does a step like @eq-dl-optimization-sgd work, when it looks at so few examples? Because a random minibatch gives an *unbiased estimate* of the full gradient: averaged over all the batches you might have drawn, it equals $\nabla J$ exactly. It's like an opinion poll. You don't ask every voter to estimate an election result. A random sample of a thousand does a decent job.
+
+How good is the estimate? Polls answer that too. Take one parameter, and say its per-example gradients have a standard deviation $\sigma$. Then the average of $B$ randomly chosen ones has a standard deviation of $\sigma/\sqrt{B}$. With $\sigma = 2$, a batch of 16 gives $2/\sqrt{16} = 0.5$, and a batch of 64 gives $2/8 = 0.25$. Four times the batch halves the noise. It doesn't quarter it. (Drawing the batch without replacement from a finite training set makes the noise a little smaller still, but $1/\sqrt{B}$ is the rule to remember.)
+
+There's a second source of noise that no batch size removes. The training set is itself only a sample of the data you care about, and the minibatch is a sample of that sample. So even the exact full-batch gradient is only an estimate of the gradient you'd really like, and paying a lot for a perfect estimate of it isn't worth much.
+
+**Epochs and shuffling.** In practice you don't draw each batch independently. You shuffle the training set at the start of each pass and cut it into consecutive batches. One full pass is an *epoch*, and it takes $\lceil n/B \rceil$ *steps*, also called *iterations*, where $\lceil\cdot\rceil$ rounds up. With $n = 50{,}000$ and $B = 128$, that's 391 steps per epoch, the last batch a little smaller than the rest. Reshuffling every epoch matters: without it, the network sees the same batches in the same order every time.
+
+```{python}
+#| include: false
+assert math.ceil(50_000 / 128) == 391 and 50_000 % 128 == 80     # 390 full batches and one of 80
+assert np.isclose(2 / np.sqrt(16), 0.5) and np.isclose(2 / np.sqrt(64), 0.25)
+# The minibatch mean of per-example gradients is unbiased, with standard deviation sigma / sqrt(B).
+rng_mb = np.random.default_rng(0)
+per_example = rng_mb.normal(3.0, 2.0, size=100_000)              # gradients of one parameter
+for B_mb in (16, 64):
+    means = rng_mb.choice(per_example, size=(20_000, B_mb)).mean(axis=1)
+    assert abs(means.mean() - per_example.mean()) < 0.01
+    assert abs(means.std() / (per_example.std() / np.sqrt(B_mb)) - 1) < 0.03
+```
+
+**The noise cuts both ways.** @fig-dl-optimization-minibatch shows full-batch gradient descent and SGD with batches of 8 on the same small problem.
+
+```{python}
+#| label: fig-dl-optimization-minibatch
+#| echo: false
+#| fig-cap: "Sixty steps of full-batch gradient descent (all 200 examples per step) and of minibatch SGD (8 examples per step), with the same learning rate, fitting a straight line to 200 noisy points. The ellipses are contours of the training loss over the intercept and slope; the cross marks its minimum. The full-batch path is smooth. The minibatch path wanders, and near the minimum it keeps bouncing around instead of settling."
+#| fig-alt: "Contour plot with intercept on the horizontal axis and slope on the vertical one, with elliptical contours around a cross near intercept 1 and slope 2. A blue path of small dots runs smoothly from the lower left at minus 1.5, minus 1.5 up to the cross. A red path of small squares starts at the same point, takes a few jagged steps that overshoot to the right, and ends in a tangle of short steps scattered around the cross."
+rng_line = np.random.default_rng(0)
+x_line = rng_line.uniform(-1, 1, 200)
+y_line = 1.0 + 2.0 * x_line + 0.5 * rng_line.normal(size=200)
+X_line = np.c_[np.ones(200), x_line]                             # intercept and slope
+
+
+def line_path(batch, steps=60, lr=0.5, seed=1):
+    """SGD on the half mean squared error of the line fit; returns every iterate."""
+    rng_path = np.random.default_rng(seed)
+    w, path = np.array([-1.5, -1.5]), [np.array([-1.5, -1.5])]
+    for _ in range(steps):
+        idx = np.arange(200) if batch == 200 else rng_path.choice(200, batch, replace=False)
+        w = w - lr * X_line[idx].T @ (X_line[idx] @ w - y_line[idx]) / batch
+        path.append(w.copy())
+    return np.array(path)
+
+
+line_best = np.linalg.lstsq(X_line, y_line, rcond=None)[0]
+full_path, mini_path = line_path(200), line_path(8)
+fig, ax = plt.subplots(figsize=(3.6, 3.0))
+a_grid, b_grid = np.meshgrid(np.linspace(-2, 3, 200), np.linspace(-2, 4, 200))
+loss_grid = 0.5 * np.mean((a_grid[..., None] + b_grid[..., None] * x_line - y_line) ** 2, axis=-1)
+ax.contour(a_grid, b_grid, loss_grid, levels=np.quantile(loss_grid, [0.01, 0.03, 0.08, 0.16, 0.3, 0.5]),
+           colors="0.78", linewidths=0.6)
+ax.plot(full_path[:, 0], full_path[:, 1], "o-", ms=2, lw=1, color=COLORS[0], label="all 200 examples")
+ax.plot(mini_path[:, 0], mini_path[:, 1], "s-", ms=2, lw=0.8, color=COLORS[1], label="minibatches of 8")
+ax.plot(*line_best, "x", color="black")
+ax.set(xlabel="intercept", ylabel="slope")
+ax.legend(frameon=False, loc="lower right")
+plt.show()
+```
+
+```{python}
+#| include: false
+assert np.linalg.norm(full_path[-1] - line_best) < 1e-3                 # full batch settles
+late_jitter = np.linalg.norm(mini_path[40:] - line_best, axis=1)
+assert late_jitter.min() < 0.1 and np.median(late_jitter) > 10 * np.linalg.norm(full_path[-1] - line_best)
+```
+
+- **It costs precision.** The minibatch path wanders. Near the minimum it never settles, because each step follows a noisy estimate, and at the minimum the estimate isn't zero even though the true gradient is. So the *iterates*, the successive values of $\boldsymbol\theta$, keep bouncing around inside a small region, and the region shrinks with the learning rate. That's the main reason to lower the learning rate late in training (@sec-dl-optimization-schedules).
+- **It buys speed.** A step with 8 examples costs $8/200$ of a full-batch step. So for the price of one exact step, SGD takes 25 noisy ones. Early in training, far from the minimum, 25 noisy steps get you much further than one exact step.
+- **It can help.** The noise can shake the iterates off saddle points and out of narrow dips in the loss. How much that matters for deep networks is still debated; @sec-dl-optimization-landscape takes an honest look.
+
+**Parallelism.** Minibatches also suit the hardware. A GPU computes the forward and backward pass for all $B$ examples in a batch together, as a few large matrix multiplications. Up to the point where the device is fully busy, a batch of 64 takes barely longer than a batch of 8. That's the strongest practical argument against $B = 1$: one example at a time leaves almost all of the hardware idle.
+
+So the batch size is a trade-off between gradient noise, the number of steps per epoch and the hardware's throughput. @sec-dl-optimization-batch-size comes back to choosing it.
+
+### The learning rate {#sec-dl-optimization-lr}
+
+If you can tune only one hyperparameter, tune the learning rate [@goodfellow2016dl, Section 11.4.1]. It sets how far each update moves. Too large, and the loss oscillates or blows up. Too small, and training crawls, and it can sit on a flat stretch of the loss for a long time. In between is a sweet spot, and where it lies depends on the model, the data, the batch size and the optimizer.
+
+A one-dimensional bowl shows why. Take $J(\theta) = \frac{1}{2}c\,\theta^2$, a parabola with curvature $c$ and its minimum at 0. Its gradient is $c\,\theta$, so one step of gradient descent gives
+
+$$
+\theta \leftarrow \theta - \eta c\,\theta = (1 - \eta c)\,\theta .
+$$
+
+Every step multiplies the distance to the minimum by the same factor, $1 - \eta c$. (@sec-linear-models-gd did this calculation for least squares.) @fig-dl-optimization-lr shows four cases:
+
+- $\eta c = 0.1$: the factor is 0.9, so each step removes 10% of the remaining distance. That's safe but slow: after 8 steps you're still 43% of the way from the minimum, since $0.9^8 = 0.43$.
+- $\eta c = 1$: the factor is 0, so a single step lands on the minimum.
+- $\eta c = 1.8$: the factor is $-0.8$. Each step overshoots to the other side, but by less than the last, so the iterates oscillate and still converge.
+- $\eta c = 2.1$: the factor is $-1.1$. Each overshoot is bigger than the one before, and the iterates fly off.
+
+So the step is stable only when $0 < \eta < 2/c$, and the fastest choice is $\eta = 1/c$.
+
+```{python}
+#| label: fig-dl-optimization-lr
+#| echo: false
+#| fig-cap: "Eight steps of gradient descent on the parabola $J(\\theta) = \\frac{1}{2}c\\,\\theta^2$ from $\\theta = -2$, for four learning rates. Each step multiplies the distance to the minimum by $1 - \\eta c$. Below $\\eta c = 1$ the steps creep toward the bottom; at 1 a single step lands on it; between 1 and 2 they overshoot back and forth but converge; above 2 they overshoot by more each time and diverge."
+#| fig-alt: "Four panels, each with the same parabola and a path of red dots. First, labeled eta c equals 0.1: dots creep down the left side of the parabola without reaching the bottom. Second, eta c equals 1: the second dot is at the bottom and the rest stay there. Third, eta c equals 1.8: the dots alternate between the left and right sides, getting closer to the bottom. Fourth, eta c equals 2.1: the dots alternate sides while climbing higher, leaving the plot."
+fig, axes = plt.subplots(1, 4, figsize=(7.2, 1.9), sharey=True)
+w_grid = np.linspace(-2.7, 2.7, 200)
+for ax, eta_c, label in zip(axes, [0.1, 1.0, 1.8, 2.1], ["too small", "just right", "oscillating", "too large"]):
+    thetas = -2.0 * (1 - eta_c) ** np.arange(9)
+    ax.plot(w_grid, 0.5 * w_grid ** 2, color="0.6", lw=1)
+    ax.plot(thetas, 0.5 * thetas ** 2, "o-", ms=3, lw=0.8, color=COLORS[1], clip_on=True)
+    ax.set(title=f"{label}: $\\eta c = {eta_c}$", ylim=(-0.2, 3.6), xlim=(-2.7, 2.7), xlabel=r"$\theta$")
+axes[0].set_ylabel(r"$J(\theta)$")
+plt.show()
+```
+
+```{python}
+#| include: false
+assert round(0.9 ** 8, 2) == 0.43
+assert np.isclose(1 - 1.8, -0.8) and np.isclose(1 - 2.1, -1.1)
+for eta_c, converges in [(0.1, True), (1.0, True), (1.8, True), (1.99, True), (2.01, False), (2.1, False)]:
+    assert (abs(1 - eta_c) ** 1000 < 1e-3) == converges
+```
+
+A real loss has many directions, and the curvature differs between them: steep across the canyon, gentle along it. Near a minimum, each of the loss's main directions has its own curvature. (Formally, the directions are the eigenvectors of the Hessian and the curvatures are its eigenvalues. @sec-linear-models-gd wrote them as $\lambda$, but in this chapter $\lambda$ is the weight decay.) Call the largest curvature $c_{\max}$ and the smallest $c_{\min}$.
+
+One learning rate has to serve every direction at once. Let's put numbers on it, with $c_{\max} = 100$ and $c_{\min} = 1$. To keep the steepest direction stable, $\eta$ must stay below $2/c_{\max} = 0.02$. But then, along the flattest direction, each step multiplies the distance by $1 - \eta c_{\min}$, which is more than $1 - 0.02 = 0.98$: each step removes less than 2% of what's left. The steep direction forces a small step, and the flat direction pays for it.
+
+The ratio $\kappa = c_{\max}/c_{\min}$, here 100, is called the *condition number*. A large one means a long, narrow valley, the canyon from the intuition. The best a single learning rate can do is balance the two extremes, so that the steepest direction (which overshoots) and the flattest one (which creeps) shrink by the same factor. That happens at $\eta = 2/(c_{\min} + c_{\max}) = 2/101$, where both factors have size $(\kappa - 1)/(\kappa + 1) = 99/101 \approx 0.98$. Since $0.98^{690} \approx 10^{-6}$, gaining a factor of a million takes about 690 steps. A bowl that's equally steep in every direction, with $\kappa = 1$, would take a single step.
+
+That has two consequences in practice.
+
+- **The cliff is on one side.** Going 10% above the stable limit blows up training; going 10% below costs a little speed. That's why people search learning rates on a log scale and then back off a little from the largest value that works.
+- **The right learning rate changes during training.** A network's curvature isn't fixed: it changes as the weights move, usually fastest at the start. That's one reason for warmup and schedules, which come next.
+
+```{python}
+#| include: false
+kappa_ex = 100
+rate_gd = (kappa_ex - 1) / (kappa_ex + 1)
+assert round(rate_gd, 2) == 0.98 and round(math.log(1e-6) / math.log(rate_gd)) == 691
+assert np.isclose(1 - (2 / 101) * 1, 99 / 101) and np.isclose(1 - (2 / 101) * 100, -99 / 101)   # balanced
+assert 0.5e-6 < 0.98 ** 690 < 2e-6 and 1 - 0.02 * 1 == 0.98
+```
+
+::: {.callout-note title="Going deeper: training at the edge of stability" collapse="true"}
+The bowl analysis treats the curvature as fixed. In a real network it isn't, and the two interact in a surprising way. Cohen and colleagues trained networks with full-batch gradient descent and tracked $c_{\max}$, the largest eigenvalue of the Hessian, along the way [@cohen2021gradient]. It rose steadily during training until it reached about $2/\eta$, the point where the bowl analysis says training should blow up. Then it stopped rising and hovered around that value, and the loss kept falling, though no longer at every step. They called this regime the *edge of stability*. (With cross-entropy loss, the curvature often falls again late in training.) So training doesn't stay safely inside the stable region: it drifts to its border and stays there, with the learning rate setting the curvature of the region it ends up in, as well as the other way around.
+:::
+
+### Learning-rate schedules {#sec-dl-optimization-schedules}
+
+Why change the learning rate during training? Think back to the minibatch path that never settled. Early on, you want big steps. You're far from any minimum, and the noise in each step is small compared with the distance still to go. Late in training it's the other way around. The noise dominates, and the iterates bounce around the minimum in a region whose size grows with $\eta$. Shrinking $\eta$ shrinks the bouncing, and the loss drops further. That's *learning-rate decay*: big steps to get close, small steps to settle.
+
+Timing matters, though. Decay too early, and the steps become small before the model has reached a good region. Training then stalls at a worse loss than it would have reached with patience.
+
+The classic schedules are written per epoch $t$, starting from $\eta_0$:
+
+- **Step decay** multiplies the learning rate by a factor $\gamma$ every $s$ epochs:
+  $$
+  \eta_t = \eta_0\,\gamma^{\lfloor t/s \rfloor},
+  $$
+  where $\lfloor\cdot\rfloor$ rounds down. Halving every 10 epochs ($\gamma = 0.5$, $s = 10$) from $\eta_0 = 0.1$ gives 0.1 for epochs 0 to 9, 0.05 for epochs 10 to 19, and 0.025 for epochs 20 to 29. The original ResNets used a variant: divide by 10 whenever the error stops improving [@he2016resnet].
+- **Exponential decay** shrinks it smoothly: $\eta_t = \eta_0 e^{-kt}$, with a decay rate $k$. With $\eta_0 = 0.1$ and $k = 0.05$, epoch 20 gives $0.1\,e^{-1} \approx 0.037$.
+- **Inverse-time decay** shrinks it more and more slowly: $\eta_t = \eta_0/(1 + kt)$. With $k = 0.1$, epoch 10 gives $0.1/2 = 0.05$ and epoch 90 gives $0.1/10 = 0.01$.
+
+Modern training mostly uses three other ideas.
+
+**Cosine annealing** follows half a cosine wave from a peak $\eta_{\max}$ down to a floor $\eta_{\min}$ over $T$ steps [@loshchilov2017sgdr]:
+
+$$
+\eta_t = \eta_{\min} + \tfrac{1}{2}\left(\eta_{\max} - \eta_{\min}\right)\left(1 + \cos\frac{\pi t}{T}\right).
+$$ {#eq-dl-optimization-cosine}
+
+Check the ends. At $t = 0$ the cosine is 1, so the bracket is 2 and $\eta_t = \eta_{\max}$. At $t = T$ the cosine is $-1$, so the bracket is 0 and $\eta_t = \eta_{\min}$. Halfway, at $t = T/2$, the cosine is 0, so $\eta_t$ is exactly midway. The curve stays near the peak for a while, slides down through the middle, and flattens out near the floor. Besides the peak, it has one knob that matters, the length $T$, which is usually the whole run. Loshchilov and Hutter also proposed *warm restarts*: jump back to $\eta_{\max}$ at the end of each cycle and start a new, often longer, one.
+
+**Warmup** starts with a small learning rate and raises it, usually linearly, to its peak over the first few hundred or thousand steps. Why start small? At initialization the network is in an unusual state: some gradients are large and they change quickly from step to step. A full-size step in that state can push the weights into a region they never recover from. A few gentler steps let the network settle first. Warmup is part of the recipe for training with very large batches [@goyal2017accurate], and it was part of the original transformer's schedule [@vaswani2017attention]. And some transformer designs, the original among them, can barely be trained without it; the placement of their normalization layers turns out to be the reason [@xiong2020layer], as @sec-norm-init explains.
+
+**Warmup followed by cosine decay** is today's default for a wide range of models. A close cousin is the *one-cycle* schedule [@smith2018disciplined; @smith2019super]. The learning rate rises from a low value to a high peak and falls back in one cycle a little shorter than the run, then drops several orders of magnitude below where it started for the last stretch. PyTorch's `OneCycleLR` spends the first 30% of the run rising by default.
+
+Two more are worth knowing by name. *Reduce on plateau* watches the validation loss and cuts the learning rate by a factor, often 10, when the loss hasn't improved for a set number of epochs; it adapts to the run, but it reacts to a noisy signal, and its *patience* setting needs care. And instead of decaying the learning rate, you can *increase the batch size*, which @sec-dl-optimization-batch-size explains.
+
+@fig-dl-optimization-schedules plots the main schedules over a 100-epoch run.
+
+```{python}
+#| label: fig-dl-optimization-schedules
+#| echo: false
+#| fig-cap: "Learning-rate schedules for a 100-epoch run starting at 0.1. Left, three classic decays. Right, two modern schedules: a 5-epoch linear warmup followed by cosine annealing, and the one-cycle schedule with PyTorch's default settings, which rises for 30% of the run and then anneals far below where it started. Both right-hand curves were computed with PyTorch's own schedulers."
+#| fig-alt: "Two line plots of learning rate against epoch from 0 to 100. Left: a staircase that halves every 10 epochs, a smooth exponential curve, and an inverse-time curve that falls quickly at first and then flattens out above the others. Right: a curve that ramps up linearly over the first 5 epochs to 0.1 and then follows a cosine down to zero at epoch 100, and a one-cycle curve that rises smoothly from 0.004 to 0.1 by epoch 30 and then falls smoothly to almost zero."
+epochs_s = np.arange(100)
+eta0_s = 0.1
+classic = {"step: halve every 10 epochs": eta0_s * 0.5 ** (epochs_s // 10),
+           "exponential, $k = 0.05$": eta0_s * np.exp(-0.05 * epochs_s),
+           "inverse time, $k = 0.1$": eta0_s / (1 + 0.1 * epochs_s)}
+
+
+def torch_schedule(make_scheduler, n_steps=100, lr=0.1):
+    """The learning rate a PyTorch scheduler gives at each of n_steps steps."""
+    opt_s = torch.optim.SGD([torch.zeros(1, requires_grad=True)], lr=lr)
+    sched_s = make_scheduler(opt_s)
+    lrs = []
+    for _ in range(n_steps):
+        lrs.append(opt_s.param_groups[0]["lr"])
+        opt_s.step()
+        sched_s.step()
+    return np.array(lrs)
+
+
+S = torch.optim.lr_scheduler
+warm_cos = torch_schedule(lambda o: S.SequentialLR(
+    o, [S.LinearLR(o, start_factor=0.2, total_iters=5), S.CosineAnnealingLR(o, T_max=95)], milestones=[5]))
+one_cycle = torch_schedule(lambda o: S.OneCycleLR(o, max_lr=0.1, total_steps=100))
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.0, 2.4), sharey=True)
+for (name, lrs), color in zip(classic.items(), COLORS):
+    ax1.plot(epochs_s, lrs, color=color, label=name)
+ax2.plot(epochs_s, warm_cos, color=COLORS[0])
+ax2.plot(epochs_s, one_cycle, color=COLORS[1])
+ax1.legend(frameon=False, fontsize=6.5, loc="upper right")
+ax2.text(7, 0.102, "5-epoch warmup, then cosine", color=COLORS[0], fontsize=6.5)
+ax2.text(52, 0.082, "one-cycle", color=COLORS[1], fontsize=6.5)
+for ax in (ax1, ax2):
+    ax.set(xlabel="epoch")
+ax1.set_ylabel("learning rate")
+plt.show()
+```
+
+```{python}
+#| include: false
+step_lrs = classic["step: halve every 10 epochs"]
+assert step_lrs[9] == 0.1 and step_lrs[10] == 0.05 and np.isclose(step_lrs[29], 0.025)
+assert round(0.1 * math.exp(-1), 3) == 0.037 and np.isclose(0.1 / (1 + 0.1 * 90), 0.01)
+# The cosine formula: peak at 0, midpoint at T / 2, floor at T; and PyTorch's warmup + cosine
+# matches the formula after the warmup.
+cos_f = lambda t, T, hi, lo: lo + 0.5 * (hi - lo) * (1 + np.cos(np.pi * t / T))
+assert np.isclose(cos_f(0, 10, 0.1, 0), 0.1) and np.isclose(cos_f(5, 10, 0.1, 0), 0.05) and np.isclose(cos_f(10, 10, 0.1, 0), 0)
+np.testing.assert_allclose(warm_cos[5:], cos_f(np.arange(95), 95, 0.1, 0.0), atol=1e-12)
+np.testing.assert_allclose(warm_cos[:5], 0.1 * np.linspace(0.2, 1.0, 6)[:5], atol=1e-12)
+assert np.isclose(one_cycle[0], 0.1 / 25) and np.argmax(one_cycle) in (29, 30) and one_cycle[-1] < 1e-5
+```
+
+Which schedule should you use? Warmup plus cosine is a strong default, and step decay still works well for many vision models. The differences between good schedules are usually smaller than the effect of getting the peak learning rate right. One caution: a schedule's length is tied to the run. A cosine tuned for 90 epochs decays too fast if you later train for 180.
+
+::: {.callout-note title="Going deeper: schedules that don't fix the run's length" collapse="true"}
+Because a cosine has to know the run's length in advance, some large language models use a *warmup–stable–decay* schedule instead: warm up, hold the learning rate constant for as long as you like, and decay only in a short final phase. You can then extend a run, or branch off a checkpoint and decay it early, without retuning anything [@hagele2024scaling]. *Schedule-free* optimizers go further and drop the decay altogether. Instead of shrinking the steps, they keep a running average of the iterates, and averaging damps the noise much as decay would [@defazio2024road].
+:::
+
+::: {.callout-note title="Going deeper: why the learning rate has to shrink, but not too fast" collapse="true"}
+Theory backs up the decay. With noisy gradients and a constant learning rate, SGD keeps bouncing around the minimum forever; to converge to it, the learning rate must go to zero. But not too fast, or the steps add up to a finite distance and stop short. The classic sufficient conditions, from Robbins and Monro's work on stochastic approximation, are
+
+$$
+\sum_{t=1}^{\infty} \eta_t = \infty \qquad\text{and}\qquad \sum_{t=1}^{\infty} \eta_t^2 < \infty
+$$
+
+[@robbins1951stochastic; @goodfellow2016dl, Section 8.3.1]. The first says the steps can still cover any distance; the second says the noise they inject adds up to something finite. Inverse-time decay, $\eta_t = \eta_0/(1 + kt)$, meets both: $\sum 1/t$ diverges while $\sum 1/t^2$ converges. A constant learning rate fails the second condition, and $\eta_t = \eta_0/t^2$ fails the first. Deep learning rarely follows these conditions literally, since we train for a fixed budget rather than forever, but they explain why every good schedule ends small.
+:::
+
+### Momentum {#sec-dl-optimization-momentum}
+
+Back to the canyon. Gradient descent's trouble is that every step starts from scratch: it forgets which way it moved last time. Across the canyon, the gradient flips sign at every step. Along the floor, it points the same way every step. If we added up the recent gradients, the flips would cancel and the steady part would build up. That's momentum, also called the *heavy-ball* method [@polyak1964some].
+
+The update keeps a *velocity* $\mathbf{v}$, a running sum of past gradients in which older gradients count for less and less:
+
+$$
+\mathbf{v}_t = \beta\,\mathbf{v}_{t-1} + \mathbf{g}_t,
+\qquad
+\boldsymbol\theta_t = \boldsymbol\theta_{t-1} - \eta\,\mathbf{v}_t .
+$$ {#eq-dl-optimization-momentum}
+
+Here $\mathbf{g}_t$ is the minibatch gradient at step $t$, computed at $\boldsymbol\theta_{t-1}$, and $\beta$, a number between 0 and 1, is the *momentum coefficient*. The velocity starts at zero, so $\mathbf{v}_1 = \mathbf{g}_1$. With $\beta = 0$, the velocity is the current gradient, and we're back to plain SGD. With $\beta = 0.9$, each step keeps 90% of the previous velocity and adds the new gradient. This is the form PyTorch uses: `torch.optim.SGD(params, lr=eta, momentum=beta)`.
+
+Let's run it by hand. Take one parameter whose gradient is a steady 1, with $\eta = 0.1$ and $\beta = 0.9$. The velocities are
+
+$$
+v_1 = 1, \quad v_2 = 0.9 \times 1 + 1 = 1.9, \quad v_3 = 0.9 \times 1.9 + 1 = 2.71, \quad v_4 = 3.439,
+$$
+
+so the steps are 0.1, 0.19, 0.271 and 0.344. After three steps, momentum has moved 0.561, against 0.3 for plain SGD, and it keeps accelerating. Each new velocity is $0.9$ times the last plus 1, so it climbs toward the value that solves $v = 0.9v + 1$, which is $v = 1/(1 - 0.9) = 10$. On a steady slope, momentum ends up moving 10 times as fast as plain SGD with the same $\eta$.
+
+Now give it a gradient that flips every step: $+1, -1, +1, -1, \dots$ The velocities are $1$, then $0.9 - 1 = -0.1$, then $-0.09 + 1 = 0.91$, then $0.819 - 1 = -0.181$, and so on. They settle into a back-and-forth of $\pm 1/(1 + \beta) = \pm 0.526$. (If the velocity settles at $+a$ after a positive gradient and $-a$ after a negative one, then $-a = 0.9a - 1$, so $a = 1/1.9$.) So the oscillation is damped to about half its size, while the steady direction is amplified tenfold. That ratio of about 19 between the two is the whole trick: in the canyon, momentum speeds up along the floor and calms the bouncing between the walls.
+
+**Unrolling the sum.** Substitute the definition into itself, again and again:
+
+$$
+\mathbf{v}_t = \mathbf{g}_t + \beta\,\mathbf{g}_{t-1} + \beta^2\,\mathbf{g}_{t-2} + \dots + \beta^{t-1}\,\mathbf{g}_1
+= \sum_{k=1}^{t} \beta^{\,t-k}\,\mathbf{g}_k .
+$$ {#eq-dl-optimization-unrolled}
+
+So the velocity is a weighted sum of every past gradient, with weights that shrink by a factor of $\beta$ per step of age. With $\beta = 0.9$, a gradient 10 steps old still counts $0.9^{10} \approx 0.35$, one 20 steps old counts 0.12, and one 50 steps old counts 0.005. Roughly, the velocity remembers the last $1/(1 - \beta) = 10$ gradients. When all the gradients are equal to $\mathbf{g}$, the sum is a geometric series:
+
+$$
+\mathbf{v}_t = \mathbf{g}\left(1 + \beta + \dots + \beta^{t-1}\right) = \frac{1 - \beta^t}{1 - \beta}\,\mathbf{g} \;\longrightarrow\; \frac{\mathbf{g}}{1 - \beta}.
+$$
+
+That's the factor of 10 again. On a steady slope, momentum behaves like plain SGD with an *effective learning rate* of $\eta/(1 - \beta)$.
+
+**Choosing $\beta$.** The standard value is 0.9, sometimes 0.95 or 0.99. A value like 0.999 is far too much for SGD momentum: the effective learning rate would be $1000\eta$, and the velocity would remember about the last thousand gradients, so it would react sluggishly to changes in the loss. (0.999 is the default of a different hyperparameter, Adam's $\beta_2$, which we'll meet soon.) Because the effective step is $\eta/(1 - \beta)$, tune $\eta$ and $\beta$ together. Raising $\beta$ from 0.9 to 0.99 multiplies the effective step by 10, so divide $\eta$ by about 10 to compensate. Hinton's course advised starting training with a smaller momentum, such as 0.5, and raising it once the large initial gradients have died down [@hinton2012lecture6].
+
+```{python}
+#| include: false
+v_hand, steps_hand = 0.0, []
+for _ in range(4):
+    v_hand = 0.9 * v_hand + 1.0
+    steps_hand.append(0.1 * v_hand)
+np.testing.assert_allclose(steps_hand, [0.1, 0.19, 0.271, 0.3439])
+assert np.isclose(sum(steps_hand[:3]), 0.561)
+v_alt, vs_alt = 0.0, []
+for t in range(200):
+    v_alt = 0.9 * v_alt + (1.0 if t % 2 == 0 else -1.0)
+    vs_alt.append(v_alt)
+np.testing.assert_allclose(vs_alt[:4], [1, -0.1, 0.91, -0.181])
+assert np.isclose(abs(vs_alt[-1]), 1 / 1.9) and round(1 / 1.9, 3) == 0.526 and round(10 * 1.9) == 19
+np.testing.assert_allclose([0.9 ** 10, 0.9 ** 20, 0.9 ** 50], [0.35, 0.12, 0.005], atol=5e-3)
+```
+
+::: {.callout-note title="Going deeper: a second way to write momentum" collapse="true"}
+Many textbooks, and Hinton's course, fold the learning rate into the velocity and write the update as a change $\Delta\boldsymbol\theta$:
+
+$$
+\Delta\boldsymbol\theta_t = \beta\,\Delta\boldsymbol\theta_{t-1} + \eta\,\mathbf{g}_t,
+\qquad
+\boldsymbol\theta_t = \boldsymbol\theta_{t-1} - \Delta\boldsymbol\theta_t .
+$$
+
+Multiply PyTorch's velocity equation by $\eta$, and you get exactly this, with $\Delta\boldsymbol\theta_t = \eta\,\mathbf{v}_t$. So the two forms take identical steps, as long as $\eta$ never changes. With a schedule they differ. PyTorch's form applies a new learning rate to the whole velocity at once. The folded form applies it only to new gradients, so the old velocity keeps moving at the old rate for a while. Take the steady gradient of 1 again, with $\beta = 0.9$, and drop $\eta$ from 0.1 to 0.01 at step 4. PyTorch's step 4 is $0.01 \times 3.439 = 0.034$. The folded form's is $0.9 \times 0.271 + 0.01 = 0.254$, more than seven times larger. Neither is wrong, but the same hyperparameters give different runs, so check which form a paper or library uses before copying its settings.
+:::
+
+```{python}
+#| include: false
+lr_sched = [0.1, 0.1, 0.1, 0.01]
+v_pt = d_fold = 0.0
+for lr_k in lr_sched:
+    v_pt = 0.9 * v_pt + 1.0
+    d_fold = 0.9 * d_fold + lr_k * 1.0
+step4_pt, step4_fold = lr_sched[-1] * v_pt, d_fold
+assert round(step4_pt, 3) == 0.034 and round(step4_fold, 3) == 0.254 and step4_fold > 7 * step4_pt
+# PyTorch's SGD with momentum takes exactly these steps, and its buffer is the velocity.
+p_chk = torch.zeros(1, dtype=torch.float64, requires_grad=True)
+opt_chk = torch.optim.SGD([p_chk], lr=0.1, momentum=0.9)
+moves = []
+for lr_k in lr_sched:
+    opt_chk.param_groups[0]["lr"] = lr_k
+    before = p_chk.detach().clone()
+    p_chk.grad = torch.ones(1, dtype=torch.float64)
+    opt_chk.step()
+    moves.append((before - p_chk.detach()).item())
+np.testing.assert_allclose(moves, [0.1, 0.19, 0.271, step4_pt])
+assert np.isclose(opt_chk.state[p_chk]["momentum_buffer"].item(), 3.439)
+```
+
+**Does momentum escape local minima?** It's often explained with a picture like @fig-dl-optimization-dip: a loss that drops steeply, flattens into a shallow dip, and then falls again to a deeper minimum. Gradient descent stops in the first dip it reaches. Momentum arrives with speed built up on the steep slope, so it can roll through the dip and over the next rise into the deeper valley.
+
+```{python}
+#| label: fig-dl-optimization-dip
+#| echo: false
+#| fig-cap: "One weight, a loss with a shallow dip on the left and a deeper minimum on the right, and three optimizers starting at $w = -3$ with the same learning rate, 0.03. Left: the loss, with the start and where each run ends. Right: the weight at each step. Gradient descent slides into the dip and stays. Momentum with $\\beta = 0.9$ carries enough speed from the steep slope to climb over the rise and settle in the deeper minimum. Momentum with $\\beta = 0.8$ overshoots the dip too, but turns back and settles in it."
+#| fig-alt: "Two panels. Left: a curve of loss against w from minus 3 to 3 that falls steeply from the left into a shallow minimum near minus 1.9, rises to a bump near zero, and falls into a deeper minimum near 2.1; a black dot marks the start at minus 3, and markers show gradient descent and momentum 0.8 ending in the shallow minimum and momentum 0.9 ending in the deep one. Right: the weight against step from 0 to 150. Gradient descent rises smoothly to minus 1.9 and stays. Momentum 0.8 rises past minus 1.9 to about minus 0.9, swings back and settles at minus 1.9. Momentum 0.9 rises past zero to about 2.7 and oscillates with shrinking swings around 2.1."
+dip_loss = lambda w: w ** 4 / 4 - 2 * w ** 2 - 0.5 * w
+dip_grad = lambda w: w ** 3 - 4 * w - 0.5
+dip_runs = {"gradient descent": descend(lambda w, g: w - 0.03 * g, dip_grad, [-3.0], 300)[:, 0],
+            r"momentum, $\beta = 0.9$": descend(momentum_rule(0.03, 0.9), dip_grad, [-3.0], 300)[:, 0],
+            r"momentum, $\beta = 0.8$": descend(momentum_rule(0.03, 0.8), dip_grad, [-3.0], 300)[:, 0]}
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.0, 2.5), width_ratios=[1, 1.15])
+w_dip = np.linspace(-3.1, 3.0, 400)
+ax1.plot(w_dip, dip_loss(w_dip), color="0.5", lw=1)
+ax1.plot(-3, dip_loss(-3.0), "o", color="black", ms=4)
+ax1.annotate("start", (-3, dip_loss(-3.0)), xytext=(8, -2), textcoords="offset points", fontsize=7)
+for (name, ws), color, marker in zip(dip_runs.items(), COLORS, "os^"):
+    ax1.plot(ws[-1], dip_loss(ws[-1]), marker, color=color, ms=6, mfc="none", mew=1.2)
+    ax2.plot(ws[:151], "-", color=color, lw=1, label=name)
+ax1.set(xlabel="weight $w$", ylabel="loss")
+ax2.set(xlabel="step", ylabel="weight $w$")
+ax2.legend(frameon=False, fontsize=7, loc="center right")
+plt.show()
+```
+
+```{python}
+#| include: false
+dip_end = {k: v[-1] for k, v in dip_runs.items()}
+assert abs(dip_end["gradient descent"] + 1.93) < 0.01 and abs(dip_end[r"momentum, $\beta = 0.8$"] + 1.93) < 0.01
+assert abs(dip_end[r"momentum, $\beta = 0.9$"] - 2.06) < 0.01
+assert dip_loss(2.06) < dip_loss(-1.93) - 1.5                       # the right minimum is much deeper
+```
+
+That's true as far as it goes, but keep two caveats in mind. First, the escape depends on the speed. With $\beta = 0.8$ instead of 0.9 it fails, and with a different start or learning rate the story changes again. Speed works in both directions, too: the same momentum can carry the weights out of a good minimum. Second, in large networks, poor local minima turn out to be less of a problem than you might expect (@sec-dl-optimization-landscape). Momentum's reliable benefit is the canyon effect: faster progress along consistent directions and damped oscillation across them.
+
+```{python}
+#| include: false
+# Heavy ball with the optimal settings on a quadratic with kappa = 100 converges about 10 times faster
+# than gradient descent with its optimal constant step.
+curv_q = np.array([1.0, 100.0])
+eta_hb = 4 / (np.sqrt(curv_q.max()) + np.sqrt(curv_q.min())) ** 2
+beta_hb = ((10 - 1) / (10 + 1)) ** 2
+path_hb = descend(momentum_rule(eta_hb, beta_hb), lambda th: curv_q * th, [1.0, 1.0], 400)
+path_gd = descend(lambda th, g: th - 2 / curv_q.sum() * g, lambda th: curv_q * th, [1.0, 1.0], 2000)
+steps_to = lambda path: int(np.argmax(np.linalg.norm(path, axis=1) < 1e-6))
+hb_steps, gd_steps = steps_to(path_hb), steps_to(path_gd)
+assert round(beta_hb, 2) == 0.67
+assert 85 <= hb_steps <= 105 and 690 <= gd_steps <= 730 and 6.5 < gd_steps / hb_steps < 8.5
+assert round((10 - 1) / (10 + 1), 2) == 0.82 and round(99 / 101, 2) == 0.98
+# Momentum is stable on a bowl for 0 < eta * c < 2 (1 + beta): with beta = 0.9, 3.7 converges and 3.9 diverges.
+for eta_c, ok in [(3.7, True), (3.9, False), (1.9, True)]:
+    end = abs(descend(momentum_rule(eta_c, 0.9), lambda th: th, [1.0], 400)[-1, 0])
+    assert (end < 1e-6 and ok) or (end > 1e6 and not ok)
+```
+
+How big is that benefit? On a quadratic bowl with condition number $\kappa$, the best constant learning rate shrinks the error by a factor of $(\kappa - 1)/(\kappa + 1)$ per step, as we saw. With the best $\eta$ and $\beta$, momentum shrinks it by $(\sqrt{\kappa} - 1)/(\sqrt{\kappa} + 1)$ per step instead [@polyak1964some]. For $\kappa = 100$ that's $9/11 \approx 0.82$ per step instead of $99/101 \approx 0.98$, so in the long run momentum needs about $\sqrt{\kappa} = 10$ times fewer steps. On a bowl with $\kappa = 100$, a millionfold reduction took `{python} hb_steps` steps with momentum against `{python} gd_steps` without, about `{python} f"{gd_steps / hb_steps:.1f}"` times fewer. The full factor of 10 takes a while to show, because at these exact settings momentum's error also carries a factor that grows in proportion to the number of steps. The larger $\kappa$ is, the bigger the gain.
+
+::: {.callout-note title="Going deeper: the best momentum for a bowl" collapse="true"}
+For a quadratic loss whose curvatures lie between $c_{\min}$ and $c_{\max}$, the heavy-ball method converges fastest with
+
+$$
+\eta = \frac{4}{\left(\sqrt{c_{\max}} + \sqrt{c_{\min}}\right)^2},
+\qquad
+\beta = \left(\frac{\sqrt{\kappa} - 1}{\sqrt{\kappa} + 1}\right)^2 ,
+$$
+
+in PyTorch's form of the update [@polyak1964some]. For $\kappa = 100$, that's $\beta = (9/11)^2 \approx 0.67$, and the error then shrinks by $\sqrt{\beta} = 9/11$ per step. Momentum also widens the range of stable learning rates: on a bowl with curvature $c$, it converges for $0 < \eta c < 2(1 + \beta)$ instead of $0 < \eta c < 2$ [@zhang2023d2l]. With $\beta = 0.9$, $\eta c$ can go up to 3.8 instead of 2.
+
+Notice two more things. The best $\beta$ grows toward 1 as the problem gets worse conditioned, which is one reason values like 0.9 and 0.99 work well in practice. And the guarantee is for a bowl. On other smooth convex losses the heavy-ball method has no comparable guarantee, while Nesterov's version, below, does. For an interactive tour of why momentum works, see @goh2017momentum.
+:::
+
+
+**Nesterov momentum.** Here's a refinement. Momentum knows where its velocity is about to take it, so why compute the gradient where it is now? *Nesterov momentum* computes the gradient at the look-ahead point instead:
+
+$$
+\mathbf{v}_t = \beta\,\mathbf{v}_{t-1} + \nabla J\!\left(\boldsymbol\theta_{t-1} - \eta\beta\,\mathbf{v}_{t-1}\right),
+\qquad
+\boldsymbol\theta_t = \boldsymbol\theta_{t-1} - \eta\,\mathbf{v}_t .
+$$ {#eq-dl-optimization-nesterov}
+
+Picture the canyon again. If the velocity is about to carry you up the far wall, the gradient up there already points back down, so the correction starts one step earlier. Nesterov proved that this kind of look-ahead improves the worst-case convergence of gradient methods on smooth convex functions, from an error that falls like $1/t$ to one that falls like $1/t^2$ [@nesterov1983method]. Sutskever and colleagues wrote it in the momentum form above and showed that it, together with good initialization, helps train deep networks [@sutskever2013importance]. In deep learning the gain over ordinary momentum is usually modest, but it rarely hurts.
+
+PyTorch's `nesterov=True` uses a rewritten version that needs only the gradient at the current parameters:
+
+$$
+\mathbf{v}_t = \beta\,\mathbf{v}_{t-1} + \mathbf{g}_t,
+\qquad
+\boldsymbol\theta_t = \boldsymbol\theta_{t-1} - \eta\left(\mathbf{g}_t + \beta\,\mathbf{v}_t\right).
+$$
+
+Compare it with ordinary momentum, which steps by $\eta\mathbf{v}_t = \eta(\mathbf{g}_t + \beta\mathbf{v}_{t-1})$. Nesterov uses the *new* velocity in place of the old one: it applies the momentum push one step early. On a steady gradient of 1 with $\beta = 0.9$, ordinary momentum steps by $\eta$, $1.9\eta$, $2.71\eta$, and so on, while Nesterov steps by $\eta(1 + 0.9 \times 1) = 1.9\eta$, then $\eta(1 + 0.9 \times 1.9) = 2.71\eta$: the same sequence, one step ahead.
+
+::: {.callout-note title="Derivation: PyTorch's Nesterov is the look-ahead method in disguise" collapse="true"}
+Write the look-ahead point as $\boldsymbol\phi_t = \boldsymbol\theta_t - \eta\beta\,\mathbf{v}_t$, where $\boldsymbol\theta_t$ and $\mathbf{v}_t$ follow @eq-dl-optimization-nesterov. The gradient in that equation is taken at $\boldsymbol\phi_{t-1}$, so write it $\mathbf{g}_t = \nabla J(\boldsymbol\phi_{t-1})$. Then
+
+$$
+\boldsymbol\phi_t - \boldsymbol\phi_{t-1}
+= (\boldsymbol\theta_t - \boldsymbol\theta_{t-1}) - \eta\beta\,(\mathbf{v}_t - \mathbf{v}_{t-1})
+= -\eta\,\mathbf{v}_t - \eta\beta\,\mathbf{v}_t + \eta\beta\,\mathbf{v}_{t-1}.
+$$
+
+The velocity equation says $\beta\,\mathbf{v}_{t-1} = \mathbf{v}_t - \mathbf{g}_t$, so the last term is $\eta(\mathbf{v}_t - \mathbf{g}_t)$. Substitute it, and the $-\eta\,\mathbf{v}_t$ and $+\eta\,\mathbf{v}_t$ cancel:
+
+$$
+\boldsymbol\phi_t - \boldsymbol\phi_{t-1} = -\eta\,\mathbf{v}_t - \eta\beta\,\mathbf{v}_t + \eta\,\mathbf{v}_t - \eta\,\mathbf{g}_t
+= -\eta\left(\mathbf{g}_t + \beta\,\mathbf{v}_t\right).
+$$
+
+That's PyTorch's update, with the gradient taken at the stored point $\boldsymbol\phi_{t-1}$. So the parameters PyTorch stores are the look-ahead points. The two versions start from the same place, because $\mathbf{v}_0 = \mathbf{0}$ makes $\boldsymbol\phi_0 = \boldsymbol\theta_0$.
+:::
+
+```{python}
+#| include: false
+# The look-ahead form (eq-dl-optimization-nesterov) and PyTorch's nesterov=True visit the same points:
+# PyTorch's parameters are the look-ahead points theta - eta * beta * v.
+curv_n = np.array([1.0, 30.0])
+theta_la, v_la, lookahead = np.array([2.0, 1.0]), np.zeros(2), []
+for _ in range(25):
+    v_la = 0.9 * v_la + curv_n * (theta_la - 0.02 * 0.9 * v_la)
+    theta_la = theta_la - 0.02 * v_la
+    lookahead.append(theta_la - 0.02 * 0.9 * v_la)
+p_nag = torch.tensor([2.0, 1.0], dtype=torch.float64, requires_grad=True)
+opt_nag = torch.optim.SGD([p_nag], lr=0.02, momentum=0.9, nesterov=True)
+torch_nag = []
+for _ in range(25):
+    p_nag.grad = torch.tensor(curv_n) * p_nag.detach()
+    opt_nag.step()
+    torch_nag.append(p_nag.detach().numpy().copy())
+np.testing.assert_allclose(lookahead, torch_nag, atol=1e-12)
+# On a steady gradient of 1, Nesterov's steps are momentum's, one step ahead: 1.9, 2.71 (times lr).
+for nest, expected in [(False, [1.0, 1.9, 2.71]), (True, [1.9, 2.71, 3.439])]:
+    p_st = torch.zeros(1, dtype=torch.float64, requires_grad=True)
+    opt_st = torch.optim.SGD([p_st], lr=1.0, momentum=0.9, nesterov=nest)
+    steps_st = []
+    for _ in range(3):
+        before = p_st.item()
+        p_st.grad = torch.ones(1, dtype=torch.float64)
+        opt_st.step()
+        steps_st.append(before - p_st.item())
+    np.testing.assert_allclose(steps_st, expected)
+```
+
+### One learning rate per parameter {#sec-dl-optimization-adaptive}
+
+Momentum fixes the zigzag, but it still uses one learning rate for every parameter. That's a problem when gradient sizes differ a lot from one parameter to the next, and in networks they do. Gradients can differ by orders of magnitude between layers. The embedding of a rare word gets a gradient only on the rare steps when the word appears in the batch. And in the canyon, the steep direction has large gradients and the gentle one small gradients. A single $\eta$ has to be safe for the parameters that move fastest, so parameters with small gradients crawl.
+
+The fix is to give each parameter its own step size, adapted automatically during training. The methods differ in what they adapt to.
+
+#### Before RMSProp: per-weight gains and Rprop
+
+The first per-parameter methods watched the *sign* of each weight's gradient. If it keeps the same sign from step to step, the weight is still heading the right way and can take bigger steps. If the sign flips, the weight overshot, and its steps should shrink. One version gives each weight a *gain* that multiplies its learning rate: add a little to it while the sign holds, and multiply it by a factor below 1 when the sign flips [@jacobs1988increased; @hinton2012lecture6]. Another, *Rprop*, ignores the gradient's size altogether. It moves each weight by the weight's own step size, against the sign of its gradient, growing the step by a factor of 1.2 when the sign repeats and halving it when it flips [@riedmiller1993direct; @hinton2012lecture6].
+
+Both work well with full batches and break with small minibatches, where signs flip from noise alone. Hinton's lecture gives a neat example. Suppose a weight gets a gradient of $+0.1$ on nine minibatches and $-0.9$ on the tenth. The average gradient is $(9 \times 0.1 - 0.9)/10 = 0$, so the weight should stay put. But Rprop moves it nine steps one way and one step back, so it drifts by about eight steps. Using only the sign throws away the information that the one negative gradient was nine times bigger. That's why these methods are rarely used today, though their idea, adapting each parameter's step from its own gradient history, lives on in every method below.
+
+::: {.callout-note title="Going deeper: the local-gain rule in detail" collapse="true"}
+Each weight $\theta_j$ gets a gain $a_j$, starting at 1, and steps by $\theta_j \leftarrow \theta_j - \eta\, a_j\, g_j$. After each step, the gain is updated from the signs of the last two gradients. Hinton's course used these numbers [@hinton2012lecture6]:
+
+$$
+a_j \leftarrow
+\begin{cases}
+a_j + 0.05 & \text{if } g_j^{(t)}\, g_j^{(t-1)} > 0 \quad \text{(same sign)}, \\
+0.95\, a_j & \text{otherwise.}
+\end{cases}
+$$
+
+Increases are added and decreases multiplied, and that asymmetry matters once a gain has grown. At $a_j = 5$, a decrease removes $0.05 \times 5 = 0.25$, five times what an increase adds, so when a weight with a large gain starts to oscillate, its gain collapses quickly. When the signs are random, the expected change is zero at $a_j = 1$: half the time the gain grows by 0.05, half the time it shrinks by $0.05\,a_j$. So a gain on a weight whose gradient is pure noise hovers around 1. The lecture added two practical rules: keep each gain within a range such as $[0.1, 10]$, and use full batches or large minibatches, so that a sign flip means the loss surface changed direction and not that one batch was noisy.
+:::
+
+```{python}
+#| include: false
+assert np.isclose(0.05 * 5, 0.25) and np.isclose(0.25 / 0.05, 5)
+assert np.isclose(0.5 * 0.05 + 0.5 * (-0.05 * 1.0), 0.0)        # zero drift at a gain of 1
+rng_gain = np.random.default_rng(0)
+gain, gains = 1.0, []
+for _ in range(20_000):                                           # random signs
+    gain = gain + 0.05 if rng_gain.random() < 0.5 else 0.95 * gain
+    gains.append(gain)
+assert 0.8 < np.mean(gains) < 1.3
+```
+
+#### AdaGrad: divide by the size of all past gradients
+
+AdaGrad keeps a running sum of each parameter's squared gradients and divides the step by its square root [@duchi2011adaptive]:
+
+$$
+s_{t,j} = s_{t-1,j} + g_{t,j}^2,
+\qquad
+\theta_{t,j} = \theta_{t-1,j} - \frac{\eta}{\sqrt{s_{t,j}} + \varepsilon}\; g_{t,j} ,
+$$
+
+where $\varepsilon$ is a tiny constant that prevents division by zero. A parameter that has seen large gradients gets small steps, and one that has seen few or small gradients, such as the weight of a rare feature, gets large ones. That made AdaGrad a good fit for sparse problems such as text classification with millions of word features.
+
+For deep networks it has a flaw: the sum only grows. If a gradient keeps a steady size $G$, then after $t$ steps $\sqrt{s_t} = G\sqrt{t}$, and the step is $\eta/\sqrt{t}$, whatever happens to the loss. After 10,000 steps, every step is 100 times smaller than the first. Training can grind to a halt long before the model is done.
+
+#### RMSProp: divide by the size of recent gradients
+
+RMSProp replaces AdaGrad's growing sum with a running *average* that forgets the distant past [@tieleman2012rmsprop]. The average it uses comes up again and again from here on, so let's name it. An *exponential moving average* (EMA) of a sequence $x_1, x_2, \dots$ keeps a fraction $\beta$ of its old value and mixes in $1 - \beta$ of the new one:
+
+$$
+a_t = \beta\, a_{t-1} + (1 - \beta)\, x_t, \qquad a_0 = 0 .
+$$
+
+Unrolled, as we did for momentum, $a_t = (1 - \beta)\sum_{k=1}^{t}\beta^{\,t-k}x_k$. It's the momentum sum of @eq-dl-optimization-unrolled times $1 - \beta$, which turns the sum into an average: when every $x_k$ equals $x$, $a_t$ approaches $x$ itself instead of $x/(1 - \beta)$. Like momentum, it remembers roughly the last $1/(1 - \beta)$ values: 10 for $\beta = 0.9$, 100 for $\beta = 0.99$.
+
+RMSProp keeps an EMA of each parameter's squared gradient and divides by its square root:
+
+$$
+\mathbf{r}_t = \beta_2\,\mathbf{r}_{t-1} + (1 - \beta_2)\,\mathbf{g}_t^2,
+\qquad
+\boldsymbol\theta_t = \boldsymbol\theta_{t-1} - \eta\,\frac{\mathbf{g}_t}{\sqrt{\mathbf{r}_t} + \varepsilon} .
+$$ {#eq-dl-optimization-rmsprop}
+
+The square, the square root and the division act on each entry separately: every parameter has its own $r_{t,j}$. We call the decay rate $\beta_2$, because Adam will reuse this exact average under that name. Hinton suggested 0.9; PyTorch's `torch.optim.RMSprop` calls it `alpha` and defaults to 0.99. Its $\varepsilon$ defaults to $10^{-8}$ and is added after the square root, as in @eq-dl-optimization-rmsprop; some libraries add it inside the root instead, and either works.
+
+The name explains itself. $\mathbf{r}_t$ is a running mean of the squared gradients, so $\sqrt{\mathbf{r}_t}$ is their *root mean square*, the RMS, a typical size of the recent gradients. The "Prop" comes from Rprop: Hinton described RMSProp as a minibatch version of it. Dividing by the RMS keeps Rprop's best property, a step whose size doesn't depend on the gradient's scale, while averaging over many minibatches, so one noisy batch can't flip the outcome. In the nine-and-one example, RMSProp divides all ten gradients by about the same number, so the weight stays put, as it should.
+
+Let's see the equalizing effect with numbers. Take two parameters with steady gradients of 10 and 0.1. After enough steps, $r$ settles at $10^2 = 100$ and at $0.1^2 = 0.01$, so $\sqrt{r}$ settles at 10 and at 0.1. Both steps become $\eta \times 10/10 = \eta \times 0.1/0.1 = \eta$. Plain SGD would move the first parameter 100 times as far as the second. RMSProp moves both by $\eta$. In effect, each parameter gets the learning rate $\eta/(\sqrt{r_{t,j}} + \varepsilon)$, large when its recent gradients were small and small when they were large.
+
+That's also why RMSProp damps oscillation, though for a different reason than momentum. Across the canyon, the gradients are large, so $\sqrt{r}$ is large and the steps shrink. Momentum averages the swings away. RMSProp shrinks the steps in whichever direction has big gradients.
+
+One catch remains. The average starts at zero, so the first value is $r_1 = (1 - \beta_2)\,g_1^2$, far below the true typical size $g_1^2$. The first step is then
+
+$$
+\eta\,\frac{g_1}{\sqrt{(1 - \beta_2)}\,\lvert g_1\rvert} = \frac{\eta}{\sqrt{1 - \beta_2}}\,\operatorname{sign}(g_1),
+$$
+
+ignoring $\varepsilon$. With PyTorch's default $\beta_2 = 0.99$, that's $10\eta$ in every coordinate: the very first step is ten times the learning rate. The steps stay too large for a while, about $3.2\eta$ at step 10 and still $1.26\eta$ at step 100, shrinking toward $\eta$ as the average fills up. Adam removes this start-up error with a correction, coming next.
+
+```{python}
+#| include: false
+# AdaGrad's step falls as 1 / sqrt(t); RMSProp equalizes two gradient scales; and RMSProp's first step is
+# eta / sqrt(1 - beta2) in every coordinate, which PyTorch's RMSprop reproduces (10 x lr at alpha = 0.99).
+assert np.isclose(1 / math.sqrt(10_000), 0.01)
+r_eq = np.zeros(2)
+for _ in range(3000):
+    g_eq = np.array([10.0, 0.1])
+    r_eq = 0.99 * r_eq + 0.01 * g_eq ** 2
+np.testing.assert_allclose(g_eq / np.sqrt(r_eq), [1.0, 1.0], rtol=1e-6)
+p_rms = torch.zeros(3, dtype=torch.float64, requires_grad=True)
+opt_rms = torch.optim.RMSprop([p_rms], lr=0.01)
+p_rms.grad = torch.tensor([5.0, -0.02, 300.0], dtype=torch.float64)
+opt_rms.step()
+np.testing.assert_allclose(p_rms.detach().numpy(), [-0.1, 0.1, -0.1], rtol=1e-4)   # epsilon aside
+assert torch.optim.RMSprop([p_rms]).defaults["alpha"] == 0.99 and torch.optim.RMSprop([p_rms]).defaults["eps"] == 1e-8
+# The nine-and-one example averages to zero; RMSProp's start-up excess at steps 10 and 100.
+assert np.isclose((9 * 0.1 - 0.9) / 10, 0.0)
+assert round(1 / math.sqrt(1 - 0.99 ** 10), 1) == 3.2 and round(1 / math.sqrt(1 - 0.99 ** 100), 2) == 1.26
+```
+
+### Adam {#sec-dl-optimization-adam}
+
+Adam, short for *adaptive moment estimation*, combines the two ideas [@kingma2015adam]. For every parameter it keeps two exponential moving averages: one of the gradient, which plays the part of momentum, and one of the squared gradient, exactly as in RMSProp. It then steps along the first, divided by the square root of the second:
+
+$$
+\begin{aligned}
+\mathbf{m}_t &= \beta_1\,\mathbf{m}_{t-1} + (1 - \beta_1)\,\mathbf{g}_t , \\
+\mathbf{r}_t &= \beta_2\,\mathbf{r}_{t-1} + (1 - \beta_2)\,\mathbf{g}_t^2 , \\
+\hat{\mathbf{m}}_t &= \frac{\mathbf{m}_t}{1 - \beta_1^{\,t}} , \qquad \hat{\mathbf{r}}_t = \frac{\mathbf{r}_t}{1 - \beta_2^{\,t}} , \\
+\boldsymbol\theta_t &= \boldsymbol\theta_{t-1} - \eta\,\frac{\hat{\mathbf{m}}_t}{\sqrt{\hat{\mathbf{r}}_t} + \varepsilon} .
+\end{aligned}
+$$ {#eq-dl-optimization-adam}
+
+Let's go through it line by line.
+
+- $\mathbf{m}_t$ is an EMA of the gradient: an estimate of its mean, the *first moment*. Its decay rate $\beta_1$ defaults to 0.9, so it remembers about the last 10 gradients.
+- $\mathbf{r}_t$ is an EMA of the squared gradient: an estimate of its mean square, the *second moment*. (It's the average of $g^2$ itself, not the variance around the mean, which is why it's called *uncentered*.) This is RMSProp's average. Its decay rate $\beta_2$ defaults to 0.999, so it remembers about the last 1,000 squared gradients. (Kingma and Ba call it $\mathbf{v}_t$; PyTorch stores the two averages as `exp_avg` and `exp_avg_sq`.)
+- $\hat{\mathbf{m}}_t$ and $\hat{\mathbf{r}}_t$ are the same averages with a *bias correction*, explained below. Here $t$ counts steps from 1, and $\beta_1^{\,t}$ is $\beta_1$ to the power $t$.
+- The update divides the first by the square root of the second, entry by entry, with a tiny $\varepsilon$ ($10^{-8}$ by default) to avoid dividing by zero. The default learning rate is $\eta = 0.001$.
+
+Those defaults, $\eta = 0.001$, $\beta_1 = 0.9$, $\beta_2 = 0.999$ and $\varepsilon = 10^{-8}$, come from the paper, and PyTorch's `torch.optim.Adam` uses the same ones.
+
+What does the ratio $\hat{\mathbf{m}}_t/\sqrt{\hat{\mathbf{r}}_t}$ measure? The numerator is the typical recent gradient, with its sign. The denominator is the typical recent gradient *size*, the RMS. When a parameter's gradients keep pointing the same way, the two are about equal and the ratio is about $\pm 1$, so the parameter moves by about $\eta$ per step. When its gradients bounce around zero, the numerator averages out to something small while the denominator doesn't, so the step shrinks. In effect, Adam takes full steps where the gradient signal is clear and cautious steps where it's mostly noise.
+
+**Adam's first average is momentum, rescaled.** Compare $\mathbf{m}_t$ with the momentum velocity of @eq-dl-optimization-momentum. Both are sums of past gradients with weights that shrink by a factor $\beta$ per step. The only difference is the factor $1 - \beta_1$ on the new gradient. With the same $\beta$ and both starting from zero, $\mathbf{m}_t = (1 - \beta_1)\,\mathbf{v}_t$ exactly: the same direction, but an average instead of a sum, and 10 times smaller when $\beta_1 = 0.9$. In SGD that factor would matter, because it would divide the effective learning rate by 10. In Adam it doesn't, because the division by $\sqrt{\hat{\mathbf{r}}_t}$ cancels any overall scale.
+
+#### Bias correction
+
+Both averages start at zero, and that biases them early on. After the first step, $\mathbf{m}_1 = (1 - \beta_1)\,\mathbf{g}_1 = 0.1\,\mathbf{g}_1$, ten times smaller than the only gradient seen so far. And $\mathbf{r}_1 = (1 - \beta_2)\,\mathbf{g}_1^2 = 0.001\,\mathbf{g}_1^2$, a thousand times smaller than its square. The averages are pulled toward the zero they started from.
+
+The fix is to divide by the total weight the average has given to real gradients. Unrolled, $\mathbf{m}_t = (1 - \beta_1)\sum_{k=1}^{t}\beta_1^{\,t-k}\,\mathbf{g}_k$, and its weights add up to
+
+$$
+(1 - \beta_1)\left(1 + \beta_1 + \dots + \beta_1^{\,t-1}\right) = 1 - \beta_1^{\,t},
+$$
+
+a geometric series again. The missing weight, $\beta_1^{\,t}$, went to the starting value of zero. Dividing by $1 - \beta_1^{\,t}$ turns $\mathbf{m}_t$ into a proper weighted average whose weights sum to 1. At $t = 1$, $\hat{\mathbf{m}}_1 = 0.1\,\mathbf{g}_1/0.1 = \mathbf{g}_1$, and likewise $\hat{\mathbf{r}}_1 = \mathbf{g}_1^2$. As $t$ grows, $\beta_1^{\,t}$ shrinks to zero and the correction fades away: after 50 steps, $1 - 0.9^{50} = 0.995$.
+
+::: {.callout-note title="Derivation: why divide by $1 - \beta^t$" collapse="true"}
+Suppose the gradients $\mathbf{g}_1, \dots, \mathbf{g}_t$ all have the same expected value $\mathbb{E}[\mathbf{g}]$, which is roughly true over the short window an EMA remembers. Expectation is linear, so
+
+$$
+\mathbb{E}[\mathbf{m}_t] = (1 - \beta_1)\sum_{k=1}^{t}\beta_1^{\,t-k}\,\mathbb{E}[\mathbf{g}_k] = (1 - \beta_1^{\,t})\,\mathbb{E}[\mathbf{g}],
+$$
+
+and dividing by $1 - \beta_1^{\,t}$ gives $\mathbb{E}[\hat{\mathbf{m}}_t] = \mathbb{E}[\mathbf{g}]$, an unbiased estimate. The same argument with $\mathbf{g}^2$ in place of $\mathbf{g}$ gives $\mathbb{E}[\hat{\mathbf{r}}_t] = \mathbb{E}[\mathbf{g}^2]$. If the expected values drift slowly over time, a small error term remains; Kingma and Ba argue that it stays small because the EMA gives little weight to the distant past [@kingma2015adam, Section 3].
+:::
+
+What would go wrong without the correction? You might expect Adam's early steps to be too small, since both averages are too small. In fact they'd be too *large*. The step divides $\mathbf{m}_t$ by $\sqrt{\mathbf{r}_t}$, and $\mathbf{r}_t$ is shrunk far more than $\mathbf{m}_t$, because $\beta_2$ is much closer to 1 than $\beta_1$. The uncorrected ratio is too big by the factor
+
+$$
+\frac{1 - \beta_1^{\,t}}{\sqrt{1 - \beta_2^{\,t}}} ,
+$$
+
+which is $0.1/\sqrt{0.001} = 3.16$ at the first step. @fig-dl-optimization-bias plots it: it climbs to about 6.6 around step 12, is still 1.26 at step 1,000, and fades to 1 only after a few thousand steps. Why does it rise before it falls? The numerator recovers fast: $1 - 0.9^t$ is already about 0.88 by step 20, because $\beta_1 = 0.9$ remembers only about 10 steps. The denominator takes thousands of steps, because $\beta_2 = 0.999$ remembers about 1,000. So for a while the numerator has caught up and the denominator hasn't. Without bias correction, Adam would take its biggest steps, several times too big, exactly when the network is most fragile. Kingma and Ba point out that this is worst when $\beta_2$ is close to 1, which is the setting you need when gradients are sparse [@kingma2015adam].
+
+```{python}
+#| label: fig-dl-optimization-bias
+#| echo: false
+#| fig-cap: "Why Adam corrects its averages. Left: an exponential moving average ($\\beta = 0.9$) of noisy gradients whose true mean is 1. It starts at zero, so for the first 20 or so steps it lags far below the gradients it averages; dividing by $1 - \\beta^t$ removes the lag from the first step on. Right: how much too large Adam's step would be without the correction, the factor $(1 - \\beta_1^t)/\\sqrt{1 - \\beta_2^t}$ with the default $\\beta_1 = 0.9$ and $\\beta_2 = 0.999$ (log scale for the step)."
+#| fig-alt: "Two panels. Left: scattered grey dots around 1 over 60 steps; a blue line starts near 0.1 and climbs to about 1 by step 20; a dashed red line follows the dots around 1 from the first step. Right: a green curve against step on a logarithmic axis from 1 to 6000, starting at about 3.2, rising to a peak of about 6.6 near step 12, and falling back to 1 by a few thousand steps."
+rng_bias = np.random.default_rng(0)
+noisy_g = 1 + 0.5 * rng_bias.normal(size=60)
+ema, ema_raw, ema_hat = 0.0, [], []
+for t_b, g_b in enumerate(noisy_g, start=1):
+    ema = 0.9 * ema + 0.1 * g_b
+    ema_raw.append(ema)
+    ema_hat.append(ema / (1 - 0.9 ** t_b))
+t_all = np.arange(1, 6001)
+bias_factor = (1 - 0.9 ** t_all) / np.sqrt(1 - 0.999 ** t_all)
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.0, 2.4))
+ax1.plot(range(1, 61), noisy_g, ".", color="0.6", ms=3, label="gradients")
+ax1.plot(range(1, 61), ema_raw, color=COLORS[0], label="moving average")
+ax1.plot(range(1, 61), ema_hat, "--", color=COLORS[1], label="bias-corrected")
+ax1.legend(frameon=False, loc="lower right", fontsize=7)
+ax1.set(xlabel="step", ylabel="value")
+ax2.semilogx(t_all, bias_factor, color=COLORS[2])
+ax2.axhline(1, color="0.6", lw=0.6)
+ax2.set(xlabel="step $t$", ylabel="uncorrected step / corrected step")
+plt.show()
+```
+
+```{python}
+#| include: false
+assert np.isclose(bias_factor[0], 0.1 / math.sqrt(0.001)) and round(bias_factor[0], 2) == 3.16
+assert round(bias_factor.max(), 1) == 6.6 and t_all[np.argmax(bias_factor)] == 12
+assert round(bias_factor[999], 2) == 1.26 and bias_factor[4999] < 1.01
+assert round(1 - 0.9 ** 50, 3) == 0.995
+# The lag in the left panel: the raw average is exactly the corrected one times 1 - 0.9^t.
+np.testing.assert_allclose(ema_raw, np.array(ema_hat) * (1 - 0.9 ** np.arange(1, 61)))
+assert round(1 - 0.9 ** 20, 2) == 0.88 and 1 - 0.9 ** 5 < 0.45
+assert np.isclose(0.1 * 1e-4, 1e-5) and np.isclose(1e-3 * 0.01, 1e-5) and np.isclose(1e-4 * 0.1, 1e-5)
+```
+
+With the correction, the very first step is easy to work out. Since $\hat{\mathbf{m}}_1 = \mathbf{g}_1$ and $\sqrt{\hat{\mathbf{r}}_1} = \lvert\mathbf{g}_1\rvert$, each parameter moves by
+
+$$
+\eta\,\frac{g_{1,j}}{\lvert g_{1,j}\rvert + \varepsilon} \approx \eta\,\operatorname{sign}(g_{1,j}).
+$$
+
+Every parameter moves by $\eta$, whatever the size of its gradient. With $\eta = 0.001$, a parameter whose gradient is 5 and one whose gradient is 0.0002 both move by 0.001. That's RMSProp's equalizing effect, from the very first step.
+
+**Why Adam still likes warmup.** Bias correction removes the bias, but not the noise. In the first few dozen steps, $\hat{\mathbf{r}}_t$ is an average of very few squared gradients, so it can be far off, and the steps with it. Liu and colleagues measured how much this adaptive scaling varies early in training and argued that reducing that variance is what warmup does for Adam [@liu2020variance]. They also proposed RAdam, which switches the adaptive scaling on gradually, as a built-in alternative to warmup. In practice, Adam plus a short linear warmup is the standard recipe. Nor does Adam remove the need to decay the learning rate later: its per-parameter scaling makes it less sensitive to the learning rate, but its steps still have a noise floor set by $\eta$, and nearly every large Adam run decays it.
+
+#### What else to know about Adam's steps
+
+**Adam ignores the scale of the loss.** Multiply the loss by 100, and every gradient is 100 times larger. So is $\hat{\mathbf{m}}_t$, and so is $\sqrt{\hat{\mathbf{r}}_t}$. Their ratio doesn't change, and neither do Adam's steps, apart from the tiny $\varepsilon$. Plain SGD's steps would be 100 times larger. This is why $\eta = 10^{-3}$ is a sensible starting point for so many different models: Adam's learning rate is measured in units of the parameters ("move each one by about $\eta$ per step"), not in units of the gradient.
+
+**Its step is roughly bounded by $\eta$.** When a parameter's gradients are steady, the ratio $\hat m/\sqrt{\hat r}$ is close to $\pm 1$, and when they're noisy it's smaller, so the step is usually at most about $\eta$ [@kingma2015adam, Section 2.1]. The exception is a sudden jump. If a parameter's gradient becomes much larger than in its recent history and stays there, $\hat m$ catches up within a few dozen steps, but $\hat r$ takes thousands, so for a while the ratio exceeds 1. It follows the same curve as @fig-dl-optimization-bias, and for the same reason: $\mathbf{m}$ gives each new gradient a weight of 0.1, $\mathbf{r}$ a weight of only 0.001. The step is about $3.3\eta$ right after the jump and peaks at about $6.5\eta$ a dozen steps later. Warmup and gradient clipping are the usual protection against such surges.
+
+**It needs memory.** Adam stores two numbers per parameter, $m$ and $r$, on top of the parameter itself and its gradient. SGD with momentum stores one, plain SGD none. For a model with 7 billion parameters kept in 32-bit floats, Adam's state alone is $2 \times 7 \times 10^9 \times 4$ bytes, or 56 GB. That's one reason large-model training needs tricks to split up and shrink optimizer state (@sec-scaling-training).
+
+```{python}
+#| include: false
+# Adam ignores the loss scale; SGD doesn't. Gradients of 100 x the loss give the same Adam steps.
+torch.manual_seed(0)
+X_sc, y_sc = torch.randn(32, 3), torch.randn(32)
+w_sc0 = torch.randn(3)
+def adam_and_sgd_steps(scale, steps=20):
+    """Final weights of Adam and SGD on scale * (mean squared error)."""
+    out = []
+    for make in (lambda p: torch.optim.Adam(p, lr=0.01), lambda p: torch.optim.SGD(p, lr=0.01)):
+        w_sc = w_sc0.clone().requires_grad_(True)
+        opt_sc = make([w_sc])
+        for _ in range(steps):
+            opt_sc.zero_grad()
+            (scale * ((X_sc @ w_sc - y_sc) ** 2).mean()).backward()
+            opt_sc.step()
+        out.append(w_sc.detach())
+    return out
+adam1, sgd1 = adam_and_sgd_steps(1.0)
+adam100, sgd100 = adam_and_sgd_steps(100.0)
+assert torch.allclose(adam1, adam100, atol=1e-5) and not torch.allclose(sgd1, sgd100, atol=1e-2)
+# The first corrected Adam step is eta * sign(g) for every coordinate.
+p_first = torch.zeros(2, dtype=torch.float64, requires_grad=True)
+opt_first = torch.optim.Adam([p_first], lr=0.001)
+p_first.grad = torch.tensor([5.0, 0.0002], dtype=torch.float64)
+opt_first.step()
+np.testing.assert_allclose(p_first.detach().numpy(), [-0.001, -0.001], rtol=1e-4)
+assert round(0.1 / math.sqrt(0.001), 2) == 3.16 and 2 * 7e9 * 4 / 1e9 == 56
+# m_t = (1 - beta1) v_t for the same gradients.
+g_seq = np.random.default_rng(1).normal(size=30)
+v_s = m_s = 0.0
+for g_k in g_seq:
+    v_s, m_s = 0.9 * v_s + g_k, 0.9 * m_s + 0.1 * g_k
+assert np.isclose(m_s, 0.1 * v_s)
+# After a long run of small gradients, a sustained jump makes Adam's step surge to about 6.6 lr.
+p_jump = torch.zeros(1, dtype=torch.float64, requires_grad=True)
+opt_jump = torch.optim.Adam([p_jump], lr=1e-3)
+for _ in range(5000):
+    p_jump.grad = torch.tensor([0.01], dtype=torch.float64)
+    opt_jump.step()
+surge = []
+for _ in range(40):
+    before = p_jump.item()
+    p_jump.grad = torch.tensor([1.0], dtype=torch.float64)
+    opt_jump.step()
+    surge.append((before - p_jump.item()) / 1e-3)
+assert round(surge[0], 1) == 3.3 and round(max(surge), 1) == 6.5 and 10 <= int(np.argmax(surge)) + 1 <= 14
+d_adam = torch.optim.Adam([p_first]).defaults
+assert d_adam["lr"] == 1e-3 and d_adam["betas"] == (0.9, 0.999) and d_adam["eps"] == 1e-8 and d_adam["weight_decay"] == 0
+```
+
+**Defaults and common variations.** The defaults work well across many problems. Two variations are common. Large language models are often trained with $\beta_2 = 0.95$ instead of 0.999 [@brown2020gpt3]: a memory of about 20 steps instead of 1,000, so the denominator keeps up when gradient sizes change quickly. And large models usually need a lower learning rate than the default, a few times $10^{-4}$ or less, and fine-tuning a pretrained model lower still. You'll also see $\beta_2 = 0.99$; it's a reasonable choice, but it isn't the default.
+
+::: {.callout-note title="Going deeper: when Adam fails to converge, and the variants" collapse="true"}
+Adam isn't guaranteed to converge, even on simple convex problems. Reddi, Kale and Kumar built an online problem in which a large, informative gradient arrives only every few steps, while small gradients pointing the other way arrive in between. Adam's second-moment average forgets the rare large gradient too quickly, so the small ones win and Adam drifts the wrong way [@reddi2018convergence]. Their fix, *AMSGrad*, divides by the largest second-moment average seen so far instead of the current one, so a rare large gradient is never forgotten. PyTorch offers it as `Adam(..., amsgrad=True)`. In practice it rarely beats plain Adam, and the counterexample is mostly a warning that the convergence proof in the original paper had a gap.
+
+Other variants you may hear about:
+
+- **AdaMax**, from the same paper, replaces the RMS with a running maximum of the gradient's absolute value.
+- **NAdam** puts Nesterov's look-ahead into Adam's first average.
+- **RAdam** turns the adaptive scaling on gradually to reduce early variance, as described above [@liu2020variance].
+- **Lion** steps by the sign of a blend of its momentum and the current gradient, so every parameter moves by exactly $\pm\eta$ [@chen2023symbolic].
+- **Muon** treats each weight matrix as a whole: it replaces the matrix's momentum update with the nearest orthogonal matrix, computed with a few cheap Newton–Schulz iterations, before stepping [@jordan2024muon]. Recent PyTorch versions include it as `torch.optim.Muon`, meant for the two-dimensional weight matrices of hidden layers, with AdamW handling the rest, such as embeddings and biases.
+
+All of these are worth an experiment, but AdamW, next, is still the default to beat.
+:::
+
+### AdamW: decoupled weight decay {#sec-dl-optimization-adamw}
+
+@sec-generalization-practical introduced the problem; here's the fix in full. L2 regularization adds $\frac{\lambda}{2}\lVert\boldsymbol\theta\rVert_2^2$ to the loss, which adds $\lambda\boldsymbol\theta$ to the gradient. With plain SGD that's the same as shrinking every weight by a factor $1 - \eta\lambda$ before each step, which is why it's called *weight decay*. With Adam it isn't. `torch.optim.Adam(..., weight_decay=lam)` adds $\lambda\boldsymbol\theta$ to $\mathbf{g}_t$, so the extra term passes through Adam's averages and gets divided by $\sqrt{\hat{\mathbf{r}}_t}$ along with everything else. Each weight's decay is scaled down by the size of its own gradients.
+
+Let's put numbers on it. Late in training, a weight's gradient mostly fluctuates around zero, and $\sqrt{\hat r}$ measures the size of that fluctuation. Take two weights, both equal to 1, with $\lambda = 0.01$. The first has gradients of typical size 10, the second of typical size 0.1. Under Adam with L2, the decay part of each step is roughly $\eta\lambda\theta/\sqrt{\hat r}$:
+
+$$
+\eta \times \frac{0.01 \times 1}{10} = 0.001\,\eta
+\qquad\text{and}\qquad
+\eta \times \frac{0.01 \times 1}{0.1} = 0.1\,\eta .
+$$
+
+The second weight decays 100 times faster than the first, for no reason except that its gradients are smaller. Weights that get large gradients are barely regularized at all.
+
+*Decoupled weight decay* applies the shrinkage directly to the weights, outside the adaptive scaling [@loshchilov2019adamw]. In the form PyTorch implements, it's
+
+$$
+\boldsymbol\theta_t = \boldsymbol\theta_{t-1} - \eta\left(\frac{\hat{\mathbf{m}}_t}{\sqrt{\hat{\mathbf{r}}_t} + \varepsilon} + \lambda\,\boldsymbol\theta_{t-1}\right),
+$$ {#eq-dl-optimization-adamw}
+
+with $\hat{\mathbf{m}}_t$ and $\hat{\mathbf{r}}_t$ computed from the plain gradients, without any $\lambda\boldsymbol\theta$ in them. Now both weights in the example shrink by $\eta\lambda\theta = 0.01\,\eta$ per step, whatever their gradients. This is AdamW. In PyTorch it's `torch.optim.AdamW`, whose `weight_decay` defaults to 0.01, or equivalently `torch.optim.Adam(..., decoupled_weight_decay=True)`.
+
+```{python}
+#| include: false
+# Under Adam + L2 a weight's decay is divided by its gradient RMS; under AdamW it isn't.
+# Two weights at 1 whose gradients fluctuate around zero (flipping between +s and -s) with s = 10 and 0.1.
+# (Deterministic flips instead of random noise, whose random walk would swamp the small drift.)
+def decay_per_step(make_opt, size, steps=4000):
+    """Average shrinkage of a weight per step, in units of lr, when its gradient flips sign every step."""
+    w_d = torch.ones(1, dtype=torch.float64, requires_grad=True)
+    opt_d = make_opt([w_d])
+    for k in range(steps):
+        w_d.grad = torch.tensor([size if k % 2 == 0 else -size], dtype=torch.float64)
+        opt_d.step()
+    return (1 - w_d.item()) / (steps * 1e-4)
+l2_big, l2_small = (decay_per_step(lambda p: torch.optim.Adam(p, lr=1e-4, weight_decay=0.01), s) for s in (10, 0.1))
+aw_big, aw_small = (decay_per_step(lambda p: torch.optim.AdamW(p, lr=1e-4, weight_decay=0.01), s) for s in (10, 0.1))
+assert 0.0005 < l2_big < 0.003 and 0.05 < l2_small < 0.15        # roughly 0.001 and 0.1 per step
+assert 30 < l2_small / l2_big < 300                               # far apart
+assert 0.009 < aw_big < 0.012 and 0.009 < aw_small < 0.012         # both about 0.01 per step
+assert torch.optim.AdamW([torch.zeros(1)]).defaults["weight_decay"] == 0.01
+```
+
+Two practical details. First, PyTorch multiplies the decay by the learning rate: every step shrinks every weight by the factor $1 - \eta\lambda$. So the strength of the decay is really the product $\eta\lambda$, and changing the learning rate changes it too; tune the two together. The product also explains why typical values look so different. SGD on a ResNet uses $\lambda = 10^{-4}$ with $\eta = 0.1$. AdamW typically uses $\lambda = 0.01$ with $\eta = 10^{-3}$, or $\lambda = 0.1$ with $\eta$ around $10^{-4}$. In all three cases $\eta\lambda$ is about $10^{-5}$. (Not every paper follows PyTorch's convention, so check before copying a value. Loshchilov and Hutter's own version scales the decay by the schedule but not by the base learning rate.)
+
+Second, many training recipes don't decay biases, or the gains and biases of normalization layers. They're a tiny fraction of the parameters, they don't make the model more flexible the way large weight matrices do, and pulling a normalization layer's gain toward zero can hurt. @sec-dl-optimization-code shows how to exclude them with parameter groups. @sec-dl-regularization covers weight decay's role as a regularizer.
+
+### Gradient clipping {#sec-dl-optimization-clipping}
+
+Now and then a gradient is enormous. A batch might contain a badly mislabeled example. The weights might reach a *cliff*, a steep wall in the loss surface where the loss changes extremely sharply; recurrent networks are prone to them [@pascanu2013difficulty; @goodfellow2016dl, Section 8.2.4]. Or training might be in its fragile first steps. One giant step can throw the weights far from where they were, undoing hours of progress: the loss spikes, or turns into NaN ("not a number").
+
+*Gradient clipping* caps the size of the step's gradient. The usual version clips by the norm of the whole gradient, all parameters together:
+
+$$
+\mathbf{g} \leftarrow
+\begin{cases}
+\mathbf{g} & \text{if } \lVert\mathbf{g}\rVert_2 \leq \tau, \\
+\tau\,\dfrac{\mathbf{g}}{\lVert\mathbf{g}\rVert_2} & \text{otherwise,}
+\end{cases}
+$$ {#eq-dl-optimization-clip}
+
+where $\tau$ is the threshold. A gradient longer than $\tau$ is shrunk to length $\tau$, keeping its direction. Say $\mathbf{g} = (3, 4)$, so $\lVert\mathbf{g}\rVert_2 = 5$, and $\tau = 1$. Clipping gives $(3, 4)/5 = (0.6, 0.8)$: the same direction, length 1.
+
+The other version, *clipping by value*, clamps each entry to $[-\tau, \tau]$ separately. With $\tau = 1$, $(3, 4)$ becomes $(1, 1)$, which points in a different direction: the angle changes from about $53^\circ$ to $45^\circ$. Clipping by norm is the usual choice, because it keeps the direction.
+
+In PyTorch, clipping by norm (@eq-dl-optimization-clip) goes after `loss.backward()` and before `optimizer.step()`:
+
+```python
+loss.backward()
+total_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+optimizer.step()
+```
+
+`clip_grad_norm_` rescales the gradients in place and returns their total norm *before* clipping, which is worth logging: a spike in the gradient norm is often the first sign of trouble. If you accumulate gradients over several small batches, clip once, after the last backward pass. With 16-bit mixed-precision training that scales the loss up to keep small gradients from underflowing, unscale the gradients before clipping (@sec-scaling-training).
+
+How do you choose $\tau$? Pascanu and colleagues suggest basing it on the average gradient norm over a large number of updates, and found training not very sensitive to the exact value [@pascanu2013difficulty]. For transformers, 1.0 is a common default; GPT-3, for example, clipped the global norm at 1.0 [@brown2020gpt3]. Clipping should trigger rarely. If it fires on most steps, it's acting as a lower learning rate, and you'd do better to lower the learning rate directly.
+
+Does Adam need clipping, given that its steps are already roughly bounded? Usually it still helps. A huge gradient doesn't move the weights much on the step it arrives, but it lands in both averages. In $\mathbf{m}_t$ it keeps pushing the weights in its direction for a dozen or so steps. In $\mathbf{r}_t$ it's remembered for hundreds of steps, shrinking every update in the meantime. So large Adam runs clip too.
+
+```{python}
+#| include: false
+g_clip = torch.tensor([3.0, 4.0])
+p_clip = torch.zeros(2, requires_grad=True)
+p_clip.grad = g_clip.clone()
+norm_before = torch.nn.utils.clip_grad_norm_([p_clip], 1.0)
+assert np.isclose(norm_before.item(), 5.0) and torch.allclose(p_clip.grad, torch.tensor([0.6, 0.8]))
+p_clip.grad = g_clip.clone()
+torch.nn.utils.clip_grad_value_([p_clip], 1.0)
+assert torch.equal(p_clip.grad, torch.tensor([1.0, 1.0]))
+assert round(math.degrees(math.atan2(4, 3))) == 53 and round(math.degrees(math.atan2(1, 1))) == 45
+```
+
+### Batch size and the learning rate {#sec-dl-optimization-batch-size}
+
+Here's a situation you'll meet in practice and in interviews. You've been training with batches of 256 on one GPU. Now you have 32 GPUs, and each can process 256 examples at a time, so your batch can grow to 8,192. What should happen to the learning rate?
+
+If you leave it alone, each step averages 32 times as many examples, so its gradient is less noisy. But you also take 32 times fewer steps per epoch, and each step is no bigger than before. So an epoch moves the weights far less than it used to, and training per epoch slows to a crawl.
+
+**The linear scaling rule** says: when you multiply the batch size by $k$, multiply the learning rate by $k$ [@goyal2017accurate]. Here's the reasoning. Compare $k$ small steps with one big step that uses the same examples. Write $\mathbf{g}(\boldsymbol\theta; \mathcal{B}_j)$ for the average gradient over batch $\mathcal{B}_j$ at the point $\boldsymbol\theta$. Then $k$ small steps with batches $\mathcal{B}_0, \dots, \mathcal{B}_{k-1}$ and learning rate $\eta$ give
+
+$$
+\boldsymbol\theta_{t+k} = \boldsymbol\theta_t - \eta\sum_{j=0}^{k-1} \mathbf{g}(\boldsymbol\theta_{t+j}; \mathcal{B}_j) .
+$$
+
+One big step on all $kB$ examples together, with learning rate $k\eta$, averages the same $k$ batch gradients, but all taken at $\boldsymbol\theta_t$:
+
+$$
+\boldsymbol\theta' = \boldsymbol\theta_t - k\eta \cdot \frac{1}{k}\sum_{j=0}^{k-1} \mathbf{g}(\boldsymbol\theta_t; \mathcal{B}_j)
+= \boldsymbol\theta_t - \eta\sum_{j=0}^{k-1} \mathbf{g}(\boldsymbol\theta_t; \mathcal{B}_j) .
+$$
+
+The two match whenever $\mathbf{g}(\boldsymbol\theta_{t+j}; \mathcal{B}_j) \approx \mathbf{g}(\boldsymbol\theta_t; \mathcal{B}_j)$, that is, whenever the gradient barely changes over $k$ small steps. With the rule, Goyal and colleagues trained a ResNet-50 on ImageNet with batches of 8,192 on 256 GPUs in one hour, with the same accuracy as with batches of 256. Their learning rate was $0.1 \times B/256$, so 3.2 for the big batch. Krizhevsky had used the same rule a few years earlier, for batches of up to 1,024 [@krizhevsky2014one]. He noted that theory suggests scaling by only $\sqrt{k}$: averaging $k$ times as many examples divides the gradient's variance by $k$, and multiplying the step by $\sqrt{k}$ multiplies its variance by $k$, so the noise in each step stays the same. In his experiments, the linear rule worked better anyway.
+
+```{=latex}
+% Keep the warmup paragraph with its table: new page if < 18 lines left
+\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<18\baselineskip\newpage\fi
+```
+
+**Warmup comes with it.** The assumption that the gradient barely changes fails at the start of training, when the network is changing fast. The remedy is a gradual warmup: start at the small-batch learning rate, 0.1, and raise it a little every iteration until it reaches $k\eta$ after five epochs. Here's how much it mattered for ResNet-50 with batches of 8,192 [@goyal2017accurate]:
+
+| How the learning rate started | Top-1 error |
+|:--------------------------------------------|:---------|
+| batches of 256, no warmup (the baseline) | 23.6% |
+| batches of 8,192: 3.2 from the first step | 24.8% |
+| batches of 8,192: 0.1 for five epochs, then a jump to 3.2 | 25.9% |
+| batches of 8,192: rising gradually from 0.1 to 3.2 over five epochs | 23.7% |
+
+The gradual warmup matched the baseline. The sudden jump was worse even than no warmup at all.
+
+```{python}
+#| include: false
+assert np.isclose(0.1 * 8192 / 256, 3.2) and 8192 / 256 == 32
+```
+
+**Where the rule breaks.** It can't work forever.
+
+- **The curvature ceiling.** Our bowl showed that a step is stable only below about $2/c_{\max}$, however accurate the gradient. Once $k\eta$ passes that, training diverges. So beyond some batch size you have to stop scaling the learning rate, and from then on bigger batches no longer cut the number of steps. On ImageNet the rule stopped working past batches of about 8,000: the error rose sharply at 16,000, and far larger batches diverged [@goyal2017accurate].
+- **Diminishing returns.** With small batches, noise dominates, so doubling the batch roughly halves the number of steps you need. That's called *perfect scaling*. Past a *critical batch size*, the gradient is already accurate, curvature is the bottleneck, and doubling the batch barely reduces the steps. You can estimate where the turning point lies from the *gradient noise scale*: the total variance of the per-example gradients, divided by the squared length of their average [@mccandlish2018empirical]. Say that ratio is 100. Then batches much smaller than 100 are dominated by noise, and growing them pays off almost fully; batches much larger than 100 aren't, and growing them buys little. The ratio differs from task to task and grows during training, as the average gradient shrinks.
+- **The best learning rate doesn't follow a simple rule.** A large study across many models and datasets found perfect scaling up to a point and diminishing returns after it, with the turning point depending on the workload. The best learning rate grew with the batch size, but it didn't consistently follow the linear rule, or a square-root one [@shallue2019measuring]. The optimizer matters too: momentum, and Adam even more, keep scaling to larger batches than plain SGD does [@zhang2019algorithmic]. For Adam, a *square-root* rule, multiplying the learning rate by $\sqrt{k}$ and adjusting $\beta_1$, $\beta_2$ and $\varepsilon$ to match, is the better starting point [@malladi2022sdes]. Either way, use the rule to start the search, then retune.
+- **Generalization.** Very large batches were reported to find *sharp* minima, where the loss rises steeply nearby, and to generalize worse [@keskar2017large] (more on sharpness in @sec-dl-optimization-landscape). Much of that gap turned out to come from taking too few steps, and it largely disappears with enough steps and retuned hyperparameters [@hoffer2017train; @shallue2019measuring].
+
+You can watch the first two effects on a problem small enough to run instantly. @fig-dl-optimization-scaling trains a linear regression with 100 features by SGD for exactly one epoch, at batch sizes from 1 to 1,024, always with learning rate $0.004 \times B$.
+
+```{python}
+#| label: fig-dl-optimization-scaling
+#| echo: false
+#| fig-cap: "The linear scaling rule on least squares: one epoch of SGD over 4,096 examples with 100 features, at batch size $B$ and learning rate $0.004\\,B$. Up to a batch of about 32, the loss after one epoch is nearly the same: $k$ times fewer steps, each $k$ times longer, do the same job. Beyond that the loss creeps up, because fewer, longer steps lose ground. Past the curvature ceiling, where the learning rate exceeds $2/c_{\\max}$ (dashed line), training diverges. The dotted line is the best possible loss."
+#| fig-alt: "Line plot of the training loss after one epoch against batch size on logarithmic axes. The loss is flat at about 0.15 from batch size 1 to 32, rises slightly at 64 and 128, more at 256, and shoots off the top of the plot at 512 and 1024. A vertical dashed line near batch size 380 marks where the learning rate reaches 2 divided by the largest curvature. A dotted horizontal line near 0.12 marks the best possible loss."
+rng_ls = np.random.default_rng(0)
+X_ls = rng_ls.normal(size=(4096, 100))
+y_ls = X_ls @ (3 * rng_ls.normal(size=100) / 10) + 0.5 * rng_ls.normal(size=4096)
+c_max_ls = np.linalg.eigvalsh(X_ls.T @ X_ls / 4096).max()      # top curvature of the half-MSE
+best_ls = 0.5 * np.mean((X_ls @ np.linalg.lstsq(X_ls, y_ls, rcond=None)[0] - y_ls) ** 2)
+
+
+def one_epoch_ls(batch, lr_per_example=0.004, seed=1):
+    """Half-MSE after one epoch of SGD with lr = lr_per_example * batch (inf if it diverges)."""
+    rng_e, w = np.random.default_rng(seed), np.zeros(100)
+    order = rng_e.permutation(4096)
+    for i in range(0, 4096, batch):
+        idx = order[i:i + batch]
+        w -= lr_per_example * batch * X_ls[idx].T @ (X_ls[idx] @ w - y_ls[idx]) / len(idx)
+        if not np.all(np.abs(w) < 1e6):
+            return np.inf
+    return 0.5 * np.mean((X_ls @ w - y_ls) ** 2)
+
+
+batches_ls = 2 ** np.arange(11)
+loss_ls = np.array([one_epoch_ls(b) for b in batches_ls])
+fig, ax = plt.subplots(figsize=(4.6, 2.7))
+shown = np.where(np.isfinite(loss_ls) & (loss_ls < 1), loss_ls, 1.0)
+ax.loglog(batches_ls, shown, "o-", ms=3, color=COLORS[0])
+ax.axvline(2 / c_max_ls / 0.004, ls="--", color=COLORS[1], lw=1)
+ax.axhline(best_ls, ls=":", color="0.5", lw=1)
+ax.text(2 / c_max_ls / 0.004 / 1.1, 0.5, "learning rate\n$= 2/c_{\\max}$", fontsize=6.5, color=COLORS[1], ha="right")
+ax.text(720, 0.8, "diverged", fontsize=6.5, ha="center")
+ax.set(xlabel="batch size $B$ (learning rate $0.004\\,B$)", ylabel="loss after one epoch", ylim=(0.1, 1.05))
+plt.show()
+```
+
+```{python}
+#| include: false
+assert np.all(np.abs(loss_ls[:6] / loss_ls[0] - 1) < 0.05)                 # nearly flat up to B = 32
+assert loss_ls[8] > 1.2 * loss_ls[0] and np.isfinite(loss_ls[8])            # B = 256: worse, still finite
+assert not np.isfinite(loss_ls[9]) or loss_ls[9] > 100                     # B = 512 diverges
+assert 0.004 * 256 < 2 / c_max_ls < 0.004 * 512                            # the ceiling lies between them
+assert best_ls < loss_ls[0] < 1.4 * best_ls
+lr_ceiling = 2 / c_max_ls
+```
+
+The flat stretch is the linear scaling rule working: 32 times fewer steps, each 32 times longer, end up in almost the same place. From about 64 on, the loss creeps up as fewer, longer steps start to lose ground, the diminishing returns. And at 512 the learning rate, 2.05, has passed the curvature ceiling of $2/c_{\max} \approx$ `{python} f"{lr_ceiling:.2f}"`, so training blows up. A real network shows the same three regions, though with a critical batch size that's usually far larger and changes during training.
+
+::: {.callout-note title="Going deeper: LARS and LAMB" collapse="true"}
+At very large batch sizes, one global learning rate becomes a problem: some layers' weights are large and their gradients small, others the reverse, so a step size that's safe for one layer is too timid or too wild for another. *LARS* gives each layer its own learning rate, proportional to the ratio of the norm of the layer's weights to the norm of its gradient, so every layer's update is a similar fraction of its weights [@you2017large]. It trained ResNet-50 on ImageNet with batches of 32,000, at the cost of a little accuracy. *LAMB* applies the same layer-wise idea to Adam's update and trained BERT with very large batches in 76 minutes [@you2020large]. These are specialist tools, and even at large batches their edge is questionable: with careful tuning, plain Nesterov momentum and Adam matched or beat LARS and LAMB at the same batch sizes [@nado2021large].
+:::
+
+**Small batches are fine, too.** A bigger batch isn't automatically better. Its gradient estimate is more accurate, but the gain shrinks with the square root of the batch size, while the number of updates per epoch shrinks in proportion to it. Masters and Luschi trained image classifiers with plain SGD for a fixed number of epochs and got their best results with small batches: between 2 and 32 in most of their experiments, and 16 to 64 for a ResNet-50 on ImageNet [@masters2018revisiting]. Batch size is mostly a throughput decision: pick the largest that fits in memory and keeps the hardware busy, then retune the learning rate, and don't expect gains past the critical batch size.
+
+**Powers of two are a habit, not a rule.** You'll hear that batch sizes should be powers of two because GPUs have a power-of-two number of cores. Many don't: an NVIDIA A100 has 108 streaming multiprocessors and 6,912 FP32 cores [@nvidia2020ampere]. And even when a count is a power of two, nothing requires the batch size to match it. The real hardware facts are subtler. The matrix-multiply units (Tensor Cores) work most efficiently when matrix dimensions are multiples of 8 for 16-bit floats, or of 64 on an A100 [@nvidia2023matmul], and GPUs schedule threads in groups of 32. But the batch size is only one dimension of the many matrix multiplications in a network, and when Raschka timed training at batch sizes such as 127, 128 and 129, the differences were small [@raschka2022batchsize]. Choose a multiple of 8 if it's convenient, and otherwise don't worry about it.
+
+::: {.callout-note title="Going deeper: increase the batch instead of decaying the learning rate" collapse="true"}
+The noise in SGD's steps grows with the learning rate and shrinks with the batch size, roughly in proportion to $\eta/B$ [@smith2018dontdecay]. So dividing $\eta$ by 5 or multiplying $B$ by 5 cuts the noise by about the same factor, and instead of decaying the learning rate at some point in training, you can grow the batch there. Smith and colleagues found this reached the same accuracy with far fewer parameter updates. The total compute, measured in examples processed, stays about the same, but bigger batches run in parallel across more hardware, so the wall-clock time falls. It works only while the batch stays well below both the training-set size and the critical batch size.
+:::
+
+### Saddle points, local minima and the loss landscape {#sec-dl-optimization-landscape}
+
+People worried about local minima for decades. If the loss has many valleys, gradient descent stops in whichever one it reaches first, and that may be a poor one. The momentum picture of @fig-dl-optimization-dip, and the hope that minibatch noise shakes the weights out of bad valleys, both come from that worry. So what do the loss surfaces of real networks look like? Nobody can draw a surface in millions of dimensions, but the evidence we have points one way: bad local minima are rarer than you'd fear, and the real slowdowns come from saddle points and flat regions.
+
+**In high dimensions, saddle points outnumber minima.** A *critical point*, where the gradient is zero, is a local minimum only if the loss curves upward in *every* direction, that is, if every eigenvalue of the Hessian there is positive. In two dimensions that's an easy condition to meet. In a million dimensions, it means a million curvatures all have to be positive at once. Far more often some curve up and some curve down, which makes the point a *saddle point*. In small networks, the critical points with high loss turn out to be mostly saddles with many downhill directions, while those with low loss look like minima. That's the basis of the argument that saddle points, not local minima, are the main obstacle in high dimensions [@dauphin2014identifying].
+
+**The local minima of large networks are mostly good.** In a simplified model of a network's loss, borrowed from statistical physics, the local minima crowd into a narrow band of loss values close to the best as the network grows, and bad local minima become rare [@choromanska2015loss]. The model's assumptions are strong, so read it as a hint rather than a proof. But it matches practice: train the same large network from different random starts, and you get different weights with similar losses.
+
+**The path from start to finish is often smooth.** Evaluate the loss along the straight line from a network's initial weights to its trained weights, and for most networks it falls smoothly, with at most small bumps along the way [@goodfellow2015qualitatively]. Training still takes a winding route, but not because a high wall blocks the straight one.
+
+**Architecture shapes the landscape.** Plots of loss surfaces along carefully normalized random directions show that very deep networks without skip connections, 56 layers and more, have chaotic, rugged surfaces, and that the skip connections of residual networks (@sec-cnn) make them much smoother [@li2018visualizing]. Normalization layers help in a similar way (@sec-norm-init).
+
+**Saddles slow you down; they rarely trap you.** Gradient descent with a random start and a small enough step almost never converges to a saddle point [@lee2016gradient], because the downhill directions push it away. But near a saddle the gradient is tiny, so escaping can take a long time. On specially built functions, plain gradient descent can take exponentially long in the number of parameters [@du2017gradient], while gradient descent with a little added noise escapes efficiently [@ge2015escaping; @jin2017escape]. @fig-dl-optimization-saddle shows this on a two-parameter loss with a saddle at the origin, where the loss curves up along $\theta_1$ and down along $\theta_2$, and minima at $(0, \pm 1)$. Starting near the saddle, gradient descent first slides down to it along $\theta_1$. Then it sits on a plateau while $\theta_2$ slowly grows, and finally it drops off into a minimum. Why slowly? It's the bowl rule from @sec-dl-optimization-lr with a negative curvature: near the saddle, the curvature along $\theta_2$ is $c = -1$, so each step multiplies $\theta_2$ by $1 - \eta c = 1 + \eta$, here 1.1. Starting at $\theta_2 = 10^{-3}$, it has to grow a thousandfold, and since $1.1^{72} \approx 1000$, that takes about 72 steps. Starting at $10^{-9}$, it takes about three times as long. Starting at exactly $\theta_2 = 0$, it never leaves. A little noise in the gradient gets it out quickly from anywhere.
+
+```{python}
+#| label: fig-dl-optimization-saddle
+#| echo: false
+#| fig-cap: "Gradient descent near a saddle point, on the loss $\\frac{1}{2}\\theta_1^2 - \\frac{1}{2}\\theta_2^2 + \\frac{1}{4}\\theta_2^4$, which has a saddle at the origin (loss 0) and minima at $(0, \\pm 1)$ (loss $-\\frac{1}{4}$), with $\\eta = 0.1$ from $\\theta_1 = 1$. The plateau at loss 0 is the time spent near the saddle: it grows with how close to $\\theta_2 = 0$ the run starts, and a run that starts exactly on it never leaves. Adding a little noise to the gradient (standard deviation 0.01) escapes in about the same time from anywhere."
+#| fig-alt: "Line plot of loss against step from 0 to 300. All curves start at 0.5 and fall to about 0 within 30 steps. The curve that starts at theta 2 equal to one thousandth stays near 0 until about step 70 and then drops to minus 0.25. The curve that starts at one billionth stays near 0 until about step 215 and then drops. The curve that starts at exactly 0 stays at 0. The noisy curve starts at 0 and drops to minus 0.25 by about step 75."
+saddle_loss = lambda th: 0.5 * th[0] ** 2 - 0.5 * th[1] ** 2 + 0.25 * th[1] ** 4
+
+
+def saddle_run(theta2_start, noise=0.0, steps=300, seed=0):
+    """Loss at each step of gradient descent (optionally noisy) from (1, theta2_start)."""
+    rng_sd, th = np.random.default_rng(seed), np.array([1.0, theta2_start])
+    losses = [saddle_loss(th)]
+    for _ in range(steps):
+        grad_sd = np.array([th[0], -th[1] + th[1] ** 3]) + noise * rng_sd.normal(size=2)
+        th = th - 0.1 * grad_sd
+        losses.append(saddle_loss(th))
+    return np.array(losses)
+
+
+saddle_curves = {r"start $\theta_2 = 10^{-3}$": saddle_run(1e-3), r"start $\theta_2 = 10^{-9}$": saddle_run(1e-9),
+                 r"start $\theta_2 = 0$ exactly": saddle_run(0.0), "start $\\theta_2 = 0$, noisy gradient": saddle_run(0.0, 0.01)}
+fig, ax = plt.subplots(figsize=(4.8, 2.6))
+for (name, curve), color, style in zip(saddle_curves.items(), COLORS, ["-", "-", "--", "-"]):
+    ax.plot(curve, style, color=color, lw=1.1, label=name)
+ax.set(xlabel="step", ylabel="loss")
+ax.legend(frameon=False, fontsize=6.5, loc="center right")
+plt.show()
+```
+
+```{python}
+#| include: false
+escape = {k: int(np.argmax(v < -0.2)) if (v < -0.2).any() else None for k, v in saddle_curves.items()}
+e3, e9, e0, enoise = escape.values()
+assert 60 < e3 < 85 and 190 < e9 < 240 and e0 is None and enoise is not None and enoise < 150
+assert 900 < 1.1 ** 72 < 1100 and round(math.log(1000) / math.log(1.1)) == 72
+assert 2.6 < e9 / e3 < 3.3                                 # "about three times as long"
+assert np.isclose(saddle_loss(np.array([0.0, 1.0])), -0.25)
+```
+
+This is the honest picture for practice. A loss that sits flat for a while and then drops suddenly is often escaping a saddle region, not stuck for good. Momentum and noise help with plateaus, but the things that make the biggest difference are the ones that improve the conditioning of the problem: good initialization, normalization layers and residual connections (@sec-norm-init), plus a well-chosen learning rate and schedule.
+
+**Flat and sharp minima.** One more idea comes up in interviews. Some minima are *flat*: the loss stays low over a wide region around them. Others are *sharp*: the loss rises steeply nearby. The intuition, going back to Hochreiter and Schmidhuber [@hochreiter1997flat], is that flat minima generalize better, because a small shift between the training and test data moves you a little way across a flat region but up a steep wall at a sharp one. Keskar and colleagues tied this to batch size: in their experiments, large batches converged to sharper minima than small ones and generalized worse [@keskar2017large]. But sharpness is slippery. Dinh and colleagues showed that for ReLU networks you can rescale one layer up and the next one down, which leaves the function the network computes unchanged but makes a minimum as sharp as you like [@dinh2017sharp]. So "flat minima generalize better" holds only for measures of flatness that are chosen carefully. It's a useful intuition, not a law.
+
+### SGD with momentum vs Adam {#sec-dl-optimization-sgd-vs-adam}
+
+Adam and its AdamW variant are the most widely used optimizers in deep learning today; they're the default for transformers and large language models. But SGD with momentum hasn't disappeared, and you'll be asked when to choose it.
+
+The case for SGD is mostly about generalization. In one careful comparison, on image classification, character-level language modeling and parsing, with every optimizer tuned, the adaptive methods often reached similar or lower training loss than SGD but worse test results [@wilson2017marginal]. On CIFAR-10 image classification, for example, the test error was 7.7% for SGD and 9.6% for the best adaptive method. That became a popular rule: "SGD generalizes better". There's even a method, SWATS, that starts with Adam for its fast early progress and switches to SGD for the finish [@keskar2017improving].
+
+Three caveats keep the rule in proportion.
+
+- **Part of the gap was weight decay.** Libraries then applied weight decay to Adam as an L2 term, which, as we saw, regularizes weights with large gradients much less. Decoupling the decay, as AdamW does, closes much of the gap on image classification [@loshchilov2019adamw].
+- **It depends on the architecture.** On transformers, SGD does much worse than Adam. One explanation is that the gradient noise in attention models is heavy-tailed: occasional very large gradients that SGD handles badly and Adam's normalization tames [@zhang2020adaptive]. But the gap persists even with full-batch gradients, so noise can't be the whole story. In full batch, sign descent with momentum, which steps each parameter by the sign of its momentum, closes most of the gap, which suggests that Adam's sign-like, per-coordinate updates matter in their own right [@kunstner2023noise].
+- **Tuning matters as much as the optimizer.** Comparisons are only as good as their hyperparameter searches. Even our small sweep in @fig-dl-optimization-sweep put the three optimizers much closer to each other at their best learning rates than any one of them is to itself across learning rates.
+
+So, in practice:
+
+- **Image classification with convolutional networks:** SGD with momentum 0.9, weight decay around $10^{-4}$ to $5 \times 10^{-4}$, and a step or cosine schedule is a proven recipe, and often the best when you have a known-good one to start from. AdamW works too, and needs less tuning.
+- **Transformers, language models, most NLP:** AdamW, with warmup, cosine or linear decay, and gradient clipping.
+- **A new problem and little time to tune:** AdamW with its default betas and a learning rate around $10^{-3}$ (lower for big models) is the safest start.
+- **Memory is the bottleneck:** SGD with momentum stores one number per parameter, Adam two.
+
+## Worked example {#sec-dl-optimization-example}
+
+Let's run the update rules by hand on numbers small enough to follow, then check them against PyTorch. Take a single parameter starting at $\theta_0 = 1$, and suppose three minibatches give it the gradients
+
+$$
+g_1 = 2, \qquad g_2 = 1, \qquad g_3 = 2 .
+$$
+
+The gradient keeps pointing the same way, but its size wobbles, as minibatch gradients do. We'll ignore $\varepsilon$, which is too small to matter here. One more thing before we start: the learning rates differ. SGD and momentum get $\eta = 0.1$, while RMSProp and Adam get $\eta = 0.01$. That's deliberate. SGD's step is $\eta$ times the gradient, here about 0.1 to 0.2, while an adaptive method's step is about $\eta$ whatever the gradient, so similar step sizes need different learning rates. Read the numbers for their pattern, not as a race.
+
+**Plain SGD**, with $\eta = 0.1$, steps by $\eta g_t$: 0.2, then 0.1, then 0.2.
+
+**Momentum**, with $\eta = 0.1$ and $\beta = 0.9$ (@eq-dl-optimization-momentum):
+
+$$
+v_1 = 2, \qquad v_2 = 0.9 \times 2 + 1 = 2.8, \qquad v_3 = 0.9 \times 2.8 + 2 = 4.52 ,
+$$
+
+so the steps are $0.1 \times v_t$: 0.2, 0.28 and 0.452. The velocity is building up toward $g/(1 - \beta)$, so the steps keep growing even though the gradient doesn't.
+
+**RMSProp**, with $\eta = 0.01$ and $\beta_2 = 0.9$ (@eq-dl-optimization-rmsprop):
+
+$$
+r_1 = 0.1 \times 2^2 = 0.4, \qquad \text{step}_1 = 0.01 \times \frac{2}{\sqrt{0.4}} = 0.01 \times \frac{2}{0.632} = 0.0316 .
+$$
+
+That's $\eta/\sqrt{1 - \beta_2} = 0.01/\sqrt{0.1}$: the oversized first step from @sec-dl-optimization-adaptive. Next, $r_2 = 0.9 \times 0.4 + 0.1 \times 1^2 = 0.46$, so the second step is $0.01 \times 1/\sqrt{0.46} = 0.01 \times 1/0.678 = 0.0147$.
+
+**Adam**, with $\eta = 0.01$ and the default $\beta_1 = 0.9$ and $\beta_2 = 0.999$ (@eq-dl-optimization-adam). Step 1:
+
+$$
+m_1 = 0.1 \times 2 = 0.2, \qquad r_1 = 0.001 \times 2^2 = 0.004 .
+$$
+
+Bias correction divides by $1 - 0.9 = 0.1$ and by $1 - 0.999 = 0.001$:
+
+$$
+\hat m_1 = \frac{0.2}{0.1} = 2, \qquad \hat r_1 = \frac{0.004}{0.001} = 4, \qquad \text{step}_1 = 0.01 \times \frac{2}{\sqrt 4} = 0.01 .
+$$
+
+Exactly $\eta$, as promised. Step 2:
+
+$$
+m_2 = 0.9 \times 0.2 + 0.1 \times 1 = 0.28, \qquad \hat m_2 = \frac{0.28}{1 - 0.9^2} = \frac{0.28}{0.19} = 1.474,
+$$
+
+$$
+r_2 = 0.999 \times 0.004 + 0.001 \times 1^2 = 0.004996, \qquad \hat r_2 = \frac{0.004996}{1 - 0.999^2} = \frac{0.004996}{0.001999} = 2.499,
+$$
+
+so the step is $0.01 \times 1.474/\sqrt{2.499} = 0.01 \times 1.474/1.581 = 0.0093$. Notice what the corrected averages are. $\hat m_2 = 1.474$ is a weighted average of the two gradients, 2 and 1, that leans toward the newer one. $\hat r_2 = 2.499$ is an almost equal-weighted average of their squares, 4 and 1, because $\beta_2$ is so close to 1. Adam's step stays close to $\eta$ whether the gradient is 2 or 1.
+
+**Adam without bias correction** would step by $0.01 \times m_1/\sqrt{r_1} = 0.01 \times 0.2/\sqrt{0.004} = 0.01 \times 0.2/0.0632 = 0.0316$ at step 1, about 3.2 times too far, and the factor grows over the next steps, as @fig-dl-optimization-bias showed.
+
+**AdamW**, with $\lambda = 0.1$, first shrinks the weight by $\eta\lambda\theta_0 = 0.01 \times 0.1 \times 1 = 0.001$ and then takes the same Adam step, so its first step is $0.001 + 0.01 = 0.011$. Adam with an L2 penalty of the same $\lambda$ does something surprising at step 1: it adds $\lambda\theta_0 = 0.1$ to the gradient, making it 2.1, and Adam's first step is $\eta\operatorname{sign}(2.1) = 0.01$, exactly as without any penalty. The decay vanished into Adam's normalization.
+
+Here's the whole table, computed by PyTorch's own optimizers. The code feeds each optimizer the three gradients directly, by setting `.grad` by hand instead of calling `backward()`, and records how far the parameter moved:
+
+```{python}
+#| label: dl-optimization-example
+from torch import optim
+
+
+def torch_steps(make_opt, grads=(2.0, 1.0, 2.0)):
+    """Feed fixed gradients to a torch optimizer; return its steps."""
+    theta = torch.ones(1, dtype=torch.float64, requires_grad=True)
+    opt = make_opt([theta])
+    steps = []
+    for g in grads:
+        before = theta.item()
+        # Set the gradient by hand instead of calling backward()
+        theta.grad = torch.tensor([g], dtype=torch.float64)
+        opt.step()
+        steps.append(before - theta.item())
+    return steps
+
+
+table = {
+    "SGD": torch_steps(lambda p: optim.SGD(p, lr=0.1)),
+    "momentum": torch_steps(
+        lambda p: optim.SGD(p, lr=0.1, momentum=0.9)),
+    "RMSProp": torch_steps(
+        lambda p: optim.RMSprop(p, lr=0.01, alpha=0.9)),
+    "Adam": torch_steps(lambda p: optim.Adam(p, lr=0.01)),
+    "AdamW": torch_steps(
+        lambda p: optim.AdamW(p, lr=0.01, weight_decay=0.1)),
+    "Adam + L2": torch_steps(
+        lambda p: optim.Adam(p, lr=0.01, weight_decay=0.1)),
+}
+print("step:      " + "".join(f"{t:>9d}" for t in (1, 2, 3)))
+for name, steps in table.items():
+    print(f"{name:10s} " + "".join(f"{s:9.4f}" for s in steps))
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(table["SGD"], [0.2, 0.1, 0.2], atol=1e-12)
+np.testing.assert_allclose(table["momentum"], [0.2, 0.28, 0.452], atol=1e-12)
+np.testing.assert_allclose(table["RMSProp"][:2], [0.01 * 2 / math.sqrt(0.4), 0.01 / math.sqrt(0.46)], rtol=1e-7)
+assert round(table["RMSProp"][0], 4) == 0.0316 and round(table["RMSProp"][1], 4) == 0.0147
+assert round(math.sqrt(0.4), 3) == 0.632 and round(math.sqrt(0.46), 3) == 0.678
+m2_hat, r2_hat = 0.28 / 0.19, 0.004996 / 0.001999
+assert round(m2_hat, 3) == 1.474 and round(r2_hat, 3) == 2.499 and round(math.sqrt(r2_hat), 3) == 1.581
+np.testing.assert_allclose(table["Adam"][:2], [0.01, 0.01 * m2_hat / math.sqrt(r2_hat)], rtol=1e-6)
+assert round(table["Adam"][1], 4) == 0.0093
+assert round(0.01 * 0.2 / math.sqrt(0.004), 4) == 0.0316 and round(math.sqrt(0.004), 4) == 0.0632
+np.testing.assert_allclose(table["AdamW"][0], 0.011, rtol=1e-6)
+np.testing.assert_allclose(table["Adam + L2"][0], 0.01, rtol=1e-6)
+assert all(0.009 < s < 0.0101 for s in table["Adam"])              # Adam's steps stay near eta
+```
+
+The momentum column grows, the Adam column stays near $\eta = 0.01$, and the AdamW column is Adam's plus about $0.001$, the decay of a weight near 1. Every number matches the hand calculation.
+
+## In code {#sec-dl-optimization-code}
+
+### The optimizers from scratch
+
+Here are the update rules of this chapter as small NumPy classes, the version you might write in an interview. Each one keeps its own state and has a `step` method that takes the current parameters and their gradient and returns the new parameters. First SGD, with optional momentum (@eq-dl-optimization-momentum), and RMSProp (@eq-dl-optimization-rmsprop):
+
+```{python}
+#| label: dl-optimization-scratch-sgd
+class SGD:
+    """SGD with optional heavy-ball or Nesterov momentum."""
+
+    def __init__(self, lr, momentum=0.0, nesterov=False):
+        self.lr, self.beta, self.nesterov = lr, momentum, nesterov
+        self.v = None                  # the velocity, created on step 1
+
+    def step(self, theta, g):
+        """Take one step from theta, given its gradient g."""
+        if self.beta:
+            # v_t = beta * v_{t-1} + g_t, with v_1 = g_1
+            self.v = g if self.v is None else self.beta * self.v + g
+            if self.nesterov:
+                g = g + self.beta * self.v    # push with the new v
+            else:
+                g = self.v
+        return theta - self.lr * g
+
+
+class RMSProp:
+    """RMSProp: divide each step by the RMS of recent gradients."""
+
+    def __init__(self, lr=0.01, beta2=0.99, eps=1e-8):
+        self.lr, self.beta2, self.eps = lr, beta2, eps
+        self.r = 0.0                   # EMA of the squared gradients
+
+    def step(self, theta, g):
+        """Take one step from theta, given its gradient g."""
+        self.r = self.beta2 * self.r + (1 - self.beta2) * g ** 2
+        return theta - self.lr * g / (np.sqrt(self.r) + self.eps)
+```
+
+Then Adam (@eq-dl-optimization-adam), with a switch between an L2 penalty and AdamW's decoupled weight decay (@eq-dl-optimization-adamw):
+
+```{python}
+#| label: dl-optimization-scratch-adam
+class Adam:
+    """Adam; weight decay is L2 by default, AdamW if decoupled."""
+
+    def __init__(self, lr=1e-3, betas=(0.9, 0.999), eps=1e-8,
+                 weight_decay=0.0, decoupled=False):
+        self.lr, (self.b1, self.b2), self.eps = lr, betas, eps
+        self.wd, self.decoupled = weight_decay, decoupled
+        self.m = self.r = 0.0          # the two moving averages
+        self.t = 0                     # steps taken so far
+
+    def step(self, theta, g):
+        """Take one step from theta, given its gradient g."""
+        self.t += 1
+        if self.decoupled:             # AdamW: shrink the weights
+            theta = theta * (1 - self.lr * self.wd)
+        else:                          # L2: the penalty joins g
+            g = g + self.wd * theta
+        self.m = self.b1 * self.m + (1 - self.b1) * g
+        self.r = self.b2 * self.r + (1 - self.b2) * g ** 2
+        # Bias correction: divide by the weight given to real data
+        m_hat = self.m / (1 - self.b1 ** self.t)
+        r_hat = self.r / (1 - self.b2 ** self.t)
+        return theta - self.lr * m_hat / (np.sqrt(r_hat) + self.eps)
+```
+
+To try them, we need a test function. The *Rosenbrock function* is the classic one: $f(x, y) = (1 - x)^2 + 100\,(y - x^2)^2$. Its minimum is at $(1, 1)$, at the bottom of a long, curved, banana-shaped valley with steep walls: the canyon from the intuition, but bent.
+
+```{python}
+#| label: dl-optimization-rosenbrock
+def rosenbrock_grad(theta):
+    """Gradient of (1 - x)^2 + 100 (y - x^2)^2 at theta = (x, y)."""
+    x, y = theta
+    return np.array([-2 * (1 - x) - 400 * x * (y - x ** 2),
+                     200 * (y - x ** 2)])
+
+
+def run(opt, start=(-1.5, 2.0), steps=1000):
+    """Minimize the Rosenbrock function; return every iterate."""
+    theta = np.array(start)
+    path = [theta]
+    for _ in range(steps):
+        theta = opt.step(theta, rosenbrock_grad(theta))
+        path.append(theta)
+    return np.array(path)
+```
+
+Now the check that matters: do these classes take the same steps as PyTorch's optimizers? The function below runs the same descent with a `torch.optim` optimizer, letting PyTorch compute the gradient by backpropagation, in 64-bit floats so that rounding doesn't get in the way:
+
+```{python}
+#| label: dl-optimization-vs-torch
+def run_torch(make_opt, start=(-1.5, 2.0), steps=200):
+    """The same descent with a torch.optim optimizer."""
+    theta = torch.tensor(start, dtype=torch.float64,
+                         requires_grad=True)
+    opt = make_opt([theta])
+    path = [theta.detach().numpy().copy()]
+    for _ in range(steps):
+        x, y = theta
+        loss = (1 - x) ** 2 + 100 * (y - x ** 2) ** 2
+        opt.zero_grad()
+        loss.backward()                # PyTorch computes the gradient
+        opt.step()
+        path.append(theta.detach().numpy().copy())
+    return np.array(path)
+
+
+pairs = {                              # ours, then PyTorch's
+    "SGD": (SGD(1e-3), lambda p: optim.SGD(p, lr=1e-3)),
+    "momentum": (SGD(1e-3, 0.9),
+                 lambda p: optim.SGD(p, lr=1e-3, momentum=0.9)),
+    "Nesterov": (SGD(1e-3, 0.9, nesterov=True),
+                 lambda p: optim.SGD(p, lr=1e-3, momentum=0.9,
+                                     nesterov=True)),
+    "RMSProp": (RMSProp(1e-2), lambda p: optim.RMSprop(p, lr=1e-2)),
+    "Adam": (Adam(5e-2), lambda p: optim.Adam(p, lr=5e-2)),
+    "Adam + L2": (Adam(5e-2, weight_decay=0.1),
+                  lambda p: optim.Adam(p, lr=5e-2, weight_decay=0.1)),
+    "AdamW": (Adam(5e-2, weight_decay=0.1, decoupled=True),
+              lambda p: optim.AdamW(p, lr=5e-2, weight_decay=0.1)),
+}
+for name, (ours, theirs) in pairs.items():
+    gap = np.abs(run(ours, steps=200) - run_torch(theirs)).max()
+    print(f"{name:10s} largest difference in 200 steps: {gap:.0e}")
+```
+
+```{python}
+#| include: false
+fresh_pairs = {
+    "SGD": (lambda: SGD(1e-3), lambda p: optim.SGD(p, lr=1e-3)),
+    "momentum": (lambda: SGD(1e-3, 0.9), lambda p: optim.SGD(p, lr=1e-3, momentum=0.9)),
+    "Nesterov": (lambda: SGD(1e-3, 0.9, nesterov=True),
+                 lambda p: optim.SGD(p, lr=1e-3, momentum=0.9, nesterov=True)),
+    "RMSProp": (lambda: RMSProp(1e-2), lambda p: optim.RMSprop(p, lr=1e-2)),
+    "Adam": (lambda: Adam(5e-2), lambda p: optim.Adam(p, lr=5e-2)),
+    "Adam + L2": (lambda: Adam(5e-2, weight_decay=0.1), lambda p: optim.Adam(p, lr=5e-2, weight_decay=0.1)),
+    "AdamW": (lambda: Adam(5e-2, weight_decay=0.1, decoupled=True),
+              lambda p: optim.AdamW(p, lr=5e-2, weight_decay=0.1))}
+gaps_vs_torch = {name: np.abs(run(ours(), steps=200) - run_torch(theirs)).max()
+                 for name, (ours, theirs) in fresh_pairs.items()}
+assert len(gaps_vs_torch) == 7
+assert max(gaps_vs_torch.values()) < 1e-10
+```
+
+All seven agree with PyTorch to within rounding error, about $10^{-15}$. They agree for much longer than 200 steps, too, with one exception. RMSProp, which has no momentum, ends up bouncing back and forth across the narrow valley floor, and there the last-digit differences between the two implementations eventually grow. Writing an optimizer yourself and checking it against the library like this is a good way to make sure you know its update rule exactly.
+
+@fig-dl-optimization-trajectories shows where four of them go in 1,000 steps.
+
+```{python}
+#| label: fig-dl-optimization-trajectories
+#| echo: false
+#| fig-cap: "One thousand steps of four optimizers on the Rosenbrock function from $(-1.5, 2)$, run with the from-scratch classes above. The cross marks the minimum at $(1, 1)$; the dashed curve is the floor of the valley, $y = x^2$. Each optimizer has a learning rate roughly tuned for this problem (in the panel titles); the dots mark every 50th step. Plain SGD creeps along the floor; momentum and Adam follow it around the bend to the minimum; RMSProp lags behind."
+#| fig-alt: "Four contour plots of a curved, banana-shaped valley running from the upper left, through the origin, to a cross at 1, 1. In each, a path starts at the upper left. SGD's path drops into the valley and stops near minus 0.7, 0.45, far from the cross. Momentum's path drops in, follows the valley around the bend and ends next to the cross. RMSProp's path follows the valley and stops short, near 0.8, 0.65. Adam's path follows the valley smoothly and ends almost on the cross."
+traj_specs = {"SGD, lr 0.001": SGD(1e-3), "momentum 0.9, lr 0.001": SGD(1e-3, 0.9),
+              "RMSProp, lr 0.01": RMSProp(1e-2), "Adam, lr 0.05": Adam(5e-2)}
+traj = {name: run(opt) for name, opt in traj_specs.items()}
+fig, axes = plt.subplots(2, 2, figsize=(6.4, 5.0), sharex=True, sharey=True)
+xg, yg = np.meshgrid(np.linspace(-2, 2, 300), np.linspace(-1, 3, 300))
+rosen_grid = (1 - xg) ** 2 + 100 * (yg - xg ** 2) ** 2
+for ax, (name, path), color in zip(axes.ravel(), traj.items(), COLORS):
+    ax.contour(xg, yg, rosen_grid, levels=np.logspace(-1, 3, 9), colors="0.8", linewidths=0.5)
+    ax.plot(np.linspace(-2, 2, 100), np.linspace(-2, 2, 100) ** 2, "--", color="0.6", lw=0.6)
+    ax.plot(path[:, 0], path[:, 1], "-", lw=0.7, color=color)
+    ax.plot(path[::50, 0], path[::50, 1], "o", ms=2, color=color)
+    ax.plot(1, 1, "x", color="black", ms=6)
+    dist = np.linalg.norm(path[-1] - 1)
+    ax.set_title(f"{name}\nends {dist:.2g} from (1, 1)", fontsize=7.5)
+    ax.set(xlim=(-2, 2), ylim=(-1, 3))
+for ax in axes[1]:
+    ax.set_xlabel("$x$")
+for ax in axes[:, 0]:
+    ax.set_ylabel("$y$")
+plt.show()
+```
+
+```{python}
+#| include: false
+traj_dist = {name: np.linalg.norm(path[-1] - 1) for name, path in traj.items()}
+d_sgd, d_mom, d_rms, d_adam = traj_dist.values()
+assert d_sgd > 1.0 and d_mom < 0.05 and 0.1 < d_rms < 1.0 and d_adam < 0.1 and d_rms > 4 * max(d_mom, d_adam)
+floor_flips = {name: int(np.sum(np.diff(np.sign(path[:, 1] - path[:, 0] ** 2)) != 0)) for name, path in traj.items()}
+sgd_flips, rms_flips = floor_flips["SGD, lr 0.001"], floor_flips["RMSProp, lr 0.01"]
+assert rms_flips > 5 * max(sgd_flips, 10)                       # RMSProp zigzags across the floor
+assert np.abs(traj["RMSProp, lr 0.01"][500:, 1] - traj["RMSProp, lr 0.01"][500:, 0] ** 2).max() < 0.1   # in tiny steps
+```
+
+Plain SGD has the hardest time. At the starting point the curvature across the valley is about 2,100, so by the bowl argument the learning rate must stay below about $2/2100 \approx 0.00095$. SGD's 0.001 is right at that edge, and it survives only because the curvature falls as soon as it leaves the start. With that learning rate it creeps along the floor and is still `{python} f"{d_sgd:.1f}"` from the minimum after 1,000 steps. Momentum with the same learning rate builds up speed along the floor and ends `{python} f"{d_mom:.2f}"` away. (It can afford the same learning rate as SGD because its range of stable learning rates is wider, as the box on the best momentum for a bowl showed.) Adam, which combines momentum with RMSProp's scaling, also gets close, `{python} f"{d_adam:.2f}"` away. RMSProp ends `{python} f"{d_rms:.2f}"` away. It looks smooth at this scale, but it isn't: it crosses the valley floor `{python} rms_flips` times in 1,000 steps, against `{python} sgd_flips` for SGD, in back-and-forth steps too small to see. Why does it do so much worse here than in the canyon of @fig-dl-optimization-ravine? There, the steep and gentle directions lined up with the two coordinates, which is the best case for scaling each coordinate separately. Here the valley curves, so neither coordinate points along the floor, and without momentum nothing averages the back-and-forth away. These learning rates were picked roughly by hand for this one function, so don't read the figure as a ranking; read it as a picture of how each update rule moves.
+
+```{python}
+#| include: false
+rosen_hess_start = np.array([[2 - 400 * (2.0 - 3 * 1.5 ** 2), 400 * 1.5], [400 * 1.5, 200]])
+curv_start = np.linalg.eigvalsh(rosen_hess_start).max()
+assert round(curv_start, -2) == 2100 and round(2 / curv_start, 5) == 0.00096
+```
+
+### A small network, trained four ways
+
+Now a real, if tiny, neural network in PyTorch: a classifier for the two interleaved half-moons that scikit-learn can generate, with two hidden layers of 64 units. The training function is the standard PyTorch loop, with minibatches of 32 reshuffled every epoch:
+
+```{python}
+#| label: dl-optimization-train
+def make_data(seed=0):
+    """Two noisy half-moons: 800 training and 200 test points."""
+    X, y = make_moons(n_samples=1000, noise=0.25, random_state=seed)
+    # Standardize with the training rows' statistics only
+    X = (X - X[:800].mean(axis=0)) / X[:800].std(axis=0)
+    X, y = torch.tensor(X, dtype=torch.float32), torch.tensor(y)
+    return X[:800], y[:800], X[800:], y[800:]
+
+
+def make_model(seed=0):
+    """An MLP with 2 inputs, two hidden layers of 64, 2 logits."""
+    torch.manual_seed(seed)            # same initial weights each time
+    return torch.nn.Sequential(
+        torch.nn.Linear(2, 64), torch.nn.ReLU(),
+        torch.nn.Linear(64, 64), torch.nn.ReLU(),
+        torch.nn.Linear(64, 2))
+
+
+def train(make_opt, epochs=30, batch_size=32, seed=0):
+    """Train with minibatches; return the loss after each epoch."""
+    X_tr, y_tr, _, _ = make_data(seed)
+    model = make_model(seed)
+    optimizer = make_opt(model.parameters())
+    gen = torch.Generator().manual_seed(seed)     # for shuffling
+    losses = []
+    for epoch in range(epochs):
+        model.train()
+        order = torch.randperm(len(y_tr), generator=gen)
+        for start in range(0, len(y_tr), batch_size):
+            idx = order[start:start + batch_size]
+            loss = F.cross_entropy(model(X_tr[idx]), y_tr[idx])
+            optimizer.zero_grad()      # clear the old gradients
+            loss.backward()            # compute new ones
+            optimizer.step()           # update the weights
+        model.eval()
+        with torch.no_grad():          # full training loss, no update
+            losses.append(F.cross_entropy(model(X_tr), y_tr).item())
+    return losses
+```
+
+Let's train the same network, from the same initial weights, with four optimizer settings. Plain SGD gets two learning rates, 0.05 and ten times that:
+
+```{python}
+#| label: dl-optimization-four-ways
+settings = {
+    "SGD, lr 0.05": lambda p: optim.SGD(p, lr=0.05),
+    "SGD, lr 0.5": lambda p: optim.SGD(p, lr=0.5),
+    "momentum 0.9, lr 0.05":
+        lambda p: optim.SGD(p, lr=0.05, momentum=0.9),
+    "Adam, lr 0.001": lambda p: optim.Adam(p, lr=1e-3),
+}
+curves = {name: train(make) for name, make in settings.items()}
+for name, losses in curves.items():
+    print(f"{name:22s} loss after 5 epochs {losses[4]:.3f}, "
+          f"after 30 epochs {losses[-1]:.3f}")
+```
+
+```{python}
+#| include: false
+c_sgd, c_sgd10, c_mom, c_adam = (np.array(c) for c in curves.values())
+assert c_sgd[4] > 1.1 * max(c_mom[4], c_adam[4], c_sgd10[4])           # plain SGD at 0.05 lags early
+assert c_sgd[-1] > max(c_mom[-1], c_adam[-1])
+gap_10x = np.abs(c_sgd10[4:] - c_mom[4:]) / c_mom[4:]
+assert np.median(gap_10x) < 0.2                                      # SGD at 10x lr tracks momentum
+```
+
+Three things stand out. Plain SGD at 0.05 lags behind the others. Adam with its default learning rate does well with no tuning at all. And the most instructive one: plain SGD with a learning rate of 0.5 tracks momentum with a learning rate of 0.05 closely. That's the effective learning rate $\eta/(1 - \beta)$ at work: with $\beta = 0.9$, momentum's 0.05 behaves like 0.5. On a problem this well conditioned, a lot of momentum's benefit is a larger effective step. Its extra advantage shows on badly conditioned problems like the Rosenbrock valley, where plain SGD can't raise its learning rate without blowing up across the steep direction.
+
+### The learning rate matters most
+
+How much does the optimizer matter, compared with its learning rate? Let's train each of three optimizers for 10 epochs at nine learning rates from $10^{-4}$ to 1:
+
+```{python}
+#| label: dl-optimization-sweep
+lr_grid = [1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1, 3e-1, 1.0]
+families = {
+    "SGD": lambda lr: lambda p: optim.SGD(p, lr=lr),
+    "momentum 0.9":
+        lambda lr: lambda p: optim.SGD(p, lr=lr, momentum=0.9),
+    "Adam": lambda lr: lambda p: optim.Adam(p, lr=lr),
+}
+sweep = {name: [train(family(lr), epochs=10)[-1] for lr in lr_grid]
+         for name, family in families.items()}
+for name, final in sweep.items():
+    best = int(np.nanargmin(final))    # nan: the run blew up
+    print(f"{name:13s} best lr {lr_grid[best]:g}, "
+          f"loss {final[best]:.3f}")
+```
+
+```{python}
+#| label: fig-dl-optimization-sweep
+#| echo: false
+#| fig-cap: "Training loss after 10 epochs on the half-moons network, for three optimizers at nine learning rates (log scale). Each optimizer has a sweet spot, and the best losses are similar. Momentum's curve sits about a factor of 10 to the left of plain SGD's, as the effective learning rate $\\eta/(1 - \\beta)$ predicts, and it turns up sharply at the largest learning rates. Adam does well from about $10^{-3}$ to $10^{-2}$ and is the least hurt by a learning rate that's too small."
+#| fig-alt: "Line plot of training loss after 10 epochs against learning rate from 0.0001 to 1 on a logarithmic axis, for three optimizers. SGD's curve falls from about 0.7 at the smallest learning rates to its lowest values, around 0.15, at 0.3 to 1. Momentum's curve has the same shape shifted to the left: it reaches its lowest values around 0.03 to 0.1 and rises steeply at 1. Adam's curve starts lowest, near 0.4, stays near its minimum, around 0.14, over a wide middle range, and rises at the largest learning rates."
+fig, ax = plt.subplots(figsize=(4.6, 2.8))
+for (name, final), color, marker in zip(sweep.items(), COLORS, "os^"):
+    ax.semilogx(lr_grid, final, marker + "-", ms=3, color=color, label=name)
+ax.set(xlabel="learning rate", ylabel="training loss after 10 epochs")
+ax.legend(frameon=False)
+plt.show()
+```
+
+```{python}
+#| include: false
+best_loss = {k: np.nanmin(v) for k, v in sweep.items()}
+best_lr = {k: lr_grid[int(np.nanargmin(v))] for k, v in sweep.items()}
+spread_best = max(best_loss.values()) - min(best_loss.values())
+range_each = min(np.nanmax(v) - np.nanmin(v) for v in sweep.values())
+assert spread_best < 0.5 * range_each                    # optimizers differ less than learning rates do
+for name, final in sweep.items():
+    assert final[0] > 1.8 * np.nanmin(final)                               # too small a learning rate is costly
+# Momentum's curve is SGD's shifted left by about 10x (two grid steps of sqrt(10)): compare where
+# each curve first falls halfway from its starting loss to its best.
+halfway = {k: int(np.argmax(np.array(v) < (v[0] + best_loss[k]) / 2)) for k, v in sweep.items()}
+assert 1 <= halfway["SGD"] - halfway["momentum 0.9"] <= 3
+mom_at_1 = sweep["momentum 0.9"][-1]
+assert not np.isfinite(mom_at_1) or mom_at_1 > 2 * best_loss["momentum 0.9"]     # momentum blows up at lr = 1
+assert 1e-3 <= best_lr["Adam"] <= 0.1
+assert all(sweep["Adam"][i] < 1.6 * best_loss["Adam"] for i in (2, 3, 4))      # Adam does well from 1e-3 to 1e-2
+assert sweep["Adam"][0] < 0.75 * min(sweep["SGD"][0], sweep["momentum 0.9"][0])  # least hurt by a tiny lr
+```
+
+@fig-dl-optimization-sweep makes the chapter's central practical point. Every optimizer has a range of learning rates where it works and ranges where it doesn't, and Adam is the least hurt by a learning rate that's too small. At their best, the three end up in the same neighborhood, `{python} ", ".join(f"{best_loss[k]:.3f}" for k in sweep)` for SGD, momentum and Adam: a much smaller spread than between a good and a bad learning rate for any one of them. A well-tuned learning rate matters far more than the choice among them. The figure also shows the effective learning rate again. On the falling, left-hand side of the curves, momentum reaches each level of loss at a learning rate about 10 times smaller than plain SGD does: its curve is SGD's, shifted a factor of 10 to the left. (Near the bottom the curves are flat, so the single best grid point can land anywhere on the flat stretch; that's why the printed best learning rates needn't be exactly 10 apart.)
+
+### Learning-rate schedulers in PyTorch
+
+PyTorch's schedulers live in `torch.optim.lr_scheduler`. A scheduler wraps an optimizer and changes its learning rate each time you call its `step()` method. Here's the standard loop with step decay, halving every 10 epochs:
+
+```{python}
+#| label: dl-optimization-scheduler-loop
+X_tr, y_tr, _, _ = make_data()
+model = make_model()
+optimizer = optim.SGD(model.parameters(), lr=0.1, momentum=0.9)
+scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=10,
+                                      gamma=0.5)
+for epoch in range(25):
+    if epoch in (0, 9, 10, 19, 20):
+        lr_now = optimizer.param_groups[0]["lr"]
+        print(f"epoch {epoch:2d} trains with lr = {lr_now:g}")
+    model.train()                  # every epoch, in case of eval()
+    for start in range(0, 800, 32):  # (no shuffling, to keep it short)
+        xb, yb = X_tr[start:start + 32], y_tr[start:start + 32]
+        loss = F.cross_entropy(model(xb), yb)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()           # first update the weights...
+    scheduler.step()               # ...then move to the next epoch's lr
+```
+
+Two details in that loop are easy to get wrong. The first is `optimizer.step()`. Leave it out, and the weights never change. Call it after `scheduler.step()` instead of before, and the schedule skips its first value; since version 1.1, PyTorch warns when that happens. The second is where `scheduler.step()` goes. Here it runs once per epoch, so every scheduler argument counts epochs. Schedulers meant to change the learning rate within an epoch, such as warmup or `OneCycleLR`, are stepped after every batch instead, and their arguments count batches.
+
+That per-epoch stepping makes one scheduler a trap. `ExponentialLR(optimizer, gamma)` multiplies the learning rate by `gamma` at every step, so `gamma=0.1` stepped once per epoch divides it by 10 every epoch:
+
+```{python}
+#| label: dl-optimization-exponential-trap
+opt_demo = optim.SGD(make_model().parameters(), lr=0.1)
+too_fast = optim.lr_scheduler.ExponentialLR(opt_demo, gamma=0.1)
+lrs = []
+for epoch in range(6):
+    lrs.append(opt_demo.param_groups[0]["lr"])
+    opt_demo.step()                # (gradients omitted in this demo)
+    too_fast.step()
+print(" -> ".join(f"{lr:.0e}" for lr in lrs))
+```
+
+After five epochs the learning rate is $10^{-6}$, and training has effectively stopped. A per-epoch exponential decay needs a `gamma` close to 1, such as 0.95, and "divide by 10 every 10 epochs" is `StepLR(optimizer, step_size=10, gamma=0.1)`.
+
+```{python}
+#| include: false
+np.testing.assert_allclose(lrs, [0.1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6], rtol=1e-12)
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    opt_w = optim.SGD(make_model().parameters(), lr=0.1)
+    optim.lr_scheduler.StepLR(opt_w, step_size=10).step()      # scheduler before optimizer
+assert any("optimizer.step()" in str(w.message) and "1.1.0" in str(w.message) for w in caught)
+```
+
+For any schedule PyTorch doesn't have built in, `LambdaLR` takes a function from the step number to a multiplier of the starting learning rate. (In such a function, use `math.exp` and `math.cos` for plain Python numbers; `torch.exp` expects a tensor.) Here's linear warmup over 500 steps followed by cosine decay to zero (@eq-dl-optimization-cosine), stepped once per batch:
+
+```{python}
+#| label: dl-optimization-warmup-cosine
+def warmup_cosine(step, warmup=500, total=10_000):
+    """Multiplier of the peak lr: linear warmup, then cosine."""
+    if step < warmup:
+        return (step + 1) / warmup     # 1/500, 2/500, ..., 1
+    progress = (step - warmup) / (total - warmup)    # 0 to 1
+    return 0.5 * (1 + math.cos(math.pi * progress))
+
+
+opt_wc = optim.AdamW(make_model().parameters(), lr=3e-4)
+sched_wc = optim.lr_scheduler.LambdaLR(opt_wc, warmup_cosine)
+wc_lrs = []
+for step in range(10_000):
+    wc_lrs.append(opt_wc.param_groups[0]["lr"])
+    opt_wc.step()                  # (a real loop would train here)
+    sched_wc.step()                # once per batch
+for step in [0, 249, 499, 5250, 9999]:
+    print(f"step {step:5d}: lr = {wc_lrs[step]:.2e}")
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose(wc_lrs, [3e-4 * warmup_cosine(k) for k in range(10_000)], rtol=1e-9)
+np.testing.assert_allclose(wc_lrs[499], 3e-4)
+np.testing.assert_allclose(wc_lrs[5250], 1.5e-4, rtol=1e-9)
+assert np.isclose(wc_lrs[0], 3e-4 / 500) and wc_lrs[-1] < 1e-10
+```
+
+The same thing can be built from PyTorch's pieces, `SequentialLR(optimizer, [LinearLR(...), CosineAnnealingLR(...)], milestones=[...])`, which is how the right panel of @fig-dl-optimization-schedules was made. And if you need to set the learning rate by hand, for example in your own range test, assign to `group["lr"]` for each `group` in `optimizer.param_groups`; that's all a scheduler does.
+
+### Parameter groups: no weight decay on biases and norms
+
+`optimizer.param_groups` is also how you give different parameters different settings. A common use is to exempt biases and normalization parameters from weight decay. They're all vectors, while the weight matrices are two-dimensional or more, so the number of dimensions sorts them:
+
+```{python}
+#| label: dl-optimization-param-groups
+net = torch.nn.Sequential(torch.nn.Linear(10, 32),
+                          torch.nn.LayerNorm(32), torch.nn.ReLU(),
+                          torch.nn.Linear(32, 2))
+decay, no_decay, names = [], [], {0.1: [], 0.0: []}
+for name, param in net.named_parameters():
+    # matrices get weight decay; vectors (biases, norms) don't
+    wd = 0.1 if param.ndim >= 2 else 0.0
+    (decay if wd else no_decay).append(param)
+    names[wd].append(name)
+optimizer = optim.AdamW([{"params": decay, "weight_decay": 0.1},
+                         {"params": no_decay, "weight_decay": 0.0}],
+                        lr=3e-4)
+for wd, group_names in names.items():
+    print(f"weight_decay {wd}: {', '.join(group_names)}")
+```
+
+`1.weight` is the LayerNorm's gain, a vector, so it lands in the no-decay group along with the biases. The same mechanism gives a pretrained backbone a smaller learning rate than a freshly added head when you fine-tune.
+
+### Checkpoints: saving, and resuming exactly
+
+Long runs get interrupted: a machine fails, a cloud instance is preempted, a job hits its time limit. So you save *checkpoints*, snapshots from which training can resume. What goes in one? More than the weights:
+
+- `model.state_dict()`: every learnable parameter, plus the model's persistent *buffers*, the non-learnable state such as BatchNorm's running mean and variance. It doesn't contain the architecture, which is why you must build the model in code before loading it.
+- `optimizer.state_dict()`: the optimizer's per-parameter state (momentum buffers, Adam's `exp_avg` and `exp_avg_sq`, and Adam's step count) and its settings, such as the current learning rate and betas.
+- `scheduler.state_dict()`: where the schedule is.
+- The epoch, and the random-number generators' states, if you want the resumed run to draw the same batches as an uninterrupted one would.
+
+The usual way is to save them all in one dictionary. The code below uses an in-memory buffer so that this chapter writes no files; with a real file you'd pass a path such as `"ckpt.pt"` instead:
+
+```{python}
+#| label: dl-optimization-checkpoint
+def one_epoch(model, optimizer, scheduler, X, y):
+    """One epoch of AdamW on shuffled batches of 32."""
+    order = torch.randperm(len(y))     # uses the global generator
+    for start in range(0, len(y), 32):
+        idx = order[start:start + 32]
+        loss = F.cross_entropy(model(X[idx]), y[idx])
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    scheduler.step()
+
+
+def fresh_run():
+    """A model, optimizer and scheduler in their starting state."""
+    model = make_model(seed=1)
+    optimizer = optim.AdamW(model.parameters(), lr=1e-2)
+    scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, 6)
+    return model, optimizer, scheduler
+
+
+# fresh_run() calls make_model(seed=1), which also seeds the global
+# generator, so both runs start from the same state
+model, optimizer, scheduler = fresh_run()      # run 1: six epochs
+for epoch in range(6):
+    one_epoch(model, optimizer, scheduler, X_tr, y_tr)
+straight = [p.detach().clone() for p in model.parameters()]
+```
+
+Now run 2: the same training, interrupted after three epochs. We save a checkpoint, throw everything away, rebuild fresh objects as a new process would, load the checkpoint and finish the run:
+
+```{python}
+#| label: dl-optimization-resume
+model, optimizer, scheduler = fresh_run()      # run 2: three, then save
+for epoch in range(3):
+    one_epoch(model, optimizer, scheduler, X_tr, y_tr)
+buffer = io.BytesIO()                  # stands in for "ckpt.pt"
+torch.save({"epoch": 3, "model": model.state_dict(),
+            "optimizer": optimizer.state_dict(),
+            "scheduler": scheduler.state_dict(),
+            "rng": torch.get_rng_state()}, buffer)
+
+model, optimizer, scheduler = fresh_run()    # e.g. a new process
+buffer.seek(0)
+ckpt = torch.load(buffer)              # weights_only=True by default
+model.load_state_dict(ckpt["model"])
+optimizer.load_state_dict(ckpt["optimizer"])
+scheduler.load_state_dict(ckpt["scheduler"])
+torch.set_rng_state(ckpt["rng"])
+for epoch in range(ckpt["epoch"], 6):
+    one_epoch(model, optimizer, scheduler, X_tr, y_tr)
+same = all(torch.equal(a, b)
+           for a, b in zip(straight, model.parameters()))
+print("resumed run identical to the straight run:", same)
+print("optimizer state:", sorted(ckpt["optimizer"]["state"][0]))
+```
+
+```{python}
+#| include: false
+assert same
+# Resuming without the optimizer's state gives a different run.
+model_x, optimizer_x, scheduler_x = fresh_run()
+model_x.load_state_dict(ckpt["model"])
+scheduler_x.load_state_dict(ckpt["scheduler"])
+torch.set_rng_state(ckpt["rng"])
+for epoch in range(ckpt["epoch"], 6):
+    one_epoch(model_x, optimizer_x, scheduler_x, X_tr, y_tr)
+assert not all(torch.equal(a, b) for a, b in zip(straight, model_x.parameters()))
+assert sorted(ckpt["optimizer"]["state"][0]) == ["exp_avg", "exp_avg_sq", "step"]
+bn_keys = list(torch.nn.Sequential(torch.nn.Linear(2, 4), torch.nn.BatchNorm1d(4)).state_dict())
+assert bn_keys == ["0.weight", "0.bias", "1.weight", "1.bias", "1.running_mean", "1.running_var", "1.num_batches_tracked"]
+# torch.load refuses to unpickle arbitrary objects by default (weights_only=True).
+bad_buffer = io.BytesIO()
+torch.save({"not a tensor": math.sqrt}, bad_buffer)
+bad_buffer.seek(0)
+try:
+    torch.load(bad_buffer)
+    refused = False
+except Exception:
+    refused = True
+assert refused
+```
+
+The resumed run matches the straight run exactly, to the last bit. Leave out the optimizer's state, though, and it doesn't: AdamW restarts with empty averages and a step count of zero, so its next steps differ. A few more practical rules:
+
+- **Don't move the model to the CPU before saving.** It isn't needed, and if training continues, the model is now on the wrong device. Save it as it is, and load with `torch.load(path, map_location=device)`.
+- **`torch.load` loads only tensors and plain Python containers by default.** Since PyTorch 2.6, `weights_only=True` is the default, which refuses to run arbitrary code hidden in a checkpoint file. Dictionaries of state dicts load fine.
+- **Call `model.train()` or `model.eval()` after loading,** depending on whether you're resuming training or running inference; layers such as dropout and BatchNorm behave differently in the two modes.
+- **Keep the last checkpoint and the best one** (by validation score), and write them to durable storage.
+
+### The learning-rate range test {#sec-dl-optimization-range-test}
+
+Finally, a quick way to find a good learning rate in one short run. The idea comes from Smith [@smith2017cyclical]: train while raising the learning rate step by step from tiny to huge, and watch how training responds. His version raised it linearly over a few epochs and plotted the accuracy. The variant most people use today raises it geometrically, by the same factor every step, over a couple of hundred steps, and plots the training loss. The loss barely moves while the learning rate is too small, falls fastest in a middle range, then turns around and blows up. Here's that variant for our network:
+
+```{python}
+#| label: dl-optimization-range-test
+def lr_range_test(make_opt, lo=1e-5, hi=10.0, steps=200, seed=0):
+    """Raise the lr geometrically each step; record each loss."""
+    X_tr, y_tr, _, _ = make_data(seed)
+    model = make_model(seed)
+    optimizer = make_opt(model.parameters())
+    factor = (hi / lo) ** (1 / (steps - 1))     # lr multiplier
+    gen = torch.Generator().manual_seed(seed)
+    lrs, losses = [], []
+    while True:
+        order = torch.randperm(len(y_tr), generator=gen)
+        for start in range(0, len(y_tr), 32):
+            lr = lo * factor ** len(lrs)
+            for group in optimizer.param_groups:
+                group["lr"] = lr
+            idx = order[start:start + 32]
+            loss = F.cross_entropy(model(X_tr[idx]), y_tr[idx])
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+            lrs.append(lr)
+            losses.append(loss.item())
+            # Stop at the end, or once the loss has clearly blown up
+            if len(lrs) == steps or losses[-1] > 4 * losses[0]:
+                return np.array(lrs), np.array(losses)
+
+
+def smooth(values, beta=0.9):
+    """Bias-corrected exponential moving average, as in Adam."""
+    avg, out = 0.0, []
+    for t, value in enumerate(values, start=1):
+        avg = beta * avg + (1 - beta) * value
+        out.append(avg / (1 - beta ** t))
+    return np.array(out)
+
+
+for name, make in [("momentum", lambda p: optim.SGD(p, lr=1e-5,
+                                                     momentum=0.9)),
+                   ("Adam", lambda p: optim.Adam(p, lr=1e-5))]:
+    lrs, losses = lr_range_test(make)
+    lowest = lrs[np.argmin(smooth(losses))]
+    print(f"{name:9s} smoothed loss lowest at lr {lowest:.2g}; "
+          f"suggested lr {lowest / 10:.1g}")
+```
+
+```{python}
+#| label: fig-dl-optimization-range-test
+#| echo: false
+#| fig-cap: "The learning-rate range test on the half-moons network: the smoothed training loss while the learning rate rises geometrically by a constant factor each step, for SGD with momentum and for Adam. The dots mark the lowest smoothed loss, the circles a tenth of that learning rate, a common rule of thumb for the value to use. Each curve stops where the loss blew up."
+#| fig-alt: "Line plot of smoothed training loss against learning rate on a logarithmic axis from 0.00001 to about 3. Both curves start near 0.7 and stay flat at small learning rates. Adam's curve starts falling around 0.0003, reaches its minimum near 0.03, and climbs steeply before 0.5. Momentum's curve starts falling around 0.003, reaches its minimum near 0.8, and climbs steeply before 3. A dot marks each minimum and a hollow circle marks a tenth of that learning rate on each curve."
+range_tests = {"momentum 0.9": lr_range_test(lambda p: optim.SGD(p, lr=1e-5, momentum=0.9)),
+               "Adam": lr_range_test(lambda p: optim.Adam(p, lr=1e-5))}
+fig, ax = plt.subplots(figsize=(4.6, 2.8))
+suggested = {}
+for (name, (lrs_rt, losses_rt)), color in zip(range_tests.items(), [COLORS[1], COLORS[2]]):
+    sm = smooth(losses_rt)
+    i_min = int(np.argmin(sm))
+    i_sug = int(np.argmin(np.abs(np.log(lrs_rt) - np.log(lrs_rt[i_min] / 10))))
+    suggested[name] = lrs_rt[i_min] / 10
+    ax.semilogx(lrs_rt, sm, color=color, label=name)
+    ax.plot(lrs_rt[i_min], sm[i_min], "o", color=color, ms=4)
+    ax.plot(lrs_rt[i_sug], sm[i_sug], "o", mfc="none", color=color, ms=6)
+ax.set(xlabel="learning rate", ylabel="smoothed training loss", ylim=(0, 1.2))
+ax.legend(frameon=False, loc="upper left")
+plt.show()
+```
+
+```{python}
+#| include: false
+# The suggestion lands in the region where the 10-epoch sweep did well.
+for name, sweep_name in [("momentum 0.9", "momentum 0.9"), ("Adam", "Adam")]:
+    sug = suggested[name]
+    near = int(np.argmin(np.abs(np.log(lr_grid) - np.log(sug))))
+    assert np.nan_to_num(sweep[sweep_name][near], nan=np.inf) < 2 * best_loss[sweep_name]
+    assert 1 / 30 <= sug / best_lr[sweep_name] <= 30
+```
+
+@fig-dl-optimization-range-test plots the two curves. The smoothing uses the same bias-corrected moving average as Adam, because a single batch's loss is noisy. Both suggestions, from fewer than 200 steps each, land in or near the region where the 27 full training runs of @fig-dl-optimization-sweep did well. That's the test's appeal: it's cheap. But treat it as a starting point, not an answer. It measures what works at the start of training, from the initial weights, and the best learning rate for a long run, with a schedule, can be different. Early in the sweep, the loss falls partly just because the model is training at all, not because the learning rate is right, which is why the test reads the shape of the curve, especially where it turns up, rather than any single point at face value. The bottom of the curve is close to where training becomes unstable, which is why the rule of thumb backs off by a factor of 10. And the test depends on the batch size, so rerun it if you change that.
+
+
+## Practical notes {#sec-dl-optimization-practical}
+
+### Starting points
+
+Published training recipes are the best place to start, because someone has already paid for the tuning. These are typical starting points, not rules:
+
+| Model | Optimizer | Peak learning rate | Schedule | Also |
+|---|---|---|---|---|
+| Convolutional image classifier, e.g. a ResNet | SGD, momentum 0.9 | 0.1 for a batch of 256, scaled linearly with the batch | step decay or cosine; warmup with large batches | weight decay $10^{-4}$ to $5 \times 10^{-4}$ |
+| Transformer or language model, trained from scratch | AdamW, $\beta_2$ = 0.95 to 0.999 | about $10^{-4}$ to $10^{-3}$, lower for larger models | linear warmup, then cosine or linear decay | weight decay 0.01 to 0.1; clip the gradient norm at 1.0 |
+| Fine-tuning a pretrained transformer | AdamW, default betas | about $2 \times 10^{-5}$ to $5 \times 10^{-5}$ | short warmup, linear decay | weight decay about 0.01 |
+| A small network, a quick experiment | Adam or AdamW, defaults | $10^{-3}$ | constant, or cosine | |
+
+The ResNet row follows @he2016resnet and @goyal2017accurate. The language-model row spans common practice; GPT-3, for example, used $\beta_2 = 0.95$, weight decay 0.1 and clipping at 1.0, with peak learning rates from $6 \times 10^{-4}$ for its smallest model down to $6 \times 10^{-5}$ for the largest [@brown2020gpt3]. The fine-tuning row is the range BERT's authors recommend [@devlin2019bert].
+
+**Tune in this order.** First choose the batch size, for throughput and memory, because changing it later means retuning everything else. Then the learning rate, on a log scale or with a range test. Then the schedule: warmup length and how far to decay. Then weight decay, together with the learning rate, since in PyTorch the two multiply. With a bigger budget, momentum or Adam's $\beta_1$ can be worth tuning too, and after that $\varepsilon$ and $\beta_2$. Google's *Deep Learning Tuning Playbook* is a good, practical guide to running these searches [@godbole2023tuning].
+
+### When training goes wrong
+
+Most optimization problems announce themselves in the training loss. A quick guide:
+
+| What you see | Likely causes | Try |
+|---|---|---|
+| Loss becomes NaN or shoots up | learning rate too high, no warmup, exploding gradients, a bad batch, a numerical problem such as the log of 0 | lower the learning rate, add warmup, clip gradients, check the data and the loss for NaN and infinity |
+| Loss doesn't move at all | `optimizer.step()` or `zero_grad()` missing, parameters not passed to the optimizer, learning rate far too small or so large that it oscillates | overfit one small batch first: a correct setup drives its loss near zero within a few hundred steps |
+| Loss falls, then stalls early | learning rate decayed too early, a plateau near a saddle, poor initialization or normalization | delay the decay, train longer, check initialization (@sec-norm-init) |
+| Loss is noisy | learning rate too high for the batch size, batch too small | decay the learning rate, increase the batch |
+| Occasional sudden spikes | rare huge gradients, outliers in the data | clip, lower the learning rate or Adam's $\beta_2$, log the gradient norm to find the batches |
+| Training loss fine, validation loss rising | overfitting, which isn't an optimizer problem | regularization and early stopping (@sec-dl-regularization) |
+
+The second row's advice, to overfit a single small batch before training on everything, comes from Karpathy's recipe for training networks [@karpathy2019recipe]. It catches most bugs in the loop in a few seconds.
+
+### Gradient accumulation
+
+What if the batch you want doesn't fit in memory? Split it into $k$ *micro-batches*, run forward and backward on each without stepping, and let the gradients add up, since PyTorch accumulates into `.grad` until you zero it. Then take one step. Dividing each micro-batch's loss by $k$ makes the accumulated gradient the average over all $kB$ examples, exactly as one big batch would give:
+
+```{python}
+#| label: dl-optimization-accumulation
+def accumulate_and_step(model, optimizer, X, y, micro=8, k=4):
+    """One optimizer step on k * micro examples, micro at a time."""
+    optimizer.zero_grad()
+    for i in range(k):
+        xb = X[i * micro:(i + 1) * micro]
+        yb = y[i * micro:(i + 1) * micro]
+        loss = F.cross_entropy(model(xb), yb) / k   # average, not sum
+        loss.backward()                # gradients add up in .grad
+    optimizer.step()
+```
+
+```{python}
+#| include: false
+# Accumulating 4 micro-batches of 8 gives the same step as one batch of 32 (up to float rounding).
+m_acc, m_big = make_model(3), make_model(3)
+o_acc, o_big = optim.SGD(m_acc.parameters(), lr=0.1), optim.SGD(m_big.parameters(), lr=0.1)
+accumulate_and_step(m_acc, o_acc, X_tr, y_tr)
+o_big.zero_grad()
+F.cross_entropy(m_big(X_tr[:32]), y_tr[:32]).backward()
+o_big.step()
+assert all(torch.allclose(a, b, atol=1e-6) for a, b in zip(m_acc.parameters(), m_big.parameters()))
+```
+
+One caution: anything computed per batch inside the model, such as BatchNorm's statistics, still sees only the micro-batch (@sec-norm-init).
+
+::: {.callout-important title="In production"}
+Long training runs fail in boring ways, so plan for it. Save checkpoints on a schedule (every so many steps or minutes) to durable storage, write them in the background so training doesn't wait, and keep the latest few plus the best by validation score. A checkpoint you can resume from holds the model, optimizer and scheduler states, the step count, the random-number generators' states and the position in the data stream. Test resuming before you need it. Log the learning rate, the gradient norm and the loss at every step, because the gradient norm usually spikes before the loss does. When something goes wrong at step 80,000, you'll want to restart from step 79,000 with a lower learning rate, not from scratch.
+:::
+
+```{=latex}
+% Keep the heading with its table: new page if < 24 lines left
+\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<24\baselineskip\newpage\fi
+```
+
+## How it compares {#sec-dl-optimization-compare}
+
+| | SGD | SGD + momentum | RMSProp | Adam | AdamW |
+|:------------|:-------|:---------|:---------|:----------|:---------|
+| Step direction | the gradient | a running sum of gradients | the gradient over its RMS | an average gradient over its RMS, bias-corrected | Adam's, plus a separate decay |
+| Extra numbers per parameter | none | 1 | 1 | 2 | 2 |
+| PyTorch defaults | `lr=1e-3` | `momentum=0`; 0.9 is usual | `lr=0.01`, `alpha=0.99` | `lr=1e-3`, `betas=(0.9, 0.999)`, `eps=1e-8` | Adam's, and weight decay 0.01 |
+| Sensitive to the learning rate | high | high | lower | lower | lower |
+| Steps change if the loss is rescaled | yes | yes | no | no | no |
+| Weight decay | same as L2 | same as L2 | L2 is distorted | L2 is distorted | decoupled |
+| Typical use | teaching; simple problems | convolutional networks for vision | historically RNNs; reinforcement learning | a general default | transformers and most modern training |
+
+## Interview questions {#sec-dl-optimization-questions}
+
+::: {.callout-tip title="Q1 (easy). Why do we train with minibatches, instead of the whole dataset or one example at a time?" collapse="true"}
+**Answer.** It's a compromise between the cost and the quality of each step. The full-batch gradient is exact, but each step needs a pass over the whole dataset, so you get few steps. A random minibatch gives an unbiased estimate of the same gradient for a fraction of the cost, and its noise falls as $1/\sqrt{B}$, so a modest batch is already a decent estimate. Early in training, many cheap, noisy steps beat a few exact ones. Single examples are too noisy, and they waste the hardware: a GPU processes a batch of 64 almost as fast as a batch of one, because it's all matrix multiplication. So we pick a batch large enough to keep the hardware busy, and small enough to take plenty of steps.
+
+**Likely follow-up.** *Does the noise have any benefit?* It can help the iterates escape saddle points and sharp regions, and some argue it acts as a regularizer. The cost is that the iterates never settle exactly at a minimum, which is one reason we decay the learning rate at the end.
+:::
+
+::: {.callout-tip title="Q2 (easy). What does momentum do, and what's a typical value?" collapse="true"}
+**Answer.** It keeps a velocity, a running sum of past gradients with weights that decay geometrically, $\mathbf{v}_t = \beta\mathbf{v}_{t-1} + \mathbf{g}_t$, and steps along it. Components of the gradient that keep their sign add up, while components that flip sign cancel. So in a long, narrow valley it speeds up along the floor and damps the zigzag across the walls. The usual $\beta$ is 0.9. On a steady slope the velocity grows to $\mathbf{g}/(1 - \beta)$, so the effective learning rate is $\eta/(1 - \beta)$, ten times $\eta$ at 0.9. That's why you tune $\eta$ and $\beta$ together.
+
+**Likely follow-up.** *What's Nesterov momentum?* It evaluates the gradient at the point the velocity is about to carry you to, instead of the current point, so it corrects one step earlier. It gives better worst-case rates on convex problems and is often a little better in practice. In PyTorch it's `nesterov=True`.
+
+**Red flag.** Suggesting a momentum of 0.999 for SGD; that's Adam's $\beta_2$, a different quantity.
+:::
+
+::: {.callout-tip title="Q3 (easy). What happens if the learning rate is too high, or too low? How would you choose it?" collapse="true"}
+**Answer.** Too high shows up fast: the loss oscillates, jumps around or turns into NaN. Too low shows up as a loss that crawls, or sits on a plateau for a long time. A one-dimensional bowl explains both. With curvature $c$, each step multiplies the distance to the minimum by $1 - \eta c$, so training converges for $\eta$ below $2/c$, slowly if $\eta$ is tiny, with oscillations between $1/c$ and $2/c$, and it diverges above $2/c$. To choose, I'd search on a log scale, say $10^{-5}$ to 1 in steps of about 3, or run a learning-rate range test: one short run that raises the learning rate each step and records the loss, then take about a tenth of the value where the smoothed loss bottoms out. I'd also start from published recipes for similar models.
+
+**Likely follow-up.** *Why do the best learning rates often sit just below the divergent ones?* Because the cliff is one-sided. With many directions, the best single learning rate, $2/(c_{\min} + c_{\max})$, is only slightly below the stability limit $2/c_{\max}$ when the problem is badly conditioned: just above the limit training blows up, just below it progress is fastest. Real networks even drift toward that edge during training.
+:::
+
+::: {.callout-tip title="Q4 (easy). This training loop runs without errors, but the loss never improves. What's wrong with it?" collapse="true"}
+```python
+model = make_model()
+optimizer = optim.SGD(model.parameters(), lr=0.1, momentum=0.999)
+scheduler = optim.lr_scheduler.ExponentialLR(optimizer, gamma=0.1)
+model.eval()
+for epoch in range(30):
+    for xb, yb in batches:
+        loss = F.cross_entropy(model(xb), yb)
+        loss.backward()
+        scheduler.step()
+```
+
+**Answer.** I see five problems. The worst is that there's no `optimizer.step()`, so the weights never change: `backward()` only computes the gradients. There's no `optimizer.zero_grad()` either, so gradients would pile up from batch to batch. The scheduler steps after every batch, and `ExponentialLR` with `gamma=0.1` divides the learning rate by 10 each time, so within a few batches it's effectively zero; it should step once per epoch, after `optimizer.step()`, with a `gamma` close to 1, or be replaced by a `StepLR`. A momentum of 0.999 makes the effective learning rate a thousand times $\eta$; 0.9 is the usual value. And `model.eval()` puts dropout and BatchNorm into their inference behavior, so the loop should call `model.train()` at the start of each epoch. Fixed, each batch does `zero_grad()`, the forward pass, `backward()` and `step()`, and each epoch ends with `scheduler.step()`.
+
+**Likely follow-up.** *What would you save so this run could be resumed exactly?* One dictionary holding the model's `state_dict()` (the parameters and buffers, such as BatchNorm's running statistics), the optimizer's `state_dict()` (momentum buffers or Adam's averages and step count, plus the hyperparameters), the scheduler's `state_dict()`, the epoch, and the random-number generators' states. The architecture isn't in any of them, so you rebuild the model in code before loading. If you restore the model but not the optimizer, Adam restarts with empty averages and the resumed run goes a different way.
+:::
+
+::: {.callout-tip title="Q5 (medium). Walk me through Adam's update. Why does it need bias correction?" collapse="true"}
+**Answer.** Adam keeps two exponential moving averages per parameter: $\mathbf{m}_t$ of the gradient, with $\beta_1 = 0.9$, and $\mathbf{r}_t$ of the squared gradient, with $\beta_2 = 0.999$. It steps by $\eta\,\hat{\mathbf{m}}_t/(\sqrt{\hat{\mathbf{r}}_t} + \varepsilon)$, entry by entry. So it's momentum divided by the RMS of recent gradients, which gives every parameter a step of roughly $\eta$ in the direction its gradients agree on, smaller where they're noisy. The averages start at zero, so early on they're biased toward zero: after one step, $\mathbf{m}_1 = 0.1\,\mathbf{g}_1$ and $\mathbf{r}_1 = 0.001\,\mathbf{g}_1^2$. Dividing by $1 - \beta^t$, the total weight the average has put on real gradients, removes the bias. Without it, because $\mathbf{r}$ is shrunk much more than $\mathbf{m}$, the early steps would be too large, about 3.2 times too large at step 1 and up to about 6.6 times around step 12, exactly when training is most fragile.
+
+**Likely follow-up.** *If bias correction fixes the start, why use warmup with Adam?* Bias correction removes the bias but not the noise: in the first steps, $\hat{\mathbf{r}}$ averages very few gradients and can be far off. Warmup keeps those early, poorly scaled steps small.
+:::
+
+::: {.callout-tip title="Q6 (medium). What's the difference between Adam with `weight_decay` and AdamW?" collapse="true"}
+**Answer.** `Adam(weight_decay=lam)` is L2 regularization: it adds $\lambda\boldsymbol\theta$ to the gradient, so the decay term goes through Adam's averages and gets divided by $\sqrt{\hat{\mathbf{r}}}$. Weights with large gradients are barely decayed and weights with small gradients are decayed hard, which isn't what the penalty is meant to do. AdamW decouples it: it shrinks every weight by $\eta\lambda$ times its value directly, outside the adaptive scaling, so all weights decay at the same relative rate. For plain SGD, L2 and weight decay are the same thing; for adaptive methods they're not. AdamW generalizes better in practice and is the default for transformers.
+
+**Likely follow-up.** *Which parameters do you decay?* Usually the weight matrices only, not biases or normalization layers' gains and biases. In PyTorch you do that with two parameter groups. And remember that in PyTorch the per-step decay is the learning rate times `weight_decay`, so the two should be tuned together.
+:::
+
+::: {.callout-tip title="Q7 (medium). Why do we warm up the learning rate?" collapse="true"}
+**Answer.** At the start of training the network is in a fragile state: gradients can be large and change quickly, and a full-size step can push the weights somewhere they never recover from. Starting small and ramping up over the first few hundred or thousand steps lets the network settle before the big steps begin. There are two specific reasons on top of that. With large batches, the linear scaling rule's assumption, that the gradient barely changes over the steps a big batch replaces, fails early in training, so Goyal and colleagues needed warmup to scale to batches of 8,192. And with Adam, the second-moment estimate is based on very few gradients at first, so early steps are poorly scaled. And some transformer designs, the original among them, barely train without it, because of where their normalization layers sit.
+
+**Likely follow-up.** *How long should the warmup be?* Long enough for the loss to start falling steadily, often a few percent of training or a few thousand steps for large models. Too short and you see early spikes; too long mostly wastes some steps.
+:::
+
+::: {.callout-tip title="Q8 (medium). You move from a batch of 256 on one GPU to 8,192 on 32 GPUs. What do you change?" collapse="true"}
+**Answer.** With the same learning rate, I'd take 32 times fewer steps per epoch at the same step size, so training would slow down per epoch. The linear scaling rule says to multiply the learning rate by the same factor, 32, here from 0.1 to 3.2 for a ResNet, together with a gradual warmup over the first few epochs; Goyal and colleagues trained ImageNet that way with no loss in accuracy. The reasoning is that 32 small steps roughly equal one big step on the same data, if the gradient doesn't change much in between. I'd expect it to break eventually: the learning rate can't pass the curvature limit, around $2/c_{\max}$, and past a critical batch size larger batches stop reducing the number of steps needed. For Adam I'd start from square-root scaling rather than linear, and in every case I'd retune around the scaled value.
+
+**Likely follow-up.** *How do you know you're past the critical batch size?* Doubling the batch no longer roughly halves the number of steps to reach a target loss. You can also estimate the gradient noise scale, the ratio of the gradients' variance to their squared mean, which predicts it.
+:::
+
+::: {.callout-tip title="Q9 (medium). When would you pick SGD with momentum over Adam?" collapse="true"}
+**Answer.** For convolutional image classifiers, especially when there's a published SGD recipe: SGD with momentum 0.9, weight decay around $10^{-4}$ and a step or cosine schedule is well tuned for ResNets, and several studies found it generalizes as well as or better than adaptive methods there. It also needs half the optimizer memory of Adam, which matters for huge models. For transformers I'd use AdamW, since SGD does much worse on them, partly because their gradient noise is heavy-tailed and partly because of Adam's per-coordinate scaling. And part of the old "SGD generalizes better" gap came from applying Adam's weight decay as an L2 term, which AdamW fixes, and from uneven tuning. With little tuning time, I'd start with AdamW.
+
+**Likely follow-up.** *Can you get the best of both?* People have tried starting with Adam and switching to SGD later, as in SWATS. It can work, but it adds a hyperparameter, when to switch, and AdamW with a good schedule usually makes it unnecessary.
+
+**Red flag.** "SGD always generalizes better than Adam," stated as a rule.
+:::
+
+::: {.callout-tip title="Q10 (medium). Your loss turns into NaN after 2,000 steps. How do you debug it?" collapse="true"}
+**Answer.** First I'd find when it started: log the loss and the gradient norm at every step and look at the steps before the NaN. A gradient-norm spike just before it points to exploding gradients or too large a learning rate, so I'd add gradient clipping, at a norm of about 1.0, and lower the learning rate or lengthen the warmup. If the norm was fine, I'd look at the data and the loss: a batch with NaN or infinite values, a log of zero, or a division by zero. With Adam, I'd check $\varepsilon$ too: the default $10^{-8}$ rounds to zero in 16-bit floats, so a parameter whose gradients are near zero can get a division by zero. And in mixed precision I'd look for overflow. Then I'd reproduce it by resuming from a checkpoint just before the failure, which is much faster than rerunning from scratch.
+
+**Likely follow-up.** *Where does clipping go in the loop?* After `loss.backward()` and before `optimizer.step()`, using `clip_grad_norm_`, which also returns the norm before clipping, so you can log it. With gradient accumulation, after the last micro-batch; with mixed precision, after unscaling.
+:::
+
+::: {.callout-tip title="Q11 (hard). Why don't we train neural networks with Newton's method? Is Adam a second-order method?" collapse="true"}
+**Answer.** Three reasons. Cost: the Hessian of a model with $p$ parameters has $p^2$ entries, $10^{16}$ for a hundred million parameters, and solving with it costs about $p^3$, while a gradient costs a few forward passes. Non-convexity: Newton's method jumps to where the local quadratic has zero gradient, which can be a saddle point or a maximum, so it's attracted to exactly the points we want to leave. Noise: with minibatch gradients, curvature estimates are noisy, and methods like L-BFGS degrade. Adam isn't second-order: it divides each coordinate by the RMS of its recent gradients, a rescaling built from first derivatives only. People call it a cheap *diagonal preconditioner*: a separate scale for each coordinate of the gradient before the step. Real second-order ideas that scale exist, such as Hessian-vector products, K-FAC's Kronecker-factored curvature and Shampoo, and they're an active area.
+
+**Likely follow-up.** *What does Adam's scaling actually measure?* The typical size of each parameter's gradient: the square root of its average squared gradient. That's a measure of how big the gradients are, not of how the loss curves, so it isn't the Hessian's diagonal, though the two are related for some losses. And it treats each parameter on its own, ignoring the interactions between them entirely.
+:::
+
+::: {.callout-tip title="Q12 (hard). Are local minima a problem when training deep networks?" collapse="true"}
+**Answer.** Less than intuition from low-dimensional pictures suggests. In high dimensions, a point with zero gradient is a minimum only if the curvature is positive in every one of millions of directions, so most critical points, especially at high loss, are saddle points. Analyses of simplified models suggest that the local minima of large networks have losses close to the global minimum, and in practice different random starts reach similar losses. Saddle points and plateaus slow training rather than trap it: gradient descent escapes them almost surely, and noise speeds that up, but it can spend a long time near them. So in practice I worry more about conditioning, the learning rate and the schedule, and about architecture: normalization and residual connections make the landscape far easier.
+
+**Likely follow-up.** *What about flat versus sharp minima?* The idea is that flat minima generalize better, and large batches have been observed to find sharper ones. But sharpness depends on the parameterization: you can rescale the layers of a ReLU network to make any minimum as sharp as you like without changing the function. So it's a useful intuition, not a law.
+:::
+
+## Common mistakes {#sec-dl-optimization-mistakes}
+
+I made each of these mistakes in my own notes while preparing for interviews. They're common, so here they are in one place, each with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: saying weight decay when you mean learning-rate decay"}
+Both shrink something as training goes on, so the names blur. Learning-rate decay shrinks the step size (@sec-dl-optimization-schedules). Weight decay shrinks the weights themselves, as regularization (@sec-dl-optimization-adamw). "Decaying the weights too early" and "decaying the learning rate too early" are different problems.
+:::
+
+::: {.callout-warning title="Mistake: stepping ExponentialLR with gamma=0.1 once per epoch"}
+It reads like "decay by 10%", but `gamma` is the multiplier at each step: 0.1 divides the learning rate by 10 every epoch, so a starting rate of 0.1 is down to $10^{-6}$ after five epochs. Use a `gamma` near 1, such as 0.95, or `StepLR(step_size=10, gamma=0.1)` to divide by 10 every 10 epochs.
+:::
+
+::: {.callout-warning title="Mistake: a training loop with no optimizer.step()"}
+`loss.backward()` feels like the training step, but it only computes gradients. Without `optimizer.step()` the weights never change, and the loss stays flat. The order is `zero_grad()`, `backward()`, `step()`, and then, once per epoch or per batch as the scheduler expects, `scheduler.step()`.
+:::
+
+::: {.callout-warning title="Mistake: a momentum of 0.999"}
+Values like 0.999 show up next to optimizers all the time, as Adam's default $\beta_2$. For SGD momentum it would make the effective learning rate $1000\eta$ and the velocity remember the last thousand gradients. The standard SGD momentum is 0.9.
+:::
+
+::: {.callout-warning title="Mistake: treating Adam's first average as SGD's momentum"}
+They look alike, but Adam's $\mathbf{m}_t = \beta_1\mathbf{m}_{t-1} + (1 - \beta_1)\mathbf{g}_t$ is an average, while SGD's $\mathbf{v}_t = \beta\mathbf{v}_{t-1} + \mathbf{g}_t$ is a sum, and $\mathbf{m}_t = (1 - \beta)\mathbf{v}_t$. Swap one for the other in SGD and the effective step changes by a factor of 10 at $\beta = 0.9$. Adam doesn't care, because it divides out the scale.
+:::
+
+::: {.callout-warning title="Mistake: treating RMSProp's denominator as its learning rate"}
+The denominator $\sqrt{\mathbf{r}_t} + \varepsilon$ is what adapts the step, so it's tempting to call it the per-parameter learning rate, or gain. It's the reciprocal: the effective learning rate is $\eta/(\sqrt{\mathbf{r}_t} + \varepsilon)$, small when recent gradients were large. Mind the brackets too: $\varepsilon$ belongs in the denominator, not added to the ratio.
+:::
+
+::: {.callout-warning title="Mistake: thinking model.state_dict() holds everything"}
+It holds the parameters and buffers, so it feels complete. But the momentum buffers and Adam's averages live in `optimizer.state_dict()`, and the architecture lives in your code. Save the model, optimizer and scheduler states together, and don't move the model to the CPU only to save it.
+:::
+
+::: {.callout-warning title="Mistake: assuming bigger batches are always better"}
+A bigger batch does give a more accurate gradient, which sounds like pure gain. But the accuracy improves only as $\sqrt{B}$ while the number of updates per epoch falls as $1/B$, and past the critical batch size more examples per step buy almost nothing. Small batches often train just as well. Batch size is a throughput choice, made together with the learning rate.
+:::
+
+::: {.callout-warning title="Mistake: SGD always generalizes better than Adam"}
+There's real evidence for it on image classification, so it gets repeated as a rule. But part of that gap came from applying Adam's weight decay as an L2 term, which AdamW fixes, and from uneven tuning, and on transformers it's the other way around. Choose by architecture and by the recipes that exist for it (@sec-dl-optimization-sgd-vs-adam).
+:::
+
+::: {.callout-warning title="Mistake: thinking momentum's main job is escaping local minima"}
+The picture of a ball rolling through a dip is vivid, so it sticks. Momentum can do that, but it can just as easily roll out of a good minimum, and in large networks bad local minima are not the main obstacle. Its reliable benefit is faster progress along consistent directions, with the zigzag damped (@sec-dl-optimization-momentum).
+:::
+
+```{=latex}
+% Keep the heading with its first rows: new page if < 14 lines left
+\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<14\baselineskip\newpage\fi
+```
+
+## Cheat sheet {#sec-dl-optimization-cheatsheet}
+
+| Concept | Formula or fact |
+|---|---|
+| Minibatch SGD | $\boldsymbol\theta \leftarrow \boldsymbol\theta - \eta\,\mathbf{g}$; noise falls as $1/\sqrt{B}$; $\lceil n/B\rceil$ steps per epoch |
+| Stability on a bowl | converges for $\eta < 2/c_{\max}$; best single $\eta = 2/(c_{\min} + c_{\max})$ (in one dimension, $1/c$); condition number $\kappa = c_{\max}/c_{\min}$ |
+| Momentum (PyTorch) | $\mathbf{v}_t = \beta\mathbf{v}_{t-1} + \mathbf{g}_t$, $\boldsymbol\theta_t = \boldsymbol\theta_{t-1} - \eta\mathbf{v}_t$; $\beta = 0.9$; effective step $\eta/(1 - \beta)$ |
+| Nesterov (PyTorch) | same velocity; step by $\eta(\mathbf{g}_t + \beta\mathbf{v}_t)$, the momentum push one step early |
+| RMSProp | $\mathbf{r}_t = \beta_2\mathbf{r}_{t-1} + (1 - \beta_2)\mathbf{g}_t^2$, step $\eta\,\mathbf{g}_t/(\sqrt{\mathbf{r}_t} + \varepsilon)$ |
+| Adam | $\mathbf{m}_t$ and $\mathbf{r}_t$ as EMAs; $\hat{\mathbf{m}}_t = \mathbf{m}_t/(1 - \beta_1^t)$, $\hat{\mathbf{r}}_t = \mathbf{r}_t/(1 - \beta_2^t)$; step $\eta\,\hat{\mathbf{m}}_t/(\sqrt{\hat{\mathbf{r}}_t} + \varepsilon)$; defaults $10^{-3}$, 0.9, 0.999, $10^{-8}$ |
+| AdamW | Adam's step plus $\eta\lambda\boldsymbol\theta_{t-1}$, outside the scaling; PyTorch `weight_decay=0.01` |
+| Cosine schedule | $\eta_t = \eta_{\min} + \frac{1}{2}(\eta_{\max} - \eta_{\min})(1 + \cos(\pi t/T))$, usually after a linear warmup |
+| Clipping by norm | if $\lVert\mathbf{g}\rVert > \tau$, $\mathbf{g} \leftarrow \tau\mathbf{g}/\lVert\mathbf{g}\rVert$; after `backward()`, before `step()` |
+| Linear scaling rule | batch $\times k$ means learning rate $\times k$, with warmup; breaks at the curvature limit and past the critical batch size; about $\sqrt{k}$ for Adam |
+| Five things to remember | the learning rate matters most; warm up, then decay; AdamW for transformers, SGD with momentum still strong for CNNs; clip gradients; checkpoint the optimizer too |
+
+## Further reading {#sec-dl-optimization-reading}
+
+- Sebastian Raschka's deep learning course [@raschka-stat453-2021], lecture 12, covers minibatches, learning-rate decay, momentum, adaptive methods and Adam, with many figures.
+- @goodfellow2016dl, Chapter 8, is a thorough textbook treatment of optimization for deep learning, including the local-minima and saddle-point debate. @prince2023udl, Chapter 6, and @zhang2023d2l, the chapter on optimization algorithms, give clear modern treatments with figures and code.
+- @bottou2018optimization is a careful survey of the theory of stochastic gradient methods, if you want convergence rates and their assumptions.
+- @goh2017momentum explains, with interactive figures, why momentum works on quadratics.
+- The original papers are readable: @kingma2015adam for Adam, @loshchilov2019adamw for AdamW, @loshchilov2017sgdr for cosine annealing, @goyal2017accurate for large-batch training and the linear scaling rule, and @smith2017cyclical for the range test.
+- @godbole2023tuning is a practical playbook for tuning deep learning hyperparameters, written by people who did it at scale.
