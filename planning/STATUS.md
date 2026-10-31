@@ -28,7 +28,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 19 | Optimizing deep networks: SGD, momentum, RMSProp, Adam & LR schedules (`dl-optimization`) | 8 | 9 | Claude | 2026-10-30 | approved and merged 30 Oct 2026; 70 printed pages; open questions in review.md |
 | 20 | Regularizing deep networks: augmentation, early stopping, weight decay & dropout (`dl-regularization`) | 10 | 9 | Claude | 2026-10-30 | approved and merged 30 Oct 2026; 64 printed pages; your answers applied |
 | 21 | Normalization & initialization: BatchNorm, LayerNorm, Xavier & He (`norm-init`) | 10 | 9 | Claude | 2026-10-30 | approved and merged 30 Oct 2026; 62 printed pages; question 1 answered, the rest open in review.md |
-| 22 | Convolutional networks, architectures, transfer learning & detection (`cnn`) | 14 | 0 |  | 2026-10-24 |  |
+| 22 | Convolutional networks, architectures, transfer learning & detection (`cnn`) | 14 | 8 | Claude | 2026-10-30 | ready for your review: drafted, verified, test-read and technically reviewed; 80 printed pages; open questions in review.md |
 | 23 | Recurrent networks & sequence modeling: RNN, LSTM, GRU, char-RNN (`rnn-sequences`) | 17 | 0 |  | 2026-10-24 |  |
 | 24 | Autoencoders & variational autoencoders (`autoencoders-vae`) | 16 | 0 |  | 2026-10-24 |  |
 | 25 | Generative adversarial networks (and what came next) (`gans`) | 12 | 0 |  | 2026-10-24 |  |
