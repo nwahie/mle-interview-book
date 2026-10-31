@@ -31,7 +31,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 22 | Convolutional networks, architectures, transfer learning & detection (`cnn`) | 14 | 8 | Claude | 2026-10-30 | ready for your review: drafted, verified, test-read and technically reviewed; 80 printed pages; open questions in review.md |
 | 23 | Recurrent networks & sequence modeling: RNN, LSTM, GRU, char-RNN (`rnn-sequences`) | 17 | 8 | Claude | 2026-10-30 | drafted, verified, test-read and technically reviewed; 81 printed pages; renders in 16.6 s; awaiting your review; open questions in review.md |
 | 24 | Autoencoders & variational autoencoders (`autoencoders-vae`) | 16 | 8 | Claude | 2026-10-30 | drafted, verified, test-read and technically reviewed; 86 printed pages; code renders in about 21 s; awaiting your review; 5 open questions in review.md |
-| 25 | Generative adversarial networks (and what came next) (`gans`) | 12 | 0 |  | 2026-10-24 |  |
+| 25 | Generative adversarial networks (and what came next) (`gans`) | 12 | 8 | Claude | 2026-10-30 | ready for author review; 82 printed pages; open questions in review.md |
 | 26 | Attention & the transformer: self-attention, multi-head, positional encodings, RoPE (`transformers`) | 18 | 0 |  | 2026-10-24 |  |
 | 27 | Pretrained language models & fine-tuning: GPT, BERT, BART (`pretrained-lms`) | 14 | 0 |  | 2026-10-24 |  |
 | 28 | The ML system design interview: a framework (`mlsd-framework`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
