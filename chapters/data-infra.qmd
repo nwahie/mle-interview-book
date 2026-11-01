@@ -13,6 +13,19 @@ from math import comb
 
 import numpy as np
 import pandas as pd
+
+# Every simulation below is seeded, and its numbers are printed in the text from the run itself.
+# The hidden checks test the claims the text makes, with margins where a number comes from a
+# simulation, and exactly where it's a hand calculation.
+pct = lambda v, d=1: f"{100 * v:.{d}f}%"           # 0.1234 -> "12.3%"
+```
+
+```{python}
+#| include: false
+# ---- Part VI diagram helpers: copy this cell unchanged into later Part VI chapters ----
+# Box-and-arrow diagrams in the book's palette, drawn with matplotlib. Units are inches:
+# canvas() makes a blank axes; Box and Cylinder draw shapes whose left(), right(), top()
+# and bottom() points anchor arrow(); step() draws a numbered circle for numbered steps.
 import matplotlib.pyplot as plt
 from matplotlib.patches import (Circle, Ellipse, FancyArrowPatch, FancyBboxPatch,
                                 Rectangle)
@@ -22,13 +35,7 @@ plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False
 COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#AA3377", "#66CCEE", "#BBBBBB"]  # Paul Tol "bright"
 FILLS = ["#DCE6F2", "#FBE0E4", "#D9EDDC", "#F5F0D6", "#EEDBE7", "#DDF3FA", "#EEEEEE"]   # pale versions
 
-# Every simulation below is seeded, and its numbers are printed in the text from the run itself.
-# The hidden checks test the claims the text makes, with margins where a number comes from a
-# simulation, and exactly where it's a hand calculation.
-pct = lambda v, d=1: f"{100 * v:.{d}f}%"           # 0.1234 -> "12.3%"
 
-
-# ---- Small helpers for the box-and-arrow diagrams (units are inches) ----
 def canvas(width, height):
     """A blank axes whose data units are inches, for drawing a diagram."""
     fig, ax = plt.subplots(figsize=(width, height))
@@ -103,7 +110,7 @@ def step(ax, x, y, n):
 **You should be able to:** say where training data, features, logs and predictions live, and why; match relational, document, wide-column, key-value and columnar storage to access patterns; state the CAP theorem precisely and say what PACELC adds; compute quorum overlaps, stale-read odds and cache hit-rate arithmetic; implement consistent hashing and an LRU cache; explain Kafka's partitions, consumer groups, offsets and delivery guarantees; explain event time, windows and watermarks, and choose between batch and stream processing.\
 **Prerequisites:** everyday programming, and enough NumPy to read the simulations. Leakage and training–serving skew (@sec-features) make the ML side clearer, and @sec-mlsd-framework shows where this fits in an interview.\
 **How often it comes up:** in most ML system-design rounds, and in depth for ML platform and infrastructure roles · **Reading time:** about 2 hours\
-**Product facts last checked:** 31 October 2026, against each product's official documentation. Versions and defaults change, so check again before you quote one.
+**Last checked:** October 2026. The versions, defaults and licenses of every product named were checked against each project's official documentation, release notes and source code, and each claim attributed to a paper or engineering blog against the source itself.
 :::
 
 ## The 60-second answer {#sec-data-infra-short}
@@ -125,7 +132,7 @@ Let's go back to the food-delivery app from @sec-features, which predicts whethe
 3. A **stream processor**, Flink here, reads those events and keeps running counts, such as "orders this restaurant received in the last 10 minutes". It writes each fresh value to an **online store**, Redis here, keyed by restaurant.
 4. The **model server** gets the order, fetches the restaurant's and the courier's features from the online store in a millisecond or two, and returns the probability that the order will be late.
 5. The prediction, and the feature values it used, go back into the event log. From there, every event lands in a **data lake**: cheap object storage holding columnar files, organized by date.
-6. Every night, a **batch job**, Spark here, scans months of orders and events in the lake. It computes slower features, like "this restaurant's average preparation time over 30 days", and builds the next **training set**, pairing each past order with the feature values that existed at the moment it was placed.
+6. Every night, a **batch job**, Spark here, scans months of orders and events in the lake. It computes slower features, like "this restaurant's average preparation time over 30 days", and builds the next **training set**, pairing each past order with the feature values that existed at the moment it was placed. That pairing is a *point-in-time join*, and @sec-feature-stores-serving shows how such jobs are built, scheduled and backfilled.
 7. The trained model is saved to **object storage**, registered, and deployed to the model server. Then the cycle starts again.
 
 ```{python}
@@ -1314,6 +1321,8 @@ Several facts about its internals come up often, and some are often stated wrong
 - **Memory is capped by eviction.** When `maxmemory` is reached, the `maxmemory-policy` decides what goes: `allkeys-lru`, `allkeys-lfu`, `volatile-ttl` and others. The default, `noeviction`, refuses new writes instead, which surprises people who expected a cache to evict. Redis's LRU and LFU are approximations: it samples a few keys and evicts the best candidate among them.
 - **The license changed.** Redis was open source under the BSD license through version 7.2. In 2024 it moved to source-available licenses (RSALv2 and SSPLv1), and the Linux Foundation started **Valkey**, a fork of Redis 7.2 under the BSD license, backed by several cloud providers. Redis 8, in 2025, added the open-source AGPLv3 as a third license option. If your company has rules about licenses, check which one applies to you.
 
+DoorDash's online feature store shows these choices at work [@khan2020gigascale]. Its store-ranking model alone makes more than a million predictions a second, each with dozens of features, so the store must answer tens of millions of reads a second. Almost all the features are refreshed in a nightly batch, and real-time ones, such as a store's average delivery time over the past 20 minutes, are updated through the day; outside the nightly refresh, writes are only 0.1% of reads. The team benchmarked five key-value stores (Cassandra, CockroachDB, Redis, ScyllaDB and YugabyteDB) and kept Redis. It had the lowest read latency, and it needed less than half the CPU of the best disk-based store, so it came out cheaper even though it holds everything in memory. They then stored each entity's features in one Redis hash, fetched with a single command (`HMGET`), replaced feature names with 32-bit hashes of them, and compressed list-valued features. That nearly tripled the cluster's capacity and cut read latency by 38%.
+
 **Memcached** is the minimalist. Keys map to byte strings, with no data structures, no persistence and no replication. It's multithreaded, so one server uses all its cores, and since version 1.5 it evicts with a segmented form of LRU that keeps hot, warm and cold lists. The servers don't know about each other at all: the *client library* picks the server for each key, typically by consistent hashing (for example the "ketama" scheme, though some clients default to plain modulo hashing), and that's how Memcached scales out. Use it for a simple, fast, throwaway cache of blobs. Use Redis when you need data structures, persistence, replication or atomic operations on server-side data.
 
 ### Streaming: why put a log in the middle {#sec-data-infra-streaming}
@@ -1361,7 +1370,7 @@ ax.text(5.25, 0.12, "each reader keeps its own position and pace", ha="center", 
 plt.show()
 ```
 
-A log isn't the same thing as a traditional **message queue**. A queue such as RabbitMQ or Amazon SQS hands each message to one consumer and deletes it once that consumer acknowledges it. A log such as Kafka keeps every event for a set retention period, whether or not anyone has read it. Each reader tracks its own position, so any number of independent readers can process the same events, and any of them can rewind and read them again [@kreps2013log]. For ML, that replay is invaluable: you can recompute features after fixing a bug, backfill a brand-new feature over last month's events, or rebuild a training set exactly from the raw events.
+A log isn't the same thing as a traditional **message queue**. A queue such as RabbitMQ or Amazon SQS hands each message to one consumer and deletes it once that consumer acknowledges it. A log such as Kafka keeps every event for a set retention period, whether or not anyone has read it. Each reader tracks its own position, so any number of independent readers can process the same events, and any of them can rewind and read them again [@kreps2013log]. For ML, that replay is invaluable: you can recompute features after fixing a bug, backfill a brand-new feature over last month's events (@sec-feature-stores-serving), or rebuild a training set exactly from the raw events.
 
 ### Kafka: a partitioned, replicated log {#sec-data-infra-kafka}
 
@@ -1448,7 +1457,7 @@ The moment a consumer touches the outside world, such as charging a card, sendin
 
 #### Kafka Streams
 
-Kafka also ships **Kafka Streams**, a Java library for processing streams inside your own application: Kafka in, Kafka out. It does stateless steps such as filters and transformations, and stateful ones such as counts, sums, averages and joins, over windows of time. Its state lives in local stores (RocksDB by default), backed up to Kafka topics. For example, it can compute revenue per product category over 5-minute windows, or flag products ordered more than 100 times in an hour, and write the results to new topics for dashboards. Unlike Flink, it's a library you embed in a service, not a separate cluster to run.
+Kafka also ships **Kafka Streams**, a Java library for processing streams inside your own application: Kafka in, Kafka out. It does stateless steps such as filters and transformations, and stateful ones such as counts, sums, averages and joins, over windows of time. (Joining a stream of events with a table of current values, a *stream–table join*, is how features get enriched on the fly; @sec-feature-stores-serving uses it.) Its state lives in local stores (RocksDB by default), backed up to Kafka topics. For example, it can compute revenue per product category over 5-minute windows, or flag products ordered more than 100 times in an hour, and write the results to new topics for dashboards. Unlike Flink, it's a library you embed in a service, not a separate cluster to run.
 
 ### Stream processing: event time, windows and watermarks {#sec-data-infra-stream-processing}
 
@@ -1554,22 +1563,24 @@ A stateful job keeps its windows' partial counts, its per-card histories and so 
 - **Spark Structured Streaming** treats a stream as a table that keeps growing, and by default processes it in small *micro-batches*, which adds latency of around 100 ms or more. A newer *real-time mode* (since Spark 4.1) aims for millisecond latency on Kafka sources. Structured Streaming suits teams that already use Spark for batch work. The older Spark Streaming API (DStreams) is deprecated.
 - Managed services such as Google Cloud Dataflow (which runs Apache Beam pipelines), Amazon Kinesis and Azure Stream Analytics fill the same role in the cloud.
 
+Instacart's move to real-time ML followed a typical path [@shu2022realtime]. Services publish raw events to Kafka, Flink jobs turn them into features, and the features land in a key-value feature store for serving. Item availability scores, for example, went from being updated every couple of hours to within seconds. The hard parts they report weren't the engines. It wasn't clear which events existed, their quality wasn't guaranteed, and streaming was new to many ML engineers and data scientists, with the best tooling on the JVM rather than in Python.
+
 ### Batch or stream: Lambda, Kappa and change data capture {#sec-data-infra-lambda-kappa}
 
-**Batch processing** runs over a bounded dataset: yesterday's orders, last month's events. It's simple to reason about, since all the data is there, and it's efficient, and it's how most training sets and many features are built, typically with Spark or SQL. Batch inference works the same way: score every user overnight with a PySpark job and write the predictions to a table. The price is latency: results are hours old.
+**Batch processing** runs over a bounded dataset: yesterday's orders, last month's events. It's simple to reason about, since all the data is there, and it's efficient, and it's how most training sets and many features are built, typically with Spark or SQL. Batch inference works the same way: score every user overnight with a PySpark job and write the predictions to a table. The price is latency: results are hours old. Running such jobs on a schedule, retrying them and backfilling them is the job of an orchestrator (@sec-feature-stores-serving).
 
 **Stream processing** runs continuously over unbounded data and produces results in seconds, at the cost of the completeness and state problems we just met. ML systems usually need both, and two architectures describe how to combine them (@fig-data-infra-lambda-kappa).
 
 - The **Lambda architecture** [@marz2015big] runs two paths side by side. A *batch layer* periodically recomputes everything from the complete raw data, which is correct but late. A *speed layer* processes recent events as a stream, which is fast but approximate. A *serving layer* merges the two. Its weakness is the same logic written twice, once for each path. The two versions drift apart, and for ML features, that drift is exactly training–serving skew.
 - The **Kappa architecture** [@kreps2014questioning] keeps only the streaming path. The raw events stay in the log (or in the lake). To change the logic, you start a new version of the stream job, reading from the beginning of the retained events, let it catch up, and switch readers over to its output.
 
-Today, engines such as Flink, Spark and Beam can run the same code over bounded and unbounded data, which blurs the line. Many teams still compute heavy features in batch and fresh ones in streams, but from a single feature definition, which is one job of a feature platform (@sec-feature-stores-serving).
+Today, engines such as Flink, Spark and Beam can run the same code over bounded and unbounded data, which blurs the line. Many teams still compute heavy features in batch and fresh ones in streams, but from a single feature definition, which is one job of a feature platform (@sec-feature-stores-serving). Airbnb's Chronon is an example [@simha2023chronon]. You declare a feature once, and it generates both point-in-time correct training data, as Hive tables, and low-latency online values, running its pipelines on Kafka, Spark, Spark Streaming and Airflow. Before it, Airbnb's teams either logged features and waited for enough data to train on, which for a seasonal model could take more than a year, or built separate pipelines by hand and fought skew between them.
 
 #### Change data capture
 
 Plenty of streams start inside a database. The lake needs a copy of the `orders` table. The cache must forget an order when it changes. The search index needs new restaurants. The tempting solution is a *dual write*: the application writes to the database and then publishes an event to Kafka. But the two writes can't be made atomic. If the app crashes between them, or the publish fails, the database and the stream disagree, silently and permanently.
 
-**Change data capture (CDC)** avoids that. Every database already keeps a log of its committed changes: the write-ahead log in PostgreSQL, the binlog in MySQL. A CDC tool, such as Debezium running on Kafka Connect, reads that log and publishes every committed insert, update and delete as an event. The stream then contains exactly what the database committed, in commit order, with no change to the application. Downstream, the lake can keep a full history of every row, which is just what point-in-time training data needs, and caches and indexes stay in step.
+**Change data capture (CDC)** avoids that. Every database already keeps a log of its committed changes: the write-ahead log in PostgreSQL, the binlog in MySQL. A CDC tool, such as Debezium running on Kafka Connect, reads that log and publishes every committed insert, update and delete as an event. The stream then contains exactly what the database committed, in commit order, with no change to the application. Downstream, the lake can keep a full history of every row, which is just what point-in-time training data needs (@sec-feature-stores-serving), and caches and indexes stay in step.
 
 When a service must emit a *business* event, such as "order confirmed", rather than raw row changes, the **outbox pattern** does the same job. The service writes the order and an `outbox` row describing the event in one database transaction, and CDC publishes the outbox rows.
 
@@ -1636,7 +1647,7 @@ We can now fill in the map from the start of the chapter with reasons. When an i
 |---|---|---|---|---|
 | Users, orders, payments, labels' source of truth | point reads and writes by key, with rules that must hold | relational database (PostgreSQL, MySQL) | transactions, constraints, flexible SQL | analytics queries on the primary; scale writes by sharding only when you must |
 | Raw events: clicks, GPS pings, app logs | append, read in order by many consumers, replay | Kafka (or a cloud equivalent), then the lake | decoupling, replay, ordering per key | partition count and keys, retention long enough to replay |
-| Training data | scan a few columns of many rows; reproduce later | lakehouse tables (Parquet + Iceberg or Delta) or a warehouse | columnar scans, partition pruning, time travel | point-in-time joins (@sec-features-leakage); small-file sprawl |
+| Training data | scan a few columns of many rows; reproduce later | lakehouse tables (Parquet + Iceberg or Delta) or a warehouse | columnar scans, partition pruning, time travel | point-in-time joins (@sec-features-leakage, @sec-feature-stores-serving); small-file sprawl |
 | Batch features | computed daily, read by training and copied to serving | the same lakehouse or warehouse | one definition for training and serving | freshness: yesterday's values |
 | Online features | all features of one entity in a few ms | key-value store (Redis, DynamoDB, Cassandra) | single-digit-millisecond reads by key | memory cost, staleness, consistency with offline values (@sec-feature-stores-serving) |
 | Fresh features ("orders in the last 10 minutes") | windows over recent events | stream processor (Flink, Kafka Streams) writing to the online store | event-time windows, low latency | late data, watermarks, state size |
@@ -1646,12 +1657,14 @@ We can now fill in the map from the start of the chapter with reasons. When an i
 | Predictions and served features | append; scan later for monitoring and training | Kafka, then the lake | the exact inputs the model saw | labels arrive later (after delivery), so log an ID to join them on; volume; privacy |
 | Graph features (fraud rings) | multi-hop traversals | graph database or a graph-processing job | relationships of unknown depth | scale; precompute into features |
 
-Here's a short example of the order in action. "Where would you store features for the late-delivery model?" A strong answer: "Training reads a year of history, a few columns at a time, so the offline features live in partitioned lakehouse tables, and I'd build training sets with point-in-time joins so no feature leaks the future. Serving needs about 30 features for one restaurant and one courier within 10 ms of a 50 ms budget, so they go in a key-value store keyed by entity ID. That's Redis if they fit in memory: 50,000 restaurants times 30 features times 8 bytes is 12 MB, so they easily do. Fresh counts come from a Flink job over the order events in Kafka, writing to the same store. Both paths share one feature definition, and I'd log the features actually served, so the next model trains on exactly what production saw."
+Here's a short example of the order in action. "Where would you store features for the late-delivery model?" A strong answer: "Training reads a year of history, a few columns at a time, so the offline features live in partitioned lakehouse tables, and I'd build training sets with point-in-time joins so no feature leaks the future. Serving needs about 30 features for one restaurant and one courier within 10 ms of a 50 ms budget, so they go in a key-value store keyed by entity ID. That's Redis if they fit in memory: 50,000 restaurants times 30 features times 8 bytes is 12 MB, so they easily do. Fresh counts come from a Flink job over the order events in Kafka, writing to the same store. Both paths share one feature definition, and I'd log the features actually served, so the next model trains on exactly what production saw." @sec-feature-stores-serving builds this design out, point-in-time joins and backfills included.
 
 ```{python}
 #| include: false
 assert 50_000 * 30 * 8 == 12_000_000 and 5 * 10 ** 8 * 200 * 4 == 400 * 10 ** 9
 ```
+
+This split is old and proven. Uber's Michelangelo platform, described in 2017, kept offline features in an HDFS data lake, queried with Hive and computed by scheduled batch jobs. It precomputed online features into Cassandra for low-latency reads. And it computed near-real-time features with streaming jobs (Samza) over metrics published to Kafka, writing them straight to Cassandra for serving and logging them back to HDFS for future training [@delbalso2017michelangelo]. Swap Samza for Flink and HDFS with Hive for a lakehouse, and it's the design above.
 
 What if the features don't fit in memory? Suppose the model also needs 200 features for each of 500 million users: $5 \times 10^8 \times 200 \times 4$ bytes is 400 GB, before any overhead. You could spread them over many Redis nodes with Redis Cluster and pay for all that memory. Or you could use a key-value store that keeps its data on SSD, such as DynamoDB or Cassandra, and accept a few milliseconds per read instead of under one. Often the best move is to shrink the problem first: keep only recently active users online, and drop or compress the features that matter least.
 
@@ -1662,7 +1675,7 @@ Three calculations by hand, of the kind interviewers ask for on a whiteboard, ea
 **1. A watermark, traced by hand.** Eight events arrive in the order below. We count events in tumbling windows of 10 seconds, $[0, 10)$, $[10, 20)$ and $[20, 30)$, with a bounded out-of-orderness watermark of $B = 3$ seconds (@eq-data-infra-watermark). After each event we update the largest event time seen, set $W$ to that minus 3, and fire every window whose end is at most $W$.
 
 | Arrives | Event time | Largest seen | Watermark $W$ | What happens |
-|---|---|---|---|---|
+|------|------|------|------|------------------------|
 | 1st | 1 | 1 | $-2$ | goes into $[0, 10)$ |
 | 2nd | 4 | 4 | 1 | goes into $[0, 10)$ |
 | 3rd | 12 | 12 | 9 | goes into $[10, 20)$; $W < 10$, so nothing fires yet |
@@ -2358,7 +2371,7 @@ The numbers trace the dial. A quarter-second bound emits each minute's count alm
 
 ### Numbers and defaults worth knowing
 
-Interviewers like candidates who know a few concrete defaults, as long as they're current. These were checked against each project's documentation in October 2026; versions change, so check again before you rely on one.
+Interviewers like candidates who know a few concrete defaults, as long as they're current. Defaults change from version to version, so check them again before you rely on one.
 
 | Product | Fact | Why it matters |
 |---|---|---|
@@ -2402,7 +2415,7 @@ The latest stable versions, as of October 2026: Kafka 4.4, Flink 2.3, Spark 4.3,
 
 ### Schemas change, events stay
 
-Events outlive the code that wrote them. A model may need to read events written two years and many versions ago. Use a format with an explicit schema, such as Avro or Protocol Buffers, and keep schemas in a *schema registry* that checks each new version against the old ones before producers can use it. The usual rules: add new fields with default values, never reuse a field's name or number for something else, and remove fields only after every reader has stopped using them. Confluent's Schema Registry checks *backward compatibility* by default: a reader using the new schema must be able to read data written with the previous one [@confluent2026schema].
+Events outlive the code that wrote them. A model may need to read events written two years and many versions ago. Use a format with an explicit schema, such as Avro or Protocol Buffers, and keep schemas in a *schema registry* that checks each new version against the old ones before producers can use it. The usual rules: add new fields with default values, never reuse a field's name or number for something else, and remove fields only after every reader has stopped using them. Confluent's Schema Registry checks *backward compatibility* by default: a reader using the new schema must be able to read data written with the previous one [@confluent2026schema]. A schema registry checks the *shape* of events. Checking their *contents*, such as value ranges, missing fields and shifts in distribution, is data validation, which @sec-monitoring-mlops covers in depth.
 
 ### Privacy and retention
 
@@ -2455,7 +2468,7 @@ Each choice is boring on purpose. Add a specialized store only when an access pa
 | Persistence | optional (RDB snapshots, AOF) | none |
 | Replication and failover | yes (asynchronous) | no |
 | Scaling out | Redis Cluster's hash slots | client-side hashing |
-| License (October 2026) | RSALv2, SSPLv1 or AGPLv3; Valkey fork under BSD | BSD |
+| License (as of October 2026) | RSALv2, SSPLv1 or AGPLv3; Valkey fork under BSD | BSD |
 | Choose it for | data structures, atomic operations, durability | a plain, fast, throwaway cache |
 
 **Kafka or a message queue?** A queue such as RabbitMQ or SQS delivers each message to one consumer and deletes it on acknowledgement; it suits distributing tasks among workers. Kafka keeps an ordered log that many groups read independently and can replay; it suits event streams that several systems consume, and anything you may want to reprocess. Kafka's share groups (since 4.2) add queue-style consumption to Kafka, too.
@@ -2651,3 +2664,4 @@ Most diagrams online still show it, and so did my notes. Since Kafka 4.0, cluste
 - @akidau2015dataflow set out the vocabulary of event time, windows, watermarks and triggers; @akidau2018streaming expands it into a book.
 - @nishtala2013scaling is a readable account of caching at enormous scale, including leases, and @vattani2015optimal analyzes probabilistic early expiration.
 - @armbrust2021lakehouse makes the case for lakehouses.
+- For how real companies built the stores and pipelines behind their features, read @delbalso2017michelangelo (Uber), @khan2020gigascale (DoorDash), @shu2022realtime (Instacart) and @simha2023chronon (Airbnb).

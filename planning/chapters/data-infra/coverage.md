@@ -135,7 +135,7 @@ Status after drafting (step 7): ✅ included (section) · 🔀 moved (→ chapte
 | A37 | s006 | MongoDB: document-oriented, JSON-like documents | how › models, how › mongo-cassandra | ✅ how › models, mongo-cassandra |
 | A38 | s006 | (assistant answer) MongoDB features: flexible schema, sharding, rich queries (CRUD, aggregation, geospatial), single- then multi-document ACID transactions | how › mongo-cassandra | ✅ how › mongo-cassandra (checked against the docs: sharding, query language, transactions since 4.0 and 4.2) |
 | A39 | s006 | (assistant answer) MongoDB use cases: CMS, real-time analytics, catalogs with varying attributes, app data (profiles, feeds, sessions) | how › mongo-cassandra | ✅ how › mongo-cassandra (content, catalogs, profiles, app state); ✂️ "real-time analytics" (analytics belongs to OLAP stores, @sec-data-infra-columnar) |
-| A40 | s006 | (assistant answer) MongoDB industry examples: eBay, Forbes, Uber | how › mongo-cassandra | ✂️ cut: unsourced assistant answer (E722) |
+| A40 | s006 | (assistant answer) MongoDB industry examples: eBay, Forbes, Uber | how › mongo-cassandra | ✂️ cut: unsourced assistant answer (E722); at the author's request, four verified examples replace such lists (Uber, DoorDash, Instacart, Airbnb), plus Discord |
 | A41 | s006 | "Sharding size 110 MB" | how › partitioning, how › mongo-cassandra | 🛠 E717 how › partitioning, practical |
 | A42 | s006 | MongoDB uses B-trees for indexing | how › indexes | ✅ how › indexes |
 | A43 | s006 | Cassandra: wide-column NoSQL | how › models, how › mongo-cassandra | ✅ how › models, mongo-cassandra |
@@ -165,7 +165,7 @@ Status after drafting (step 7): ✅ included (section) · 🔀 moved (→ chapte
 | A67 | s008 | (assistant answer) Tunable consistency: ONE, QUORUM, ALL | how › quorums | ✅ how › quorums, mongo-cassandra |
 | A68 | s008 | (assistant answer) Suited to time series and write-heavy work | how › mongo-cassandra | ✅ how › mongo-cassandra |
 | A69 | s008 | (assistant answer) Cassandra use cases: time series (IoT, financial transactions, clickstream), messaging, event logs, multi-region apps | how › mongo-cassandra | ✅ how › mongo-cassandra; 🛠 E734 financial transactions only as an append-only log |
-| A70 | s008 | (assistant answer) Cassandra users: Netflix, Instagram, Apple | how › mongo-cassandra | ✂️ cut: industry list not needed; Discord is the cited example |
+| A70 | s008 | (assistant answer) Cassandra users: Netflix, Instagram, Apple | how › mongo-cassandra | ✂️ cut: unsourced list; Discord (Cassandra) is the cited example, and four verified examples were added at the author's request |
 | A71 | s008 | Redis: in-memory key-value store with data structures (lists, hashes, sets) | how › redis | ✅ how › redis |
 | A72 | s008 | Redis is used next to a persistent DB to serve the most-queried values | how › caching, how › redis | ✅ how › caching, redis |
 | A73 | s008 | Redis is used as a job queue | how › redis | ✅ how › redis |
@@ -183,7 +183,7 @@ Status after drafting (step 7): ✅ included (section) · 🔀 moved (→ chapte
 | A85 | s009 | (assistant answer) Redis persistence by snapshots or append-only files | how › redis | ✅ how › redis |
 | A86 | s009 | (assistant answer) Redis pub/sub, Lua scripting, geospatial indexing | how › redis | ✅ how › redis (pub/sub, Lua scripts, geospatial index) |
 | A87 | s009 | (assistant answer) Redis use cases: query cache, leaderboards, sessions, message brokering and job queues | how › redis | ✅ how › redis (cache, sessions, leaderboards, queues, pub/sub, online feature store) |
-| A88 | s009 | (assistant answer) Redis users: Twitter, Pinterest, Snapchat | how › redis | ✂️ cut: unsourced (E737) |
+| A88 | s009 | (assistant answer) Redis users: Twitter, Pinterest, Snapchat | how › redis | ✂️ cut: unsourced (E737); DoorDash's Redis feature store (cited) is the Redis example instead |
 | A89 | s009 | Table, data structure row: fixed-schema tables vs schema-less vs vectors | how › models | ✅ how › models (comparison table rewritten) |
 | A90 | s009 | Table, scalability row: relational vertical, NoSQL horizontal | how › models | 🛠 E736 how › models |
 | A91 | s009 | Table, flexibility row: limited / high / limited | how › models | ✅ how › models (schema row) |

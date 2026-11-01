@@ -35,7 +35,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 26 | Attention & the transformer: self-attention, multi-head, positional encodings, RoPE (`transformers`) | 18 | 0 |  | 2026-10-24 |  |
 | 27 | Pretrained language models & fine-tuning: GPT, BERT, BART (`pretrained-lms`) | 14 | 0 |  | 2026-10-24 |  |
 | 28 | The ML system design interview: a framework (`mlsd-framework`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
-| 29 | Data infrastructure: databases, CAP, caching & streaming (`data-infra`) | 14 | 8 | Claude | 2026-10-31 | ready for your review: 92 printed pages; product facts checked against current docs, test-read and technically reviewed; open questions in review.md |
+| 29 | Data infrastructure: databases, CAP, caching & streaming (`data-infra`) | 14 | 8 | Claude | 2026-10-31 | ready for your review: 92 printed pages; your answers to the five open questions applied (log in review.md); product facts checked against current docs, test-read and technically reviewed |
 | 30 | Production ML: feature stores, pipelines & serving at scale (`feature-stores-serving`) | 10 | 0 |  | 2026-10-24 |  |
 | 31 | Data validation, monitoring & MLOps (`monitoring-mlops`) | 12 | 0 |  | 2026-10-24 |  |
 | 32 | Online experimentation & A/B testing (`ab-testing`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |

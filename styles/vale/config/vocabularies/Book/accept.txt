@@ -482,3 +482,6 @@ Confluent's
 Citus
 Bailis
 Belady('s)?
+Instacart('s)?
+Airbnb('s)?
+Samza
