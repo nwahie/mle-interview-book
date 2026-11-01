@@ -345,10 +345,10 @@ To encode a word, the model picks the segmentation with the highest probability.
 
 A word with $n$ characters has $n - 1$ gaps, and each can be cut or not, so there are $2^{n-1}$ segmentations: 8 for "hugs". Seven of them use only tokens from the table (the eighth is "hugs" as one token, which isn't in the vocabulary). A few of them:
 
-- [`hug`, `s`]: $0.15 \times 0.10 = 0.015$;
-- [`hu`, `gs`]: $0.05 \times 0.02 = 0.001$;
-- [`h`, `ug`, `s`]: $0.08 \times 0.10 \times 0.10 = 0.0008$;
-- [`h`, `u`, `g`, `s`]: $0.08 \times 0.10 \times 0.08 \times 0.10 = 0.000064$.
+- [`hug`, `s`] has probability $0.15 \times 0.10 = 0.015$;
+- [`hu`, `gs`] has probability $0.05 \times 0.02 = 0.001$;
+- [`h`, `ug`, `s`] has probability $0.08 \times 0.10 \times 0.10 = 0.0008$;
+- [`h`, `u`, `g`, `s`] has probability $0.08 \times 0.10 \times 0.08 \times 0.10 = 0.000064$.
 
 [`hug`, `s`] wins. Notice that more pieces mean more factors below 1, so the model prefers few, probable pieces. A word of 20 characters has over half a million segmentations, so nobody enumerates them. The *Viterbi algorithm*, a form of dynamic programming, finds the best one in time proportional to the word's length times the longest token's length. The idea: the best segmentation of the first $i$ characters is the best segmentation of some shorter prefix, plus one final token.
 

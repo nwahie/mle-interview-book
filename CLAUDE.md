@@ -38,6 +38,7 @@ python3 tools/sync_book.py                    # after editing planning/chapters.
 python3 tools/build_index.py && python3 tools/chapter_map.py   # after editing transcripts or page-map
 vale chapters/<id>.qmd                        # prose lint
 python3 tools/check_code_width.py chapters/<id>.qmd   # visible code fits the printed page (72 chars)
+python3 tools/check_markdown.py chapters/<id>.qmd     # no line that Pandoc would read as a link definition
 swift tools/chapter_pdf.swift _book/The-MLE-Interview-Handbook.pdf "<title start>" out.pdf   # one chapter's PDF pages, for review
 python3 tools/merge_chapters.py --dry-run <branch>...   # merge approved chapter branches; drop --dry-run to merge
 ```
@@ -53,7 +54,7 @@ Run these in order, one chapter per session.
 5. **Verify.** Re-derive every equation. Check numerically in code cells what can be checked. Cross-check against two references from `PLAN.md` §5. Resolve every E-id in `coverage.md` as fixed or not applicable. For tools and systems, check that versions and APIs are current. Numbers that come from fitted models must survive another machine: print them inline and assert only the claims (see `STYLE.md`, Code).
 6. **Interview layer.** Write 6–12 graded questions with answers and follow-ups, and a *Common mistakes* section drawn from the errata.
 7. **Coverage audit.** Mark every atom as ✅ included (§), 🔀 moved (→ chapter), ✂️ cut (reason) or 🛠 corrected (E-id). 100% before handing over.
-8. **Self-review, then hand over.** Render the chapter (HTML and PDF), run `vale` and `tools/check_code_width.py`, and look at the PDF pages. Ask two fresh subagents to read the chapter *without* the notes: a technical reviewer who checks every claim, and a test reader who plays a software engineer new to ML and reports where they got lost or bored. Fix what they find. Then give the author a short summary: what is covered, what was corrected, what was added, open questions.
+8. **Self-review, then hand over.** Render the chapter (HTML and PDF), run `vale`, `tools/check_code_width.py` and `tools/check_markdown.py`, and look at the PDF pages. Ask two fresh subagents to read the chapter *without* the notes: a technical reviewer who checks every claim, and a test reader who plays a software engineer new to ML and reports where they got lost or bored. Fix what they find. Then give the author a short summary: what is covered, what was corrected, what was added, open questions.
 9. **After the author approves**, update `planning/STATUS.md`.
 
 ## Rules

@@ -81,3 +81,5 @@ The reviewer confirmed the derivations, all hand numbers and paper claims listed
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 26, 28 and 29. At the merge, the attention recap box was checked against the final chapter 26 and aligned with it: scores are divided by $\sqrt{d_k}$, and the causal mask lets a position see itself and earlier positions. The sparse-attention box keeps the Sparse Transformer paper's $d$. The other questions are still open.
+
+After the merge, CI's epubcheck found that four list items in the unigram section began with `[...]:`, which Pandoc reads as link definitions. They rendered as empty bullets in every format, and a later "[hug, s]" became a broken link. They now read "[`hug`, `s`] has probability ...", and `tools/check_markdown.py` checks the whole book for the pattern.
