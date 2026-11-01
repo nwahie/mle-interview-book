@@ -471,3 +471,14 @@ XSum
 [Uu]nchosen
 [Uu]ndertrained
 fastText
+[Ll]istwise
+[Cc]lickbait
+[Aa]utoplay
+[Rr]eposts?
+[Rr]ecommenders?
+[Rr]ankers?
+Neyman
+[Uu]nflagged
+[Pp]recompute[sd]?
+Barroso
+Fleiss

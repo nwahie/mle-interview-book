@@ -135,7 +135,9 @@
   author    = {Kohavi, Ron and Tang, Diane and Xu, Ya},
   title     = {Trustworthy Online Controlled Experiments: A Practical Guide to {A/B} Testing},
   publisher = {Cambridge University Press},
-  year      = {2020}
+  year      = {2020},
+  isbn      = {9781108724265},
+  doi       = {10.1017/9781108653985}
 }
 
 @book{kleppmann2026ddia,
@@ -148,9 +150,10 @@
 
 @book{huyen2022dmls,
   author    = {Huyen, Chip},
-  title     = {Designing Machine Learning Systems},
+  title     = {Designing Machine Learning Systems: An Iterative Process for Production-Ready Applications},
   publisher = {O'Reilly Media},
-  year      = {2022}
+  year      = {2022},
+  isbn      = {9781098107963}
 }
 
 @book{huyen2025aieng,
@@ -158,6 +161,35 @@
   title     = {{AI} Engineering: Building Applications with Foundation Models},
   publisher = {O'Reilly Media},
   year      = {2025}
+}
+
+% Interview guides and usability (chapter mlsd-framework); checked 2026-10-31 against the
+% publishers' pages, library catalog records (ISBNs) and Crossref (Nielsen 1993).
+
+@book{aminian2023mlsd,
+  author    = {Aminian, Ali and Xu, Alex},
+  title     = {Machine Learning System Design Interview},
+  publisher = {ByteByteGo},
+  year      = {2023},
+  isbn      = {9781736049129}
+}
+
+@book{xu2020sdi,
+  author    = {Xu, Alex},
+  title     = {System Design Interview: An Insider's Guide},
+  volume    = {1},
+  publisher = {Independently published},
+  year      = {2020},
+  isbn      = {9798664653403}
+}
+
+@book{nielsen1993usability,
+  author    = {Nielsen, Jakob},
+  title     = {Usability Engineering},
+  publisher = {Academic Press},
+  address   = {Boston},
+  year      = {1993},
+  isbn      = {9780125184069}
 }
 
 @book{breiman1984cart,
@@ -653,6 +685,19 @@
   doi     = {10.1177/001316446002000104}
 }
 
+% Agreement among many raters (chapter mlsd-framework); checked 2026-10-31 against Crossref.
+
+@article{fleiss1971measuring,
+  author  = {Fleiss, Joseph L.},
+  title   = {Measuring Nominal Scale Agreement Among Many Raters},
+  journal = {Psychological Bulletin},
+  volume  = {76},
+  number  = {5},
+  pages   = {378--382},
+  year    = {1971},
+  doi     = {10.1037/h0031619}
+}
+
 @article{matthews1975comparison,
   author  = {Matthews, B. W.},
   title   = {Comparison of the Predicted and Observed Secondary Structure of {T4} Phage Lysozyme},
@@ -1080,6 +1125,19 @@
   pages   = {20150202},
   year    = {2016},
   doi     = {10.1098/rsta.2015.0202}
+}
+
+% Queueing (chapter mlsd-framework); checked 2026-10-31 against Crossref.
+
+@article{little1961proof,
+  author  = {Little, John D. C.},
+  title   = {A Proof for the Queuing Formula: {$L = \lambda W$}},
+  journal = {Operations Research},
+  volume  = {9},
+  number  = {3},
+  pages   = {383--387},
+  year    = {1961},
+  doi     = {10.1287/opre.9.3.383}
 }
 
 % ---------------------------------------------------------------- classical ML
@@ -7560,6 +7618,17 @@
   doi       = {10.1145/2648584.2648589}
 }
 
+% Delayed feedback (chapter mlsd-framework); checked 2026-10-31 against Crossref.
+
+@inproceedings{chapelle2014delayed,
+  author    = {Chapelle, Olivier},
+  title     = {Modeling Delayed Feedback in Display Advertising},
+  booktitle = {Proceedings of the 20th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining (KDD)},
+  pages     = {1097--1105},
+  year      = {2014},
+  doi       = {10.1145/2623330.2623634}
+}
+
 % Latent semantic analysis (chapter dim-reduction); checked 2026-10-28 against Crossref. The DOI's
 % angle brackets are percent-encoded for epubcheck (STYLE.md).
 
@@ -7640,8 +7709,79 @@
 }
 
 @inproceedings{sculley2015hidden,
-  author    = {Sculley, D. and others},
+  author    = {Sculley, D. and Holt, Gary and Golovin, Daniel and Davydov, Eugene and Phillips, Todd and Ebner, Dietmar and Chaudhary, Vinay and Young, Michael and Crespo, Jean-Fran{\c{c}}ois and Dennison, Dan},
   title     = {Hidden Technical Debt in Machine Learning Systems},
   booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
-  year      = {2015}
+  volume    = {28},
+  year      = {2015},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2015/hash/86df7dcfd896fcaf2674f757a2463eba-Abstract.html}
+}
+
+% Production ML, feedback loops and content integrity (chapter mlsd-framework); checked 2026-10-31
+% against Crossref, the NeurIPS proceedings page above, and the Google and Meta pages (years are the
+% pages' last-updated dates). sculley2015hidden, kohavi2020trustworthy and huyen2022dmls were completed
+% (authors, volume, ISBN, DOI) at the same time.
+
+@article{dean2013tail,
+  author  = {Dean, Jeffrey and Barroso, Luiz Andr{\'e}},
+  title   = {The Tail at Scale},
+  journal = {Communications of the ACM},
+  volume  = {56},
+  number  = {2},
+  pages   = {74--80},
+  year    = {2013},
+  doi     = {10.1145/2408776.2408794}
+}
+
+@inproceedings{breck2017mltestscore,
+  author    = {Breck, Eric and Cai, Shanqing and Nielsen, Eric and Salib, Michael and Sculley, D.},
+  title     = {The {ML} Test Score: A Rubric for {ML} Production Readiness and Technical Debt Reduction},
+  booktitle = {Proceedings of the 2017 IEEE International Conference on Big Data (Big Data)},
+  pages     = {1123--1132},
+  year      = {2017},
+  doi       = {10.1109/BigData.2017.8258038}
+}
+
+@misc{zinkevich2025rules,
+  author       = {Zinkevich, Martin},
+  title        = {Rules of Machine Learning: Best Practices for {ML} Engineering},
+  howpublished = {Google for Developers},
+  year         = {2025},
+  url          = {https://developers.google.com/machine-learning/guides/rules-of-ml}
+}
+
+@inproceedings{lakkaraju2017selective,
+  author    = {Lakkaraju, Himabindu and Kleinberg, Jon and Leskovec, Jure and Ludwig, Jens and Mullainathan, Sendhil},
+  title     = {The Selective Labels Problem: Evaluating Algorithmic Predictions in the Presence of Unobservables},
+  booktitle = {Proceedings of the 23rd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining (KDD)},
+  pages     = {275--284},
+  year      = {2017},
+  doi       = {10.1145/3097983.3098066}
+}
+
+@article{halevy2022integrity,
+  author  = {Halevy, Alon and Canton-Ferrer, Cristian and Ma, Hao and Ozertem, Umut and Pantel, Patrick and Saeidi, Marzieh and Silvestri, Fabrizio and Stoyanov, Ves},
+  title   = {Preserving Integrity in Online Social Networks},
+  journal = {Communications of the ACM},
+  volume  = {65},
+  number  = {2},
+  pages   = {92--98},
+  year    = {2022},
+  doi     = {10.1145/3462671}
+}
+
+@misc{meta2025prevalence,
+  author       = {{Meta}},
+  title        = {Prevalence},
+  howpublished = {Meta Transparency Center},
+  year         = {2025},
+  url          = {https://transparency.meta.com/policies/improving/prevalence-metric/}
+}
+
+@misc{meta2024prioritizing,
+  author       = {{Meta}},
+  title        = {How {Meta} Prioritizes Content for Review},
+  howpublished = {Meta Transparency Center},
+  year         = {2024},
+  url          = {https://transparency.meta.com/policies/improving/prioritizing-content-review/}
 }

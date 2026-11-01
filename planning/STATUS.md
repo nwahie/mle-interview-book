@@ -34,7 +34,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 25 | Generative adversarial networks (and what came next) (`gans`) | 12 | 9 | Claude | 2026-10-31 | approved and merged 31 Oct 2026; 82 printed pages; open questions in review.md |
 | 26 | Attention & the transformer: self-attention, multi-head, positional encodings, RoPE (`transformers`) | 18 | 8 | Claude | 2026-10-31 | ready for your review; 80 printed pages; verified, test-read and technically reviewed; open questions in review.md |
 | 27 | Pretrained language models & fine-tuning: GPT, BERT, BART (`pretrained-lms`) | 14 | 8 | Claude | 2026-10-31 | drafted, verified, test-read and technically reviewed; 90 printed pages; renders in 14.5 s; open questions in review.md; awaiting your review |
-| 28 | The ML system design interview: a framework (`mlsd-framework`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
+| 28 | The ML system design interview: a framework (`mlsd-framework`) | 3 | 8 | Claude | 2026-10-31 | drafted, verified, test-read and technically reviewed; full harmful-content walkthrough; 58 printed pages; open questions in review.md; awaiting your review |
 | 29 | Data infrastructure: databases, CAP, caching & streaming (`data-infra`) | 14 | 0 |  | 2026-10-24 |  |
 | 30 | Production ML: feature stores, pipelines & serving at scale (`feature-stores-serving`) | 10 | 0 |  | 2026-10-24 |  |
 | 31 | Data validation, monitoring & MLOps (`monitoring-mlops`) | 12 | 0 |  | 2026-10-24 |  |
