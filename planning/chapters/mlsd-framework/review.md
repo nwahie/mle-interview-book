@@ -73,3 +73,7 @@ After the fixes: the chapter renders in 6.9 s, all asserts pass under 50 seeds, 
 1. **The walkthrough's assumptions.** 500 million daily users, 0.6 posts each, 1,500 reviewers on shift and 0.2% violating posts are invented round numbers chosen so the arithmetic teaches something (reviewers can't see every harmful post). If you have a sense of real moderation scales from interviews or work, they're easy to change; every number is computed from them.
 2. **How much LLM-application material belongs here.** The chapter gives LLM prompts one paragraph and points ahead. If your interviews leaned toward LLM system design, a second short sketch like the feed one could be added.
 3. **Senior-level expectations and time budgets** are my synthesis of public guides (Xu's general-system-design plan, adapted). Your own interview experience would make these sections more credible; please adjust the minutes or the four signals if they don't match what you saw.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 26, 27 and 29. Its diagrams were drawn before the Part VI diagram helpers existed, and keep their own matplotlib style for now. The questions above are still open.
