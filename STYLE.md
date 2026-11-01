@@ -56,6 +56,7 @@ Write the way a good senior colleague explains something at a whiteboard: patien
 - Redraw everything. Never use screenshots or photos of slides, papers, videos or chat answers.
 - Plots: matplotlib in a code cell with `#| label: fig-<chapter-id>-<name>`, `#| fig-cap:` and `#| fig-alt:`.
 - Diagrams: Mermaid or Graphviz inline, or Excalidraw/draw.io with the source and the exported SVG in `figures/<chapter-id>/`.
+- System-design diagrams (Part VI) are drawn with matplotlib, using the "Part VI diagram helpers" cell of `chapters/data-infra.qmd` (palette, boxes, cylinders, arrows, numbered steps), so that the part's figures look alike. Copy that hidden cell unchanged, so the chapter's code still runs on its own, and add any new shapes after it. No chapter uses Mermaid or Graphviz yet, and CI hasn't been tried with them.
 - Every figure has a caption and alt text. When a figure's idea comes from someone else, credit it in the caption, e.g. "(after @raschka-stat451-2020)".
 
 ## Code
@@ -80,6 +81,13 @@ Write the way a good senior colleague explains something at a whiteboard: patien
 - Cite with `[@key]` from `references.bib`. Add an entry only after checking its authors, title, venue and year. Some old DOIs contain `<` and `>`; write them percent-encoded (`%3C`, `%3E`), because epubcheck rejects them in links.
 - Cite the original source of every named method, borrowed example, figure idea and case study.
 - Quotations are rare, under 15 words, and attributed. Paraphrase everything else.
+
+## Facts that date
+
+Versions, defaults, prices, product names and claims about current practice go out of date. Check each against current official documentation or the primary source, then date it:
+
+- A chapter that states such facts ends its opening box with one line: `**Last checked:** <Month YYYY>`, followed by what was checked and against what.
+- In the text, add "as of <Month YYYY>" only to a fact that's especially likely to change, such as a default value or the latest release. Don't date every sentence.
 
 ## Words
 

@@ -31,8 +31,8 @@ F3	Front matter	interview-loop	The MLE interview loop: rounds, signals, and how 
 27	V. Transformers & LLMs	pretrained-lms	Pretrained language models & fine-tuning: GPT, BERT, BART	very high	instruction tuning, RLHF/DPO, LoRA (absent from notes)
 28	VI. ML system design	mlsd-framework	The ML system design interview: a framework	very high	full worked walkthrough (thin in notes)
 29	VI. ML system design	data-infra	Data infrastructure: databases, CAP, caching & streaming	medium	-
-30	VI. ML system design	feature-stores-serving	Production ML: feature stores, pipelines & serving at scale	high	-
-31	VI. ML system design	monitoring-mlops	Data validation, monitoring & MLOps	high	-
+30	VI. ML system design	feature-stores-serving	Production ML: feature stores, pipelines & serving at scale	high	point-in-time joins, backfills and orchestration, stream-table joins (left by data-infra)
+31	VI. ML system design	monitoring-mlops	Data validation, monitoring & MLOps	high	data validation in depth (left by data-infra)
 32	VI. ML system design	ab-testing	Online experimentation & A/B testing	very high	novelty effects, CUPED, interleaving (thin in notes)
 33	VI. ML system design	vector-search	Embeddings, vector search & retrieval (incl. RAG)	very high	RAG pipeline end-to-end (one page in notes)
 34	VI. ML system design	recsys-retrieval	Recommender systems I: funnel architecture, retrieval & two-tower models	very high	-

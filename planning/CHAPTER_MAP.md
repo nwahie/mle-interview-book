@@ -71,8 +71,8 @@ Columns: **Pages** = primary source pages · **Also** = pages shared with anothe
 |---|---|---|---|---|---|---|---|---|---|
 | 28 | **The ML system design interview: a framework** `mlsd-framework` | s028, s104–s105 | — | 3 | 0/0 | 0 | 2 | very high | full worked walkthrough (thin in notes) |
 | 29 | **Data infrastructure: databases, CAP, caching & streaming** `data-infra` | s002–s009, s030–s035 | — | 14 | 7/23 | 11 | 5 | medium | - |
-| 30 | **Production ML: feature stores, pipelines & serving at scale** `feature-stores-serving` | s029, s036–s039, s127–s131 | — | 10 | 0/5 | 11 | 2 | high | - |
-| 31 | **Data validation, monitoring & MLOps** `monitoring-mlops` | s040–s051 | c114 | 12 | 3/8 | 6 | 7 | high | - |
+| 30 | **Production ML: feature stores, pipelines & serving at scale** `feature-stores-serving` | s029, s036–s039, s127–s131 | — | 10 | 0/5 | 11 | 2 | high | point-in-time joins, backfills and orchestration, stream-table joins (left by data-infra) |
+| 31 | **Data validation, monitoring & MLOps** `monitoring-mlops` | s040–s051 | c114 | 12 | 3/8 | 6 | 7 | high | data validation in depth (left by data-infra) |
 | 32 | **Online experimentation & A/B testing** `ab-testing` | s025–s027 | — | 3 | 3/4 | 2 | 3 | very high | novelty effects, CUPED, interleaving (thin in notes) |
 | 33 | **Embeddings, vector search & retrieval (incl. RAG)** `vector-search` | s010–s021, s102–s103, s106 | — | 15 | 7/10 | 9 | 9 | very high | RAG pipeline end-to-end (one page in notes) |
 | 34 | **Recommender systems I: funnel architecture, retrieval & two-tower models** `recsys-retrieval` | s052–s068, s072–s073 | — | 19 | 2/18 | 12 | 14 | very high | - |
