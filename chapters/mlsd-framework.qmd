@@ -1,11 +1,1575 @@
 # The ML system design interview: a framework {#sec-mlsd-framework}
 
-::: {.callout-note title="Not written yet"}
-**Planned content:** ML pipeline overview; framework: requirements, framing, data.
+```{python}
+#| include: false
+import math
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 
-**Source notes:** s028, s104–s105 (ML-system-design notebook).
+plt.rcParams.update({"figure.dpi": 150, "font.size": 8, "axes.spines.top": False,
+                     "axes.spines.right": False, "savefig.bbox": "tight"})
+COLORS = ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#AA3377", "#66CCEE"]   # Paul Tol "bright"
+PALE = {"blue": "#BBCCEE", "cyan": "#CCEEFF", "green": "#CCDDAA",           # Paul Tol "pale", for
+        "yellow": "#EEEEBB", "red": "#FFCCCC", "grey": "#DDDDDD"}           # the diagram boxes
+INK = "#333333"
 
-**Not in the notes, to add:** full worked walkthrough (thin in notes).
+# Helpers for the box-and-arrow diagrams. canvas() gives both axes the same scale, so the
+# coordinates are plain units on a grid; box() returns (x, y, width, height) of a box centered
+# at (x, y); port() picks a point on one side of a box; link() draws an arrow between points.
+def canvas(width, height, xmax, ymax):
+    fig, ax = plt.subplots(figsize=(width, height))
+    ax.set_xlim(0, xmax); ax.set_ylim(0, ymax); ax.set_aspect("equal"); ax.axis("off")
+    return fig, ax
 
-This chapter will follow the standard chapter anatomy (see *How to use this book*).
+def box(ax, x, y, w, h, text="", fill="white", size=6.4, weight="normal", ls="-"):
+    ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, boxstyle="round,pad=0,rounding_size=0.12",
+                                fc=fill, ec=INK, lw=0.8, ls=ls))
+    if text:
+        ax.text(x, y, text, ha="center", va="center", fontsize=size, weight=weight, linespacing=1.2)
+    return (x, y, w, h)
+
+def port(b, side, t=0.5):
+    x, y, w, h = b
+    return {"l": (x - w / 2, y - h / 2 + t * h), "r": (x + w / 2, y - h / 2 + t * h),
+            "t": (x - w / 2 + t * w, y + h / 2), "b": (x - w / 2 + t * w, y - h / 2)}[side]
+
+def link(ax, p, q, label=None, color=INK, ls="-", size=6.0, at=0.5, dx=0.0, dy=0.2, ha="center"):
+    ax.add_patch(FancyArrowPatch(p, q, arrowstyle="-|>", mutation_scale=7, lw=0.8, color=color,
+                                 linestyle=ls, shrinkA=0, shrinkB=0))
+    if label:
+        ax.text(p[0] + at * (q[0] - p[0]) + dx, p[1] + at * (q[1] - p[1]) + dy, label, ha=ha,
+                va="center", fontsize=size, color=color, linespacing=1.15)
+
+def polyline(ax, points, color=INK, ls="-"):
+    """Straight segments through the points, with an arrowhead at the end."""
+    for a, b in zip(points[:-2], points[1:-1]):
+        ax.plot([a[0], b[0]], [a[1], b[1]], color=color, lw=0.8, ls=ls)
+    link(ax, points[-2], points[-1], color=color, ls=ls)
+
+comma = lambda v: f"{v:,.0f}"                  # 6944.4 -> "6,944"
+pct = lambda v, d=1: f"{100 * v:.{d}f}%"       # 0.6005 -> "60.1%"
+```
+
+::: {.callout-note appearance="minimal"}
+**Why interviewers ask this:** most of an ML engineer's work happens around the model, not inside it: deciding what to predict, finding labels, getting predictions to users in time and knowing when they stop working. An open-ended design question tests all of that in under an hour.\
+**You should be able to:** run a 45- or 60-minute design round from requirements to monitoring without losing the clock; turn a business goal into an ML objective, a label and a metric, and say where the proxy breaks; spot leakage, label delay and feedback loops in a data plan; size a system with back-of-the-envelope numbers (requests per second, storage, bandwidth, memory, cost); choose between batch and online serving and split a latency budget; talk through a complete design, such as harmful-content detection, from first question to monitoring plan.\
+**Prerequisites:** splits and leakage (@sec-model-evaluation, @sec-features), and metrics, thresholds and calibration (@sec-metrics-imbalance). The models you'd propose are covered in Parts III to V, but this chapter doesn't assume you've read them.\
+**How often it comes up:** in most ML engineer interview loops, usually as a round of its own, and it counts for more at senior levels · **Reading time:** about 100 minutes
 :::
+
+## The 60-second answer {#sec-mlsd-framework-short}
+
+An ML system design question sounds like "Design a system that detects harmful posts" or "Design the recommendations for a video app". There's no single right answer. The interviewer wants to see how you turn a vague goal into a system that works, and whether your trade-offs make sense along the way.
+
+A framework keeps you from getting lost. Walk through eight steps, in order. **Clarify the requirements:** the goal, the scale, the latency and the budget. **Frame the problem** for ML: what the model predicts, which label teaches it, and which metric tells you it helps. **Plan the data:** where the labels come from, and how they can mislead you. **Choose features** that are available at prediction time. **Start with a simple baseline model**, then upgrade it where it falls short. **Evaluate offline** with a metric tied to the business goal. **Decide how to serve:** precompute predictions in batch, or compute them online within a latency budget. Finally, **monitor** the system, test changes online, and keep improving it.
+
+Keep an eye on the clock. In 45 minutes, spend about five minutes on requirements, three on framing, about 20 on data, features and the model, and keep about 15 for evaluation, serving and monitoring, which are the steps candidates most often run out of time for. Make one quick pass through every step, then go deep wherever the interviewer wants. Throughout, say your assumptions out loud and back them with quick estimates.
+
+## Intuition {#sec-mlsd-framework-intuition}
+
+Here's a prompt you might get: *Design a system that keeps harmful content off a social network.*
+
+Two candidates start answering.
+
+The first says: "I'd fine-tune a large multimodal transformer on labeled posts and remove anything it scores above 0.5." It sounds confident, and nothing in it is wrong. But the interviewer now has a dozen questions. Harmful how: spam, nudity, hate speech, threats? Which labeled posts? Who labeled them? Remove automatically, or ask a person first? Why 0.5? How many posts arrive each second, and how fast must the decision be?
+
+The second candidate starts with questions. "Which kinds of harm are in scope? Roughly how many posts a day? Do we remove posts automatically, or send them to reviewers? How quickly do we need to act: before anyone sees a post, or within an hour?" Only then does the second candidate start to sketch a design.
+
+The second candidate does better, and not because asking questions is polite. Every later decision depends on those answers. If reviewers check every flagged post, false alarms only cost reviewer time, and the model's real job is to put the worst posts at the top of the review queue. If the system removes posts by itself, it needs high precision, an appeal process and a way to measure wrongful removals. *Who acts on the prediction* changes the label, the metric, the threshold and the architecture.
+
+That's the heart of this round. It isn't a quiz about models. It tests whether you can make a chain of decisions, each resting on the one before, out loud and against the clock. A framework gives the chain a fixed order, so you don't drop a link while you're busy thinking about another one.
+
+@fig-mlsd-framework-map shows the framework this chapter uses. Each step answers one question, and each answer feeds the next step. The dashed arrow, from monitoring back to data, is the part beginners leave out. A deployed model produces new data, new labels and new failures, and they send you around the loop again.
+
+```{python}
+#| label: fig-mlsd-framework-map
+#| echo: false
+#| fig-cap: "The eight steps of the framework, each with the question it answers. The colors group them into the problem (yellow), the data (green), the model (blue) and production (red). Monitoring feeds back into the data step: a live model produces new labels, drift and errors."
+#| fig-alt: "Eight rounded boxes in two rows. Top row, left to right: 1 Requirements, 2 Framing, 3 Data, 4 Features. An arrow goes down from Features to the bottom row, which runs right to left: 5 Model, 6 Offline evaluation, 7 Serving, 8 Monitoring. Each box holds a short question, such as 'Where do labels come from, and how can they mislead us?' for Data. A dashed red arrow runs from Monitoring back up to Data, labeled 'new labels, drift and errors send you back'."
+steps = [
+    ("1  Requirements", "What are we building,\nfor whom, at what\nscale and latency?", PALE["yellow"]),
+    ("2  Framing", "What does the model\npredict, and how does\nthat move the goal?", PALE["yellow"]),
+    ("3  Data", "Where do labels\ncome from, and how\ncan they mislead us?", PALE["green"]),
+    ("4  Features", "What does the model\nknow at prediction\ntime?", PALE["green"]),
+    ("5  Model", "What is the simplest\nbaseline, and what\ncomes next?", PALE["blue"]),
+    ("6  Offline evaluation", "Which metric tracks\nthe goal, and on\nwhich data?", PALE["blue"]),
+    ("7  Serving", "Batch or online?\nWhat latency, at\nwhat cost?", PALE["red"]),
+    ("8  Monitoring", "Is it still working,\nand how does it\nget better?", PALE["red"]),
+]
+fig, ax = canvas(6.2, 3.1, 16.6, 8.3)
+xs, top, bottom = [2.05, 6.2, 10.35, 14.5], 6.05, 1.75
+step_boxes = []
+for i, (name, question, fill) in enumerate(steps):
+    x, y = (xs[i], top) if i < 4 else (xs[7 - i], bottom)
+    step_boxes.append(box(ax, x, y, 3.65, 2.6, fill=fill))
+    ax.text(x, y + 0.83, name, ha="center", va="center", fontsize=6.1, weight="bold")
+    ax.text(x, y - 0.3, question, ha="center", va="center", fontsize=6.2, linespacing=1.2)
+for i in range(3):
+    link(ax, port(step_boxes[i], "r"), port(step_boxes[i + 1], "l"))
+link(ax, port(step_boxes[3], "b"), port(step_boxes[4], "t"))
+for i in range(4, 7):
+    link(ax, port(step_boxes[i], "l"), port(step_boxes[i + 1], "r"))
+start, end = port(step_boxes[7], "t"), port(step_boxes[2], "b")
+polyline(ax, [start, (start[0], 3.9), (end[0], 3.9), end], color=COLORS[1], ls="--")
+ax.text((start[0] + end[0]) / 2, 4.17, "new labels, drift and errors send you back",
+        ha="center", va="center", fontsize=6.1, color=COLORS[1])
+plt.show()
+```
+
+The steps follow the order in which you *decide* things, not the order in which code runs. You can't choose features before you know what you're predicting, and you can't size the serving fleet before you know the latency budget and the traffic. Many published frameworks look much like this one. @aminian2023mlsd use seven steps and fold features into data preparation; we split the two, because interviewers probe them separately. @huyen2022dmls describes the same loop as the iterative process of a real project.
+
+The rest of the chapter takes the steps one at a time. Then it shows how to estimate the load on a system in a minute or two, and puts everything together in a full walkthrough of the harmful-content question (@sec-mlsd-framework-example). Each step points to the chapter that covers its topic in depth. This chapter stays at the level of the framework: what to decide, in what order, and what a good answer sounds like. If you're short on time, read the 60-second answer, the worked example and the cheat sheet first, and come back for the rest.
+
+## How it works {#sec-mlsd-framework-how}
+
+### The round: format, signals and the clock {#sec-mlsd-framework-round}
+
+#### What happens in the room
+
+You get a one-line prompt, a whiteboard or a shared document, and 45 to 60 minutes with one interviewer. There's no code to write. The interviewer plays two roles. One is a product manager, who knows what the business wants but not how the ML works. The other is a skeptical colleague, who keeps asking "why?" and "what if?". You're expected to drive. If you stop and wait for questions, the interviewer has to steer, and that counts against you.
+
+The prompts come from a handful of families: recommendations and feeds, search, ads and click prediction, fraud and abuse, forecasting, and more and more often, applications built on large language models. @sec-mlsd-framework-practical shows how the framework bends for each family.
+
+#### What the interviewer is scoring
+
+Rubrics differ between companies, and few are public. Most of them score some version of four things:
+
+1. **Problem navigation.** Do you find out what's being asked, pin down the constraints, and turn a vague goal into a concrete ML task with a metric?
+2. **Applied ML.** Do you choose labels, features, models and metrics that fit this problem, and can you say why each beats the alternatives?
+3. **Production sense.** Do you know what it takes to run the system: data pipelines, serving, latency, scale, monitoring, and the ways it can fail?
+4. **Communication.** Do you structure the conversation, state your assumptions, make trade-offs out loud and use the interviewer's hints?
+
+The general system design interview, the one about databases and services, scores similar things. @xu2020sdi lists collaboration, handling ambiguity, asking good questions and defending your choices, and names three red flags: over-engineering, narrow-mindedness and stubbornness. All three apply here too. The ML version adds the second signal, applied ML, and stretches the third to cover data and models in production.
+
+What changes with seniority is how much you lead and how deep you go. A junior candidate who covers every step correctly, with a sensible baseline, does well. A senior candidate is also expected to steer the time, spot the hard part of the problem early (it's often the labels or a feedback loop), go deep on it without being asked, and talk about cost, risk and how the system would evolve.
+
+#### How the time goes
+
+@fig-mlsd-framework-clock shows a plan for a 45-minute round and for a 60-minute one. Treat it as a budget, not a script. Interviewers interrupt, and some will want to spend 20 minutes on one step. The point of a budget is that you notice when you're over it.
+
+```{python}
+#| label: fig-mlsd-framework-clock
+#| echo: false
+#| fig-cap: "A time budget for a 45-minute round (dark bars) and a 60-minute round (light bars). The number beside each bar is its length in minutes. The extra quarter hour spreads across the steps, and the model gets the most of it."
+#| fig-alt: "Gantt chart with ten rows, from top to bottom: introductions, requirements and estimates, framing, data, features, model, offline evaluation, serving, monitoring and online tests, wrap-up and questions. Each row has two bars along an axis of minutes from 0 to 60. The dark bars, for a 45-minute round, last 2, 5, 3, 7, 5, 7, 5, 5, 4 and 2 minutes and end at minute 45. The light bars, for a 60-minute round, last 3, 7, 4, 8, 6, 10, 6, 7, 5 and 4 minutes and end at minute 60."
+plan_steps = ["Introductions", "Requirements and estimates", "Framing", "Data", "Features",
+              "Model", "Offline evaluation", "Serving", "Monitoring and online tests",
+              "Wrap-up and questions"]
+plan_45 = [2, 5, 3, 7, 5, 7, 5, 5, 4, 2]
+plan_60 = [3, 7, 4, 8, 6, 10, 6, 7, 5, 4]
+fig, ax = plt.subplots(figsize=(5.6, 2.9))
+rows = np.arange(len(plan_steps))[::-1]
+for minutes, offset, color, label in [(plan_45, 0.18, COLORS[0], "45-minute round"),
+                                      (plan_60, -0.18, COLORS[5], "60-minute round")]:
+    starts = np.concatenate([[0], np.cumsum(minutes)[:-1]])
+    ax.barh(rows + offset, minutes, left=starts, height=0.34, color=color, label=label)
+    for s, m, r in zip(starts, minutes, rows + offset):
+        ax.text(s + m + 0.4, r, f"{m}", va="center", fontsize=6, color="0.3")
+ax.set_yticks(rows, plan_steps)
+ax.set_xlabel("minutes into the round")
+ax.set_xlim(0, 63)
+ax.set_xticks(range(0, 61, 5))
+ax.grid(axis="x", color="0.9", lw=0.6)
+ax.set_axisbelow(True)
+ax.legend(frameon=False, loc="upper right", fontsize=7)
+plt.show()
+```
+
+```{python}
+#| include: false
+starts_45 = dict(zip(plan_steps, np.concatenate([[0], np.cumsum(plan_45)[:-1]])))
+assert sum(plan_45) == 45 and sum(plan_60) == 60
+assert starts_45["Data"] == 10 and starts_45["Model"] == 22 and starts_45["Serving"] == 34
+assert plan_45[1] == 5                                         # "about five on requirements"
+middle_45, last_45 = sum(plan_45[3:6]), sum(plan_45[6:9])      # data+features+model; eval+serving+monitoring
+assert 18 <= middle_45 <= 21 and 13 <= last_45 <= 16           # "about 20" and "about 15"
+extra = np.array(plan_60) - np.array(plan_45)                  # where the extra 15 minutes go
+assert extra.sum() == 15 and (extra > 0).all()                 # "spreads across the steps"
+assert extra[plan_steps.index("Model")] > np.delete(extra, plan_steps.index("Model")).max()
+```
+
+Three habits keep you on budget.
+
+- **Say the plan in the first minute.** "I'll clarify the requirements, frame the problem, then go through data, features, the model, evaluation, serving and monitoring. Stop me if you'd like me to go deeper anywhere." Write the eight headings down the side of the board, and tick them off as you go. Now the interviewer knows where you're headed, and so do you.
+- **Go breadth-first, then deep.** Make one quick pass through every step before you polish any of them. A design with a plain baseline and a monitoring plan beats a brilliant model with no way to serve it. When you finish a step, ask which part the interviewer would like more depth on.
+- **Check the clock at the transitions.** In a 45-minute round you want to reach the data by about minute 10, the model by about minute 22 and serving by about minute 34. If you're behind, say so and compress: "I'll keep the features brief, so we have time for serving." Never drop monitoring completely. One minute on what you'd watch and how you'd roll the model out is far better than nothing.
+
+One more habit helps: a *parking lot*. When a side question comes up that would derail you, write it in a corner of the board ("cold start", "other languages") and promise to come back to it. Then do come back to it at the end.
+
+::: {.callout-tip title="Interview tip: when the interviewer says \"you decide\""}
+Pick a number, say why, write it down and move on: "Let's say 300 million posts a day. I'll come back to it if it changes the design." Interviewers say "you decide" to see whether you can make a reasonable assumption without stalling. Asking for every number is a stall.
+:::
+
+
+### Step 1: clarify the requirements {#sec-mlsd-framework-requirements}
+
+Suppose two teams are both asked to "detect harmful content". One builds a tool that an analyst runs once a day over a few thousand suspicious accounts. The other builds a filter that checks every new post, thousands a second, before it reaches anyone's feed. Same words, different systems. The first can be a notebook and a nightly job. The second needs a fast service, a plan for when it fails, and someone on call.
+
+Requirements are how you find out which system you're building. They come in two kinds.
+
+**Functional requirements** say what the system does: what goes in, what comes out, and who uses the result.
+
+- **The business goal.** More engagement, more revenue, a higher click-through rate, lower fraud losses, less harmful content seen? The goal decides the metric in step 2, so ask about it first.
+- **Inputs.** Text, images, video, a search query, a user's history?
+- **Outputs, and who acts on them.** A score shown to a reviewer, an automatic decision, a ranked list, a number on a dashboard? A prediction that a person checks needs different properties from one that acts by itself.
+- **Scope.** Which content types, languages, countries, surfaces (the feed, search, messages)? Agree on a first version and park the rest.
+- **Existing data.** Are there logs of what users do, past human decisions, metadata about items? Are there labels already, and are they *explicit*, where someone said "this is spam", or *implicit*, where someone stopped watching?
+
+**Non-functional requirements** say how well the system must do it, and they decide the architecture.
+
+- **Scale.** How many users and items are there? How many requests arrive each second, on average and at the busiest time of day? How much data comes in each day? Scale decides whether one machine will do or you need a fleet, and whether the model can afford to score every item.
+- **Latency.** How quickly must a prediction come back? Ask about the slow requests, not the average. "A p99 under 100 ms" means that 99 requests out of 100 finish within 100 milliseconds. The user experience sets the scale: a response within about 0.1 s feels instant, one within about 1 s keeps the user's train of thought, and after about 10 s people lose focus [@nielsen1993usability].
+- **Freshness.** How stale can the inputs and the model be? A model of yesterday's world may be fine for movie tastes and useless for breaking news or fraud. At Facebook, retraining an ad-click model daily instead of weekly cut its normalized entropy, the loss they used to measure accuracy, by about 1%, which was worth a lot at their scale [@he2014practical].
+- **Availability.** What happens when the model is down? Can the product wait, fall back to a simple rule or a cached answer, or must it never fail? A safety filter has to choose between *failing open*, letting content through unchecked, and *failing closed*, holding it back.
+- **Cost.** What's the budget for computing, storage and human labeling? A model that's 1% better but needs ten times the hardware may not be worth it.
+- **Accuracy against latency.** If a bigger model is more accurate but slower, which matters more here?
+- **Constraints.** Privacy rules on which data you may use, fairness across groups of users, regulation that requires explanations or appeals, and limits of the device, if the model runs on a phone.
+
+Three questions sound alike but aren't. Should the *features* be computed in real time or in batch? The *predictions*? The *training*? A system can compute features within seconds while retraining once a week, or predict in batch while refreshing its features every hour. Ask about each one. @sec-mlsd-framework-serving explains the trade-offs.
+
+::: {.callout-tip title="Interview tip: ask the questions that change the design"}
+Five to eight questions are plenty. Ask the ones whose answers would change your design, and state your own assumptions for the rest. Then summarize what you've agreed in a few bullet points on the board, so you and the interviewer can both point at it later.
+:::
+
+### Step 2: frame the problem as an ML task {#sec-mlsd-framework-framing}
+
+A business goal isn't something a model can optimize. "Reduce harmful content" doesn't come with a loss function. Framing turns the goal into something a model can learn from: an input, an output, a label and a metric. Get this step right and everything after it has a target. Get it wrong, and you'll build an excellent model of the wrong thing.
+
+#### Does it need ML at all?
+
+Ask this first, briefly. If a few rules would do, such as blocking posts that link to a known malware site, start with the rules: they're cheap, easy to explain and easy to change. Google's guide to ML engineering puts this first on its list: don't be afraid to launch without ML [@zinkevich2025rules]. ML earns its place when the patterns are too many, too fuzzy or too fast-changing for people to write down, and when you have (or can get) data that shows them. In an interview it's usually safe to assume ML is needed. Still, one sentence showing that you considered rules goes a long way, and rules often survive next to the model, as features or as safety nets.
+
+#### From the business goal to an ML objective
+
+Write the chain down, one link at a time. For harmful content it might read:
+
+1. **Business goal:** people see less harmful content, and legitimate posts aren't taken down.
+2. **Decision:** for each new post, allow it, limit how widely it's shown, send it to a human reviewer, or remove it.
+3. **ML objective:** for each policy category, predict the probability that the post breaks it.
+4. **Label:** a trained reviewer's decision under the written policy.
+5. **Metric:** offline, recall at a high, fixed precision for each category. Online, the share of all views that land on harmful posts.
+
+Every link is a choice, and each could be made differently. Why probabilities rather than yes or no? Because the decision step compares them with different thresholds for different actions, and ranks posts for review. Why reviewers' decisions rather than users' reports? Because reports are noisy and biased, as you'll see in step 3.
+
+#### Inputs and outputs
+
+Be precise about both. Here the input is one post (its text, its images and its metadata), plus facts about its author, *at the moment the post is created*. The output is a list of probabilities, one per category. The "moment it's created" part matters. It rules out using anything that happens later, such as how many users reported the post, unless you deliberately score the post again later with the new information.
+
+#### Which kind of ML task?
+
+Most framings fall into a few families:
+
+- **Binary classification:** one probability of yes. Is this transaction fraud?
+- **Multi-class classification:** exactly one of $K$ classes. Which language is this post in? A softmax output layer makes the $K$ probabilities add up to 1.
+- **Multi-label classification:** any subset of $K$ labels. A post can be hateful and violent at once. So give each category its own sigmoid output, trained with its own binary cross-entropy loss, instead of one softmax that forces the categories to compete for probability.
+- **Regression:** a number. How many minutes until this order arrives? @sec-metrics-imbalance-regression covers the losses, including the pinball loss, for when being late costs more than being early.
+- **Ranking:** an order over items. Which 10 of these 500 videos should this user see first? You can train a ranker *pointwise* (score each item on its own, often by predicting a click), *pairwise* (learn which of two items should come first) or *listwise* (optimize the order of the whole list); @sec-recsys-ranking covers all three. Large catalogs add stages: a cheap retrieval step cuts millions of items to a few hundred, a heavier model ranks those, and a final re-ranking step applies business rules such as diversity and freshness (@sec-recsys-retrieval).
+- **Unsupervised and self-supervised learning:** for when labels are scarce. Clustering can group the accounts behind one abuse campaign. Anomaly detection can flag a new kind of fraud that no label describes yet. Embeddings learned without labels can feed a supervised model later (@sec-vector-search).
+
+The same problem can usually be framed more than one way. "Recommend videos" can be classification (will this user click?), regression (how long will they watch?) or ranking. Say which framing you chose and why: "I'll predict the probability of a long watch rather than a click, because clicks reward clickbait."
+
+#### Labels and proxies
+
+This is where framings most often go wrong. The thing you care about, such as satisfaction, harm or fraud, is rarely what you can observe directly. So you train on a *proxy*: something you can observe that tends to move with what you care about.
+
+Labels come in two kinds:
+
+- **Explicit labels** are judgments someone makes on purpose: a reviewer's decision, a star rating, a user's report, a thumbs-down.
+- **Implicit labels** come from behavior: clicks, watch time, purchases, skips, a user coming back the next day.
+
+Implicit labels are plentiful and free, but they measure behavior, not value. Clicks reward clickbait. Watch time rewards long videos and autoplay. Explicit labels are closer to what you mean, but they're scarce, slow and expensive, and people disagree with each other.
+
+The danger is that a model gets good at the proxy while the real goal slips away. A feed tuned only for clicks fills up with sensational headlines. A moderation model trained on user reports learns what users report, which includes posts they merely disagree with, and organized groups can game it by mass-reporting posts they oppose. In the interview, name your proxy, say where it parts ways with the goal, and say what you'd do about it: combine several signals, add guardrail metrics, or check the proxy against explicit labels.
+
+::: {.callout-note title="Going deeper: decouple the objectives" collapse="true"}
+A feed usually wants several things at once: clicks, long watches and shares, and no reports. You could fold them into one label with fixed weights, say a click worth 1 and a report worth $-10$, and train one model on it. The trouble comes when the business wants to change the weights: you'd have to retrain. The usual alternative is to train one model, or one output head of a shared model, per outcome, and to combine their predictions at serving time:
+
+$$
+\text{score} = w_1\,\hat{P}(\text{click}) + w_2\,\hat{P}(\text{long watch}) - w_3\,\hat{P}(\text{report}) .
+$$
+
+Each $\hat{P}$ is one model's predicted probability, and the weights $w_1, w_2, w_3$ become a business dial that you can tune with experiments, without retraining anything [@huyen2022dmls]. The walkthrough ranks its review queue the same way: the probability of harm, times how severe the harm is, times how many people the post is likely to reach.
+:::
+
+### Step 3: plan the data {#sec-mlsd-framework-data}
+
+A model is only as good as the data it learns from, and in this round most of the hard problems live here. Interviewers know it, so expect follow-up questions about labels and sampling.
+
+#### Where the data comes from
+
+List the sources and what each one gives you:
+
+- **Event logs:** what users did, and when. Views, clicks, reports, purchases. They're the raw material for implicit labels and for behavior features.
+- **Content and catalog data:** the posts, products or listings themselves, with their metadata.
+- **User and account data:** profiles, account age, past behavior, past enforcement actions.
+- **Human judgments:** reviewers' decisions, ratings, the outcomes of appeals.
+- **Outside data:** shared lists of known malicious links or images, public datasets for pretraining.
+
+Data rarely arrives ready to use. It flows along a path: from the sources, through data engineering (collecting, cleaning, validating and joining), through feature engineering, into a *feature store* that serves the same features to training and to the live model. @sec-data-infra covers the storage and streaming systems underneath, and @sec-feature-stores-serving covers feature stores.
+
+#### Where the labels come from
+
+- **Natural labels** come free with the product. The user clicked or didn't; the package arrived on time or didn't; the card payment was disputed or wasn't.
+- **Human labels** come from paid reviewers, in-house experts or crowd workers. They cost money and time, and people disagree, especially about subjective categories such as hate speech. Measure how often reviewers agree, with Cohen's kappa for two reviewers (@sec-metrics-imbalance) or Fleiss' kappa for many [@fleiss1971measuring], and write guidelines precise enough to raise it.
+- **Cheaper ways to get labels** include *weak supervision* (combine noisy rules into probabilistic labels), *semi-supervised learning* (spread a few labels to similar unlabeled examples), *transfer learning* (start from a model pretrained elsewhere) and *active learning* (ask reviewers to label the examples the model is least sure about) [@huyen2022dmls]. A large language model can also draft labels, as long as people check a sample of them.
+
+Every label source has a *delay*: the time between a prediction and the moment you learn whether it was right. Clicks arrive within seconds and purchases within hours or days. User reports trickle in over days. Fraud shows up in disputed payments weeks or even months later. The delay matters in two ways. Labels from the last few days are incomplete, so recent examples look more innocent than they are. And the longer the delay, the longer you wait before you can measure a change. Online advertising has a well-known version of the problem: a purchase can follow an ad click by days, so a naive model treats recent clicks as clicks that led nowhere [@chapelle2014delayed]. The usual fixes are to train only on examples old enough for their labels to have settled, to use a faster proxy next to the slow label, or to model the delay itself.
+
+#### Sampling
+
+You rarely train on everything. Decide what goes in:
+
+- **Rare positives.** If one post in 500 is harmful, a uniform sample is almost all negatives. Keep every positive and a sample of the negatives, or weight the classes, and then correct the predicted probabilities (@sec-metrics-imbalance-weights).
+- **Time windows.** Recent data reflects today's world but its labels are incomplete. Older data has settled labels but describes an older world. Most systems train on a sliding window, such as the last 90 days.
+- **Hard negatives.** Harmless posts that look harmful, such as news reports about violence, teach the model more than random harmless posts do.
+- **A random audit sample.** Keep a random sample of all traffic, uniform or stratified by score with known sampling rates, and have it labeled whatever the model said about it. It's your unbiased view of what's out there, and you'll need it to measure the model honestly (step 8). Track precision separately, with a sample of the posts the model flagged or removed.
+
+#### Leakage
+
+*Leakage* is information in the training data that won't be there when the model makes real predictions. It makes offline results look great and production results disappointing. Three kinds come up again and again in design rounds:
+
+- **Features from the future.** "Number of user reports" predicts harm well, but at the moment a post is created it's always zero. Compute every feature as it was at the moment of the prediction.
+- **Random splits on data ordered in time.** A random split lets the model train on Tuesday and be tested on Monday. Split by time instead: train on the past, validate and test on later data (@sec-model-evaluation).
+- **The same thing on both sides.** Reposts and near-copies of one post, or many posts from one spammer, can land in both the training data and the test data. Split by group, such as by cluster of near-duplicates or by author.
+
+@sec-features-leakage covers leakage in detail, with ways to catch it.
+
+#### Feedback loops
+
+Here's the subtle one. Once a model is live, its decisions change the data you'll collect next.
+
+A moderation model removes the posts it scores highest. Removed posts get no more views, so nobody reports them. Reviewers only see what the model sends them. So your future training data, and your future metrics, mostly contain the posts the model chose to look at, and its misses stay invisible unless someone happens to report them. Researchers call this the *selective labels* problem: the outcomes you get to see depend on the decisions you made [@lakkaraju2017selective]. Recommenders have a mirror image: the model shows popular items, popular items collect more clicks, and the next model learns that they're even more popular. @sculley2015hidden list feedback loops among the main ways ML systems build up technical debt. They call these *direct* loops, where a model shapes its own future training data, and distinguish them from *hidden* loops, where two separate systems influence each other through the world.
+
+Four habits keep feedback loops in check:
+
+- Keep a small random slice of traffic out of the model's hands, through a random audit sample or a little random exploration, so that some of your data isn't shaped by the model.
+- Log what the model decided and how confident it was, so later analyses can correct for its choices. Estimating how a different model would have done from such logs is called *off-policy evaluation* (@sec-recsys-advanced).
+- Don't train on your own model's decisions as if they were ground truth. An automatic removal is a prediction, not a label.
+- Watch the numbers that drift when a loop tightens, such as how concentrated the recommendations get on a few popular items.
+
+@sec-mlsd-framework-code simulates the measurement side of such a loop, with delayed labels, and shows how far it can push a dashboard number from the truth. @sec-recsys-advanced covers the loops that are specific to recommenders.
+
+Privacy belongs in this step too. Know which data you're allowed to use for what, how long you may keep it, and how a user's request to delete their data reaches your training sets.
+
+### Step 4: choose the features {#sec-mlsd-framework-features}
+
+Features are the information the model gets when it makes a prediction. In this round you won't list fifty of them. Name the main groups, give two or three strong examples of each, and say how you'd handle the awkward ones. @sec-features covers the techniques in depth. Here's how to use them in a design.
+
+#### Four groups
+
+- **Item or content features:** the thing being scored. For a post: its text, its images, its language, its links.
+- **User or author features:** the people involved. Account age, number of followers, past violations, how often they usually post.
+- **Context features:** the circumstances. Time of day, device, country, which part of the product the request comes from.
+- **Interaction and history features:** how users and items have behaved together. An item's click-through rate, a user's past engagement with similar items, counts over recent time windows.
+
+History features are often the strongest. In Facebook's study of ad-click prediction, features describing the past behavior of the user or the ad beat every other kind. Getting the features right mattered far more than tuning the training details [@he2014practical].
+
+#### Awkward features, and what to do with them
+
+Interviewers like to ask how you'd handle a particular kind of feature. Five come up again and again:
+
+- **Cyclical time.** Hour 23 is right next to hour 0, but as numbers they're as far apart as two hours can be. Put the hour $h$ on a circle with two features, $\sin(2\pi h / 24)$ and $\cos(2\pi h / 24)$, and do the same for the day of the week, with 7 in place of 24. Trees can split on the raw hour. Linear models and neural networks do better with the circle, or with one column per hour, which can fit any daily pattern but costs 24 columns; one sine and cosine pair captures a single smooth daily cycle (@sec-features-creating).
+- **Categories with huge numbers of values,** such as user IDs, item IDs or postal codes. One-hot encoding a million IDs wastes memory and overfits. Use learned embeddings in a neural network, the *hashing trick* to fold the IDs into a fixed number of buckets, or target encoding with cross-fitting, where each row's encoding is computed from the other rows' labels, so it doesn't leak its own (@sec-features-high-cardinality).
+- **Numeric features.** Linear models and neural networks want them on similar scales; trees don't care. Take the log of skewed counts, and consider buckets when the effect goes up and down (@sec-features-scaling).
+- **Watch time and other heavy-tailed durations.** A few huge values dominate everything else. Use the log or a quantile transform. Watch time also grows with the length of the video, so a long video looks good even when people abandon it halfway. Dividing by the length, to get the fraction watched, removes much of that bias but favors short videos, so some systems compare watch time only among videos of similar length (@sec-recsys-advanced).
+- **Post text and engagement counts.** For text, use embeddings from a pretrained language model (@sec-pretrained-lms) rather than hand-made word counts. For counts such as likes and shares, use rates over time windows, smoothed for new posts that have few views, rather than raw totals, which mostly measure how old a post is.
+
+#### When is each feature computed?
+
+This is the real-time-or-batch question from the requirements, applied to features:
+
+- **Batch features** are computed on a schedule, say every night: an author's history of violations, an item's click-through rate over 30 days. They're cheap but up to a day stale.
+- **Streaming features** are updated within seconds from a stream of events: how many times this post was shared in the last ten minutes. They're fresh, but they need streaming infrastructure (@sec-data-infra).
+- **Request-time features** are computed from the request itself: the embedding of the post's text, the search query. They're always fresh, but computing them eats into the latency budget.
+
+#### Training–serving skew
+
+One of the most common ways a good model fails in production is that the features it gets online differ from the ones it trained on. Say the training data computes a feature in a nightly SQL job, and the live service recomputes it in another language. One small difference, such as a time zone, a default for missing values, or a time window that ends a few hours later, shifts the model's inputs, and its predictions get worse with no error anywhere. Three defenses:
+
+- Define each feature once, and use that one definition for training and for serving. That's the main job of a feature store (@sec-feature-stores-serving).
+- Log the features exactly as the live model saw them, and train on those logs [@zinkevich2025rules].
+- Build training examples with *point-in-time joins*: give each example the feature values as they were at its own timestamp, never later ones.
+
+@sec-features-fit-on-train shows the same principle for preprocessing steps.
+
+
+### Step 5: start with a baseline, then upgrade {#sec-mlsd-framework-models}
+
+Many candidates spend half the round here, describing a big neural network layer by layer. Resist that. The interviewer wants to see how you *choose* a model, not how many architectures you know.
+
+#### Baseline first
+
+Start with the simplest thing that could work, and say roughly how well you'd expect it to do:
+
+- **A heuristic.** The most popular items for recommendations, a keyword list for spam, the historical average for delivery times. It needs no training, and it sets the bar that every model has to beat.
+- **A simple model.** Logistic regression or gradient-boosted trees on a handful of strong features. Boosted trees are the workhorse for tabular data (@sec-ensembles). Logistic regression is fast, usually well calibrated and easy to debug (@sec-linear-models).
+- **Frozen embeddings with a simple model on top.** For text or images, take embeddings from a pretrained model and train a logistic regression on them. You get much of a deep model's quality for almost none of its training cost.
+
+A baseline does three jobs. It tells you whether the problem can be learned from the data you have. It lets you build and test the whole pipeline (data, training, serving and monitoring) around a model you understand. And sometimes it's good enough. Google's guide makes it a rule: keep the first model simple and get the infrastructure right [@zinkevich2025rules].
+
+#### Then upgrade, for a reason
+
+Each upgrade should fix a specific weakness of the baseline:
+
+- **The baseline misses meaning in text or images.** Fine-tune a pretrained transformer or vision model (@sec-pretrained-lms, @sec-cnn).
+- **Text and images only make sense together,** like a harmless photo with a hateful caption. Combine the two, for example by joining their embeddings as the input of one model.
+- **You need predictions for several related labels.** Train one model with several output heads. It shares what the labels have in common, and it's cheaper to serve than one model per label.
+- **The best model is too slow or too expensive to run on everything.** Build a *cascade*: a cheap model scores every item and settles the easy cases, and the expensive model only sees the uncertain middle. Retrieval followed by ranking, in recommenders, is the same idea (@sec-recsys-retrieval).
+- **Behavior changes fast.** Retrain more often, or update the model continuously.
+
+For each upgrade, say what it costs: training time, serving latency, memory, complexity, and how much harder it is to debug.
+
+#### The loss, and how you'll train
+
+Name the loss and tie it to the framing. For multi-label classification, it's binary cross-entropy for each label, with class weights or the focal loss, which down-weights the easy examples, for rare labels (@sec-metrics-imbalance). For regression with lopsided costs, it's the pinball loss (@sec-metrics-imbalance-regression). For ranking, it's a pairwise or listwise loss (@sec-recsys-ranking). Then say how you'd tune the hyperparameters (@sec-model-evaluation), how often you'd retrain, and whether training needs more than one machine (@sec-scaling-training).
+
+Here's a menu to choose from:
+
+| Option | Strengths | Weaknesses | Reach for it when |
+|---|---|---|---|
+| Rules and heuristics | no training data; transparent; quick to change | brittle; easy to evade | the pattern is simple, or as a fallback and a feature |
+| Logistic regression | fast; usually calibrated; easy to debug | only linear effects, unless you craft features | a first baseline; tight latency; you need explanations |
+| Gradient-boosted trees | strong on tabular data; little preprocessing | weak on raw text and images | most tabular problems |
+| Deep networks and transformers | learn from raw text, images and sequences | need lots of data; slower; costlier to serve | unstructured inputs at scale |
+| Large language models with prompts | no task-specific training; flexible | slow and costly per call; hard to control | low volume, help with labeling, brand-new categories |
+
+### Step 6: evaluate offline, against the business goal {#sec-mlsd-framework-offline}
+
+Offline evaluation answers one question before you spend any live traffic: is the new model likely to be better *for the business*? The trap is a metric that's easy to compute but doesn't track the goal.
+
+#### A ladder of metrics
+
+Think of your metrics as a ladder (@fig-mlsd-framework-ladder). At the top sits the business goal, which you can measure only slowly and noisily, often only in an online experiment. Below it are the online metrics: what dashboards and A/B tests can measure within days. Below those are the offline metrics, computed on held-out data in minutes. At the bottom is the training loss, the only thing the model optimizes directly. Each rung is a cheaper, faster stand-in for the rung above it. Your job is to choose rungs that move together.
+
+```{python}
+#| label: fig-mlsd-framework-ladder
+#| echo: false
+#| fig-cap: "The ladder of metrics for the harmful-content system. Each rung is a cheaper, faster proxy for the one above it. The model only ever optimizes the bottom rung, so each rung has to be chosen to move with the one above."
+#| fig-alt: "Four stacked boxes, each labeled on its left and connected to the one above by an upward arrow. From the top: business goal, people see less harmful content and legitimate posts stay up; online metrics, prevalence measured as harmful views per 10,000 views, with guardrails on wrongful removals, review load and latency; offline metrics, recall at 95 percent precision for each category, view-weighted recall and calibration; training loss, binary cross-entropy for each category, weighted for rare classes. A note on the right says each level is a cheaper, faster proxy for the one above it."
+levels = [
+    ("Business goal", "people see less harmful content,\nand legitimate posts stay up", PALE["yellow"]),
+    ("Online metrics", "prevalence: harmful views per 10,000 views;\nguardrails: wrongful removals, review load, latency", PALE["red"]),
+    ("Offline metrics", "recall at 95% precision for each category;\nview-weighted recall; calibration", PALE["blue"]),
+    ("Training loss", "binary cross-entropy for each category,\nweighted for the rare classes", PALE["green"]),
+]
+fig, ax = canvas(5.8, 3.0, 19.0, 9.8)
+rung_boxes = []
+for k, (name, example, fill) in enumerate(levels):
+    y = 8.45 - 2.35 * k
+    rung_boxes.append(box(ax, 9.6, y, 10.6, 1.75, example, fill=fill, size=6.2))
+    ax.text(4.0, y, name, ha="right", va="center", fontsize=6.8, weight="bold")
+for lower, upper in zip(rung_boxes[1:], rung_boxes[:-1]):
+    link(ax, port(lower, "t", 0.04), port(upper, "b", 0.04))
+ax.text(15.25, 4.9, "each level is a\ncheaper, faster\nproxy for the\none above it", ha="left",
+        va="center", fontsize=6.2, color="0.3", linespacing=1.25)
+plt.show()
+```
+
+People who run online experiments call the main online metric the *overall evaluation criterion*. They pair it with *guardrail metrics*, which must not get worse, such as latency or the rate of wrongful removals [@kohavi2020trustworthy]. For the harmful-content system, the main metric is *prevalence*: the share of all views that land on harmful content. Meta reports the prevalence of violating content on its platforms in exactly this form, as an estimated share of views [@meta2025prevalence]. A prevalence of 0.05% means 5 harmful views in every 10,000. Counting views rather than posts measures what users actually experience: a harmful post that nobody sees hurts nobody, while one that goes viral hurts many people.
+
+#### Match the offline metric to the decision
+
+Choose the offline metric that matches how the prediction will be used:
+
+- **The scores feed a threshold.** Evaluate at the operating point: the recall at the precision you need, or the precision at the recall you need. ROC AUC averages over every threshold, including ones you'll never use (@sec-metrics-imbalance-roc).
+- **Someone acts on the top of a ranked list.** Evaluate the top of the list, with precision at $k$ or a ranking metric such as NDCG, which gives more credit for relevant items placed higher (@sec-recsys-ranking).
+- **The probabilities themselves matter.** If you rank a review queue by expected harm, or bid in an ad auction, check calibration, and score the probabilities with the log loss or the Brier score, the mean squared difference between probability and outcome (@sec-metrics-imbalance-calibration).
+- **Some mistakes cost more than others.** Weight each example by its cost.
+
+The last point deserves an example. Say the test set holds five harmful posts, which collected 100,000, 2,000, 500, 300 and 200 views. A model catches the four small ones and misses the viral one. Its recall is $4/5 = 80\%$. Weighted by views, its recall is
+
+$$
+\frac{2{,}000 + 500 + 300 + 200}{103{,}000} = \frac{3{,}000}{103{,}000} \approx 2.9\% .
+$$
+
+Which number describes what users went through? The second one. If the business goal is measured in views, the offline metric should be too. (For a post that was removed early, you never see how far it would have spread, so weight it by its predicted reach. Don't weight it by the views it got before removal: posts the old system caught early have few views *because* it caught them, so that weighting would mostly measure the old model.)
+
+```{python}
+#| include: false
+views = np.array([100_000, 2_000, 500, 300, 200])
+caught = np.array([False, True, True, True, True])
+assert caught.mean() == 0.8 and views.sum() == 103_000 and views[caught].sum() == 3_000
+assert round(100 * views[caught].sum() / views.sum(), 1) == 2.9
+assert 0.0005 * 10_000 == 5                                    # 0.05% = 5 in 10,000 views
+```
+
+#### Split, slice and compare
+
+- **Split by time,** and by group where examples are related, as in @sec-mlsd-framework-data. Validate on the most recent data, which looks most like what the model will meet after launch.
+- **Slice the results.** An overall gain can hide a loss for one language, one country, new users or one type of content. Report the metric for each slice that matters to the business or to fairness.
+- **Compare with error bars.** Half a point of gain on a small test set may be noise. Use confidence intervals or a paired test (@sec-model-evaluation).
+- **Read the errors.** Look through a sample of false positives and false negatives. They tell you which feature or label is missing faster than any average can.
+
+#### Why offline gains don't always survive
+
+Even a careful offline evaluation can disagree with the online result. Know the usual reasons, because interviewers ask about them:
+
+- the offline metric doesn't track the online one (the AUC went up, but not at the threshold you use);
+- leakage made the offline numbers too good;
+- training–serving skew means the live model gets different features;
+- the logged data came from the old model's decisions, so it under-represents what the new model will do, which is the feedback loop again;
+- the world changed between the training data and the launch.
+
+That's why the final word belongs to an online test (@sec-mlsd-framework-monitoring).
+
+### Step 7: serve the predictions {#sec-mlsd-framework-serving}
+
+Serving is how the predictions reach the product. It's where the requirements on scale, latency and cost from step 1 come back.
+
+#### Batch, online or streaming?
+
+There are three basic patterns (@fig-mlsd-framework-serving).
+
+- **Batch prediction.** A scheduled job scores everything in advance, say every night, and writes the results to a fast key-value store. When a request arrives, the product looks up the stored prediction. It's cheap and simple, and the model never sits on the request path, so it adds no latency. But predictions are only as fresh as the last run, the job wastes work on users who never show up, and it can't handle anything it hasn't seen before: a new user, a new post, a search query.
+- **Online prediction.** The model runs when a request arrives, using features fetched from stores and computed from the request itself. Predictions use the latest information and cover new inputs. But the model now sits on the request path, so its latency and its availability become the product's.
+- **Streaming features with online prediction.** Events flow through a stream processor that keeps features such as recent counts up to date within seconds, and the online model reads them. This is what "real-time ML" usually means: fresh features, not necessarily a model that retrains all the time.
+- **Asynchronous prediction.** Nobody waits on the model. An event goes onto a queue, a worker scores it within seconds, and the product acts on the result when it arrives. Content moderation often works this way. It fails differently: an overloaded system shows a growing backlog rather than errors, so you watch the queue's lag.
+
+```{python}
+#| label: fig-mlsd-framework-serving
+#| echo: false
+#| fig-cap: "Three ways to serve predictions. Batch prediction scores everything ahead of time and looks the answer up; online prediction runs the model when the request arrives; streaming keeps features seconds fresh for an online model. The notes on the right compare how fresh the predictions are and what sits on the request path."
+#| fig-alt: "Three rows of four boxes joined by arrows. Batch row: scheduled job, model scores all users or items, prediction table in a key-value store, request looks up the stored score; note: hours old, a lookup on the request path. Online row: request arrives, fetch features from stores and the request, model scores this request, respond within the latency budget; note: as fresh as the request, model and features on the path. Streaming features row: events such as clicks, reports and orders, stream processor updates counts, online feature store, online model reads fresh features; note: features seconds old, latency as for online."
+serving_rows = [
+    ("Batch", [("Scheduled job\n(e.g. nightly)", PALE["grey"]),
+               ("Model scores\nall users or items", PALE["blue"]),
+               ("Prediction table\n(key-value store)", PALE["grey"]),
+               ("Request reads\nthe stored score", PALE["red"])],
+     "fresh: hours old\npath: one lookup"),
+    ("Online", [("Request\narrives", PALE["red"]),
+                ("Fetch features\n(stores, request)", PALE["green"]),
+                ("Model scores\nthis request", PALE["blue"]),
+                ("Respond within\nthe budget", PALE["red"])],
+     "fresh: request is new,\nstored features lag\npath: features, model"),
+    ("Streaming\nfeatures", [("Events: clicks,\nreports, orders", PALE["grey"]),
+                             ("Stream job\nupdates counts", PALE["green"]),
+                             ("Online feature\nstore", PALE["grey"]),
+                             ("Online model\nreads them", PALE["blue"])],
+     "fresh: seconds old\npath: as online"),
+]
+fig, ax = canvas(6.3, 3.15, 19.0, 9.4)
+cols = [3.8, 7.35, 10.9, 14.45]
+for k, (name, cells, note) in enumerate(serving_rows):
+    y = 7.9 - 3.0 * k
+    ax.text(0.95, y, name, ha="center", va="center", fontsize=7, weight="bold")
+    cell_boxes = [box(ax, x, y, 3.1, 1.75, text, fill, size=6.2) for x, (text, fill) in zip(cols, cells)]
+    for a, b in zip(cell_boxes[:-1], cell_boxes[1:]):
+        link(ax, port(a, "r"), port(b, "l"))
+    ax.text(16.25, y, note, ha="left", va="center", fontsize=6.1, color="0.25", linespacing=1.25)
+    if k:
+        ax.plot([0.2, 18.8], [y + 1.5, y + 1.5], color="0.85", lw=0.6)
+plt.show()
+```
+
+Real systems mix the three. A recommender might compute user and item embeddings in batch, retrieve candidates online with a nearest-neighbor index (@sec-vector-search), and rank them online with streaming features. A harmful-content system has to score each post online, since every post is new, but it can re-score old posts in batch whenever a new model ships.
+
+Training has the same choice. Most systems retrain in batch on a schedule, daily or weekly, and a few update continuously from the stream. Start with scheduled retraining unless the freshness requirement says the extra machinery is worth it [@huyen2022dmls].
+
+#### Latency budgets
+
+Say the product needs a response within 200 ms. Split those 200 ms among the steps a request goes through, and give each step its own budget. For a ranking request it might look like this:
+
+| Step | p99 budget (ms) |
+|---|---|
+| Network and gateway | 30 |
+| Retrieve candidates | 40 |
+| Fetch features | 40 |
+| Run the ranking model | 60 |
+| Business rules and formatting | 10 |
+| Spare, for surprises | 20 |
+| **Total** | **200** |
+
+```{python}
+#| include: false
+assert 30 + 40 + 40 + 60 + 10 + 20 == 200
+```
+
+A budget shows at once where the pressure is. If the ranking model needs 150 ms, the design doesn't fit, and you know which part to change. Percentiles don't add up exactly, so treat the total as a rough guide, and measure the end-to-end p99 as well.
+
+Why budget for the p99 rather than the average? Because at scale even 1% of requests is a lot of people, and because a request that waits for several servers is as slow as the slowest one. Suppose each server is slow one time in a hundred, and a request needs answers from 100 servers. The chance that all 100 are fast is $0.99^{100} \approx 0.37$, so 63% of requests meet at least one slow server [@dean2013tail]. In general, if each of $n$ servers is slow with probability $q$, independently,
+
+$$
+P(\text{the request is slow}) = 1 - (1 - q)^n .
+$$ {#eq-mlsd-framework-tail}
+
+@fig-mlsd-framework-tail shows how fast this grows with the *fan-out* $n$.
+
+```{python}
+#| label: fig-mlsd-framework-tail
+#| echo: false
+#| fig-cap: "Tail latency at scale (after @dean2013tail). If a request waits for $n$ servers and each one is slow with probability $q$, the request is slow with probability $1 - (1-q)^n$. With $q = 1\\%$ and 100 servers, 63% of requests are slow."
+#| fig-alt: "Line plot of the share of slow requests against the number of servers a request waits for, from 1 to 500 on a log scale. The solid curve, for servers slow 1 percent of the time, rises from 0.01 to 0.63 at 100 servers, marked with a dot, and to nearly 1 at 500. The dashed curve, for servers slow 0.1 percent of the time, rises slowly to about 0.1 at 100 servers and 0.4 at 500."
+fan_out = np.unique(np.round(np.logspace(0, np.log10(500), 300)).astype(int))
+fig, ax = plt.subplots(figsize=(4.6, 2.7))
+for q, color, ls, label in [(0.01, COLORS[1], "-", "each server slow 1% of the time"),
+                            (0.001, COLORS[0], "--", "each server slow 0.1% of the time")]:
+    ax.plot(fan_out, 1 - (1 - q) ** fan_out, color=color, ls=ls, label=label)
+slow_100 = 1 - 0.99 ** 100
+ax.scatter([100], [slow_100], color=COLORS[1], zorder=3, s=14)
+ax.annotate(f"100 servers: {slow_100:.0%}", (100, slow_100), xytext=(8, -22),
+            textcoords="offset points", fontsize=7)
+ax.set_xscale("log")
+ax.set_xticks([1, 10, 100, 500], ["1", "10", "100", "500"])
+ax.set(xlabel="servers a request waits for", ylabel="share of slow requests", ylim=(0, 1.02))
+ax.legend(frameon=False, fontsize=6.5, loc="upper left")
+plt.show()
+```
+
+```{python}
+#| include: false
+assert round(0.99 ** 100, 2) == 0.37 and round(100 * slow_100) == 63
+assert abs((1 - 0.999 ** 100) - 0.1) < 0.01 and abs((1 - 0.999 ** 500) - 0.4) < 0.01   # the alt text
+```
+
+#### Meeting the budget
+
+When the model doesn't fit, you have more options than buying hardware:
+
+- **Do less work per request.** Score fewer candidates by adding a cheaper first stage, and cache results that don't change between requests.
+- **Precompute.** Move whatever you can to batch: embeddings, user features, even whole predictions for popular items.
+- **Make the model cheaper.** Distill it into a smaller model, store its weights in 8 bits instead of 32 (*quantization*), prune it, or drop slow features that add little (@sec-efficient-inference).
+- **Parallelize.** Fetch features from different stores at the same time instead of one after another.
+- **Tame the tail.** Set timeouts with a fallback, such as a cached or simpler answer, and send a backup request to a second server when the first one is slow [@dean2013tail].
+- **Batch on the hardware.** GPUs are efficient when they process many inputs at once, but waiting to fill a batch adds latency, so tune the batch size against the budget.
+
+#### Deploying safely
+
+A new model shouldn't reach every user at once. Store each trained model in a *model registry*, together with its version, its training data and its evaluation results. Then release it in stages, from *shadow mode* to a *canary* to an A/B test (step 8 explains each), and keep the old model ready to roll back to. @sec-monitoring-mlops covers the tooling.
+
+Decide in advance what happens when the model service fails: that's the availability question from step 1. A recommender can fall back to popular items. A fraud check might approve small payments and hold large ones. A harmful-content filter might let posts through and score them as soon as it recovers (failing open), but hold back posts from high-risk sources, such as authors with recent violations or brand-new accounts, and posts that a separate rules-and-hash service flags (failing closed). With the model down, it can't know a post's category.
+
+### Step 8: monitor, test online and iterate {#sec-mlsd-framework-monitoring}
+
+Once a model is live, its inputs drift, users adapt, adversaries probe, and the labels you trained on go stale. This is the step candidates most often run out of time for, and senior interviewers weigh it heavily.
+
+#### What to watch
+
+Monitor four layers, from the fastest signals to the slowest:
+
+1. **Operational health:** latency percentiles, error rates, throughput, memory and GPU use, as for any service.
+2. **Inputs:** the distribution of each feature compared with training, the share of missing values, schema changes, a feature that suddenly goes constant.
+3. **Outputs:** the distribution of the scores and the share of positive predictions. A jump here often reveals a broken input before any label arrives.
+4. **Quality and business metrics:** precision, recall and calibration as the labels arrive, measured on the audit sample where possible, and the business metric itself.
+
+Data can drift in different ways. The inputs themselves can change (*covariate shift*), the share of positives can change (*label shift*), or the relationship between inputs and labels can change (*concept drift*), as when spammers adopt a new trick [@huyen2022dmls]. @sec-monitoring-mlops covers how to detect each kind and when to raise an alert.
+
+#### Test online before you trust it
+
+An offline result is a prediction; an online test is a measurement. The usual ladder has four rungs:
+
+1. **Shadow mode.** The new model scores live traffic next to the old one, but nobody uses its predictions. You check its latency, its errors and how often it disagrees with the old model, with no risk to users.
+2. **Canary.** A small share of traffic, say 1%, gets the new model, which catches failures that only real traffic exposes.
+3. **A/B test.** Users are split at random between the two models, and you compare the overall evaluation criterion and the guardrails over days or weeks [@kohavi2020trustworthy].
+4. **Ramp-up and holdback.** Roll out gradually, and keep a small group on the old model for a while, to measure the long-term effects.
+
+For rankers, *interleaving* mixes two models' results in one list and checks which model's items users choose, which detects differences with far less traffic. *Bandits* move traffic toward the better model while the test is still running [@huyen2022dmls]. @sec-ab-testing covers sample sizes, the statistics, and the many ways experiments mislead.
+
+#### Iterate
+
+Monitoring tells you when something's wrong, and iteration fixes it. Retrain on a schedule, and also when monitoring shows drift. Send reviewers the examples the model is least sure about, which improves the labels where they help most. Read the errors, and turn what you learn into new features, new labels or new training data. Each turn of this loop is what the dashed arrow in @fig-mlsd-framework-map means.
+
+#### The pipeline behind the framework
+
+The framework is the order in which you *decide* things. The system you end up with is a pipeline that runs all the time, and it's easy to confuse the two, because both have eight parts. @fig-mlsd-framework-map orders your decisions in the interview; @fig-mlsd-framework-ring shows the running system's eight stages. Data is ingested, validated and preprocessed, and turned into features. A model is trained, evaluated and deployed, and it serves predictions in batch or online. Monitoring watches it all, and what it finds feeds new data back to the start.
+
+```{python}
+#| label: fig-mlsd-framework-ring
+#| echo: false
+#| fig-cap: "The pipeline that the framework designs. The first three stages are the data pipeline and the last five the model's lifecycle; the dashed arrow is the feedback loop. Under every stage sits a platform that makes the loop repeatable and traceable."
+#| fig-alt: "Eight boxes arranged in a ring, joined clockwise by arrows: 1 ingestion, 2 validation and preprocessing, 3 feature engineering (these three shaded green), 4 training, 5 evaluation, 6 deployment, 7 inference in batch or online, 8 monitoring and feedback (these five shaded blue). A dashed red arrow leads from monitoring back to ingestion. Text in the middle reads: data pipeline, stages 1 to 3; model lifecycle, stages 4 to 8; dashed, feedback. Below the ring, a wide grey band titled 'Platform under every stage' lists data and feature versioning, experiment tracking, model registry, CI/CD and retraining triggers, and one feature definition for training and serving."
+stages = ["1 Ingestion", "2 Validation and\npreprocessing", "3 Feature\nengineering",
+          "4 Training", "5 Evaluation", "6 Deployment", "7 Inference\n(batch or online)",
+          "8 Monitoring\nand feedback"]
+fig, ax = canvas(6.0, 4.1, 18.0, 12.3)
+cx, cy, rx, ry = 9.0, 7.35, 6.5, 3.55
+angles = np.deg2rad(112.5 - 45 * np.arange(8))
+stage_boxes = [box(ax, cx + rx * np.cos(a), cy + ry * np.sin(a), 3.4, 1.5, s,
+                   PALE["green"] if i < 3 else PALE["blue"], size=6.3)
+               for i, (s, a) in enumerate(zip(stages, angles))]
+
+def rim(b, direction):
+    """Where a ray from the center of box b, along `direction`, leaves the box."""
+    x, y, w, h = b
+    t = min((w / 2) / abs(direction[0]) if direction[0] else np.inf,
+            (h / 2) / abs(direction[1]) if direction[1] else np.inf)
+    return (x + direction[0] * t, y + direction[1] * t)
+
+for i in range(8):
+    a, b = stage_boxes[i], stage_boxes[(i + 1) % 8]
+    u = np.array(b[:2]) - np.array(a[:2])
+    u = u / np.linalg.norm(u)
+    feedback = i == 7
+    link(ax, rim(a, u), rim(b, -u), color=COLORS[1] if feedback else INK, ls="--" if feedback else "-")
+ax.text(cx, cy + 0.6, "data pipeline: stages 1 to 3", ha="center", fontsize=6.6, color=COLORS[2], weight="bold")
+ax.text(cx, cy - 0.15, "model lifecycle: stages 4 to 8", ha="center", fontsize=6.6, color=COLORS[0], weight="bold")
+ax.text(cx, cy - 0.9, "dashed: feedback (new data, labels)", ha="center", fontsize=6.0, color=COLORS[1])
+box(ax, cx, 1.25, 17.4, 2.2, fill=PALE["grey"])
+ax.text(cx, 1.85, "Platform under every stage", ha="center", va="center", fontsize=6.8, weight="bold")
+ax.text(cx, 0.95, "data and feature versioning  |  experiment tracking  |  model registry\n"
+        "CI/CD and retraining triggers  |  one feature definition for training and serving",
+        ha="center", va="center", fontsize=6.1, linespacing=1.35)
+plt.show()
+```
+
+Two things in the figure are easy to forget. The first three stages are the *data pipeline* and the last five are the *model's lifecycle*. They run on different schedules and fail in different ways, so they're tested separately and often owned by different people. And under every stage sits a platform that makes the loop repeatable [@sculley2015hidden; @breck2017mltestscore]:
+
+- **versioning of data and features,** so you can trace any model back to exactly what it learned from;
+- **experiment tracking,** so every training run records its code, settings and results;
+- a **model registry,** which holds each candidate model with its evaluation results and its approval status;
+- **CI/CD and retraining triggers:** code changes are tested and released automatically, and models are retrained on a schedule or when monitoring detects drift;
+- **one feature definition for training and serving,** which prevents the skew from step 4.
+
+In an interview, a sentence on each of these shows that you've run models in production, not only trained them.
+
+### Back-of-the-envelope estimation {#sec-mlsd-framework-estimation}
+
+Should the model run on every request, or only on some? Will the features fit in memory? Do we need GPUs? You can't answer without knowing how big the numbers are, and you rarely need more than their size. A *back-of-the-envelope estimate* gets the order of magnitude in a minute, with round numbers you can multiply in your head.
+
+Three habits make estimates useful [@xu2020sdi]. Round freely: 86,400 seconds in a day becomes 100,000 when you're doing mental arithmetic. Write every assumption on the board. And put a unit on every number.
+
+Let's practice on one example: a video app with 50 million daily active users, which ranks a personalized home page each time a user opens the app.
+
+#### Requests per second
+
+Start with the traffic. If each user opens the home page 4 times a day, that's 200 million requests a day. A day has 86,400 seconds, so on average the system receives
+
+$$
+\text{QPS} = \frac{\text{daily users} \times \text{requests per user per day}}{86{,}400} = \frac{50 \times 10^6 \times 4}{86{,}400} \approx 2{,}300
+$$ {#eq-mlsd-framework-qps}
+
+requests per second. QPS stands for queries per second, the usual unit for request rates. In your head, 200 million divided by 100,000 is 2,000, which is close enough; the exact answer is about 15% higher. Traffic isn't flat, though: evenings are busier than nights. A common shortcut takes the peak to be two or three times the average, and @xu2020sdi uses two. We'll use three to be safe, which gives about 7,000 requests a second at peak. Ask the interviewer if they know the real ratio.
+
+Suppose each request scores 1,000 candidate videos with the ranking model. Then at peak the model makes about 7 million predictions a second. That number, not the 7,000, sizes the ranking servers, and it's the reason recommenders filter candidates in stages (@sec-recsys-retrieval).
+
+#### Storage
+
+To train the next model, you log every video shown, with its features. Say each request shows 20 videos, and each logged *impression* (one video shown to one user) takes 1 KB. In general,
+
+$$
+\text{storage} = \text{records per day} \times \text{bytes per record} \times \text{days kept} \times \text{copies} .
+$$ {#eq-mlsd-framework-storage}
+
+Here that's 4 billion impressions a day, or 4 TB a day. Keeping 30 days of them, with 3 copies for safety, takes 360 TB.
+
+#### Bandwidth
+
+If each response carries 20 videos with 2 KB of metadata each, a response is 40 KB. At 7,000 requests a second that's 280 MB a second, or about 2.2 gigabits a second, since network links are rated in bits. That fits through one fast network link, but it's worth knowing.
+
+#### Model and cache memory
+
+A model's weights take up its number of parameters times the bytes per parameter: 4 bytes in 32-bit floating point (fp32), 2 in 16-bit floating point (fp16 or bf16), and 1 as 8-bit integers (int8). Embedding tables are often the biggest part of a recommender. One 64-number fp32 vector per user takes $50 \times 10^6 \times 64 \times 4$ bytes, or 12.8 GB, and one per video, for a catalog of 10 million videos, adds 2.56 GB. That fits in one server's memory. A user base ten times larger, 128 GB, would still fit a big server but not one GPU, which is when tables get split across machines or stored in fp16. For comparison, BERT-base, a text model with 110 million parameters [@devlin2019bert], takes 440 MB in fp32.
+
+A *cache* keeps frequently used data in memory, so you don't recompute or refetch it. Size it from the *hot set*. If the 1 million most-watched videos get most of the traffic, and each cached entry (features and metadata) takes 2 KB, the cache needs about 2 GB. That's small enough to keep a copy on every server.
+
+#### Compute per prediction
+
+Where does a number like "one GPU handles 400 predictions a second" come from? For a neural network, count the arithmetic. In a dense layer, each weight takes part in one multiplication and one addition for each input token, so a forward pass costs about 2 floating-point operations (FLOPs) per parameter per token. Attention adds a little more for long inputs. BERT-base reading 128 tokens costs about $2 \times 110 \times 10^6 \times 128 \approx 2.8 \times 10^{10}$ FLOPs. An accelerator that sustains $10^{14}$ FLOPs a second on it (an assumption; how much of a chip's peak you reach varies a lot) handles about 3,600 such inputs a second. Plan for less, because batching, moving data and preprocessing take their share. Trees and linear models are far cheaper: a logistic regression over 1,000 features is about 2,000 FLOPs a prediction, so CPUs handle them easily.
+
+#### Servers and cost
+
+How many machines do you need? Divide the peak load by what one machine can handle, and leave headroom for spikes and failures:
+
+$$
+\text{servers} = \left\lceil \frac{\text{peak QPS} \times \text{headroom}}{\text{QPS per server}} \right\rceil .
+$$ {#eq-mlsd-framework-servers}
+
+The brackets $\lceil \cdot \rceil$ mean "round up". If one server handles 200 ranking requests a second (200,000 model scores, at 1,000 candidates a request) and we keep 50% headroom, we need $\lceil 6{,}944 \times 1.5 / 200 \rceil = 53$ servers. At an assumed price of \$1.50 per server per hour, and about 730 hours in a month, that's about \$58,000 a month. The price is made up. In an interview, you only need to show how the cost follows from the other numbers.
+
+One more law helps here: *Little's law*. In any system in a steady state, the average number of requests inside equals the rate at which they arrive times the time each one spends inside, $L = \lambda W$ [@little1961proof]. At 7,000 requests a second and 100 ms per request, about 700 requests are in progress at any moment, on average. That's roughly how many concurrent connections and worker threads the service must handle, and you'd provision a margin above it for bursts.
+
+Here's the same arithmetic in code. Each function is one formula, so you can rerun it with the interviewer's numbers:
+
+```{python}
+#| label: mlsd-framework-estimates
+import math
+
+SECONDS_PER_DAY = 86_400
+
+def qps(daily_users, requests_per_user, peak_factor=3):
+    """Average and peak requests per second."""
+    avg = daily_users * requests_per_user / SECONDS_PER_DAY
+    return avg, avg * peak_factor
+
+def storage_tb(records_per_day, bytes_each, days, copies=3):
+    """Disk needed to keep `days` of records, in terabytes."""
+    return records_per_day * bytes_each * days * copies / 1e12
+
+def gbits_per_s(requests_per_s, bytes_each):
+    """Network traffic in gigabits per second (8 bits a byte)."""
+    return requests_per_s * bytes_each * 8 / 1e9
+
+def gigabytes(count, bytes_each):
+    """Memory for `count` things of `bytes_each` bytes, in GB."""
+    return count * bytes_each / 1e9
+
+def units_needed(peak_qps, per_unit, headroom=1.5):
+    """Servers, CPU cores or GPUs needed at peak, rounded up."""
+    return math.ceil(peak_qps * headroom / per_unit)
+
+# The video app: 50 million daily users, 4 home-page loads each
+avg, peak = qps(50e6, 4)
+n_servers = units_needed(peak, per_unit=200)
+video_app = {
+    "average QPS": avg,
+    "peak QPS": peak,
+    "model scores per second at peak": peak * 1_000,
+    "impression logs, 30 days (TB)": storage_tb(200e6 * 20, 1e3, 30),
+    "response traffic at peak (Gbit/s)": gbits_per_s(peak, 40e3),
+    "user embeddings, fp32 (GB)": gigabytes(50e6, 64 * 4),
+    "video embeddings, fp32 (GB)": gigabytes(10e6, 64 * 4),
+    "cache for 1M hot videos (GB)": gigabytes(1e6, 2e3),
+    "ranking servers": n_servers,
+    "cost per month (dollars)": n_servers * 1.50 * 730,
+    "requests in flight (Little)": peak * 0.100,
+}
+for name, value in video_app.items():
+    # Counts and big numbers as whole numbers, the rest to 2 decimals
+    if isinstance(value, int) or value >= 100:
+        shown = f"{value:,.0f}"
+    else:
+        shown = f"{value:.2f}"
+    print(f"{name:35s} {shown:>12s}")
+```
+
+```{python}
+#| include: false
+assert 50e6 * 4 == 200e6 and round(avg, -2) == 2_300 and round(peak, -3) == 7_000
+assert round(peak * 1_000, -6) == 7e6                          # "about 7 million predictions"
+assert 200e6 * 20 == 4e9 and 4e9 * 1e3 / 1e12 == 4             # 4 billion impressions, 4 TB a day
+assert np.isclose(video_app["impression logs, 30 days (TB)"], 360)
+assert round(peak * 40e3 / 1e6, -1) == 280                     # MB per second
+assert round(video_app["response traffic at peak (Gbit/s)"], 1) == 2.2
+assert np.isclose(video_app["user embeddings, fp32 (GB)"], 12.8)
+assert np.isclose(video_app["video embeddings, fp32 (GB)"], 2.56)
+assert np.isclose(gigabytes(110e6, 4), 0.44)                   # BERT-base in fp32: 440 MB
+assert np.isclose(video_app["cache for 1M hot videos (GB)"], 2.0)
+assert n_servers == 53 and math.ceil(6944 * 1.5 / 200) == 53
+assert np.isclose(2 * 110e6 * 128, 2.8e10, rtol=0.01) and round(1e14 / (2 * 110e6 * 128), -2) == 3_600 and round(1e14 / 2.8e10, -2) == 3_600
+assert 2 * 1_000 == 2_000                                        # logistic regression over 1,000 features
+assert round(video_app["cost per month (dollars)"], -3) == 58_000
+assert round(video_app["requests in flight (Little)"], -2) == 700
+assert round(24 * 365 / 12) == 730
+assert 0.14 < 1e5 / 86_400 - 1 < 0.17                          # mental math: "about 15% higher"
+```
+
+::: {.callout-tip title="Interview tip: sanity-check every estimate"}
+Compare each result with something you know. Is 360 TB of logs a lot? For a company with 50 million daily users, not really. Does 12.8 GB of embeddings fit? On one server, easily. If a number surprises you, say so, and look for the assumption that caused it. Interviewers care much more about that habit than about your arithmetic.
+:::
+
+
+## Worked example {#sec-mlsd-framework-example}
+
+Let's put the framework to work on a classic question, from the first minute to the last, the way you'd talk it through in the room. The minutes in each heading follow the 45-minute budget in @fig-mlsd-framework-clock.
+
+The interviewer says: *Design a system that detects harmful content on a social network.*
+
+### Minutes 0 to 7: requirements and estimates
+
+**You:** "Here's my plan. I'll pin down the requirements and a few numbers, frame the problem, then go through data, features, the model and evaluation, and finish with serving and monitoring. Stop me wherever you'd like more depth."
+
+**Interviewer:** "Sounds good."
+
+**You:** "First the scope. What counts as harmful here: everything in the community guidelines, or a few categories to start with?"
+
+**Interviewer:** "Start with four: hate speech, graphic violence, nudity and harassment."
+
+**You:** "Which content: text, images, video, comments? And which languages?"
+
+**Interviewer:** "Posts with text and images. Video comes later. The 20 biggest languages."
+
+**You:** "When we find something harmful, what happens? Do we remove it automatically, or do people review it?"
+
+**Interviewer:** "Both. There's a team of reviewers, but not big enough to look at everything."
+
+**You:** "How quickly must we decide: before the post is visible to anyone, or soon after?"
+
+**Interviewer:** "Before it spreads. A delay of a second or two at posting is fine."
+
+**You:** "And the scale: how many daily users and posts?"
+
+**Interviewer:** "You decide."
+
+**You:** "Then I'll assume 500 million daily active users who post 0.6 times a day on average, so 300 million posts a day. I'll assume 1,500 reviewers on shift each day, and that about 0.2% of posts break a rule. I'll write these down and revisit them if they turn out to matter."
+
+On the board, the requirements now read:
+
+- **Goal:** fewer views of harmful content; few wrongful removals.
+- **Scope, version 1:** four categories; posts with text and images; 20 languages.
+- **Actions:** remove automatically, send to review, limit reach, or allow. Users can appeal.
+- **Latency:** a decision within one second of posting, at p99, before the post is distributed.
+- **Scale:** 500 million daily users, 300 million posts a day; 1,500 reviewers on shift each day.
+- **When scoring fails:** let posts through and score them once the service recovers, except for authors with recent violations, whose posts wait.
+
+**You:** "Let me get a feel for the numbers. 300 million posts a day over roughly 100,000 seconds is about 3,000 a second; more exactly, about 3,500. At three times that at peak, call it 10,000 posts a second. If 40% of posts carry an image that we score from a 100 KB copy, that's about 3 gigabits a second at peak, which one network link handles."
+
+"The big model I have in mind, for text and images together, has about 300 million parameters: 0.6 GB in 16-bit floats, so it fits on any GPU. The cost is in running it. A forward pass costs about two operations per parameter for each input token, and a post is about 300 tokens of text and image patches, so that's $2 \times 3 \times 10^8 \times 300 \approx 2 \times 10^{11}$ operations a post. A GPU that sustains $10^{14}$ operations a second on this model manages about 500 posts a second. I'll plan for 400, to leave room for overhead. So running it on every post takes about 40 GPUs at peak."
+
+Here's the same arithmetic done exactly, so you can rerun it with other assumptions. (In the room, you'd do it on the board, rounded, as above.)
+
+```{python}
+#| label: mlsd-framework-walkthrough-numbers
+# Assumptions agreed with the interviewer
+posts_per_day = 500e6 * 0.6          # 500M daily users, 0.6 posts each
+avg_posts, peak_posts = qps(500e6, 0.6)
+
+# Images: 40% of posts, scored from a 100 KB resized copy
+image_gbit = gbits_per_s(peak_posts * 0.4, 100e3)
+
+# Scoring logs (features and scores), 2 KB a post, kept 90 days,
+# 3 copies (the default)
+log_tb = storage_tb(posts_per_day, 2e3, days=90)
+
+# The heavy multimodal model: 300M parameters, 2 bytes each (fp16).
+# About 2 operations per parameter per token, 300 tokens a post.
+heavy_gb = gigabytes(300e6, 2)
+ops_per_post = 2 * 300e6 * 300
+ideal_rate = 1e14 / ops_per_post     # posts/s at 1e14 operations/s
+
+# The light model: 500 posts a second per CPU core. The heavy one:
+# 400 posts a second per GPU, on every post or only on the 15% of
+# posts that the light model is unsure about.
+cores_light = units_needed(peak_posts, per_unit=500)
+gpus_all = units_needed(peak_posts, per_unit=400)
+gpus_cascade = units_needed(peak_posts * 0.15, per_unit=400)
+gpu_cost = lambda n: n * 2.00 * 730      # assume $2 per GPU-hour
+
+# Reviewers: 1,500 people x 6 hours x 60 posts an hour, keeping a
+# sixth of that time for appeals and audits
+review_capacity = 1_500 * 6 * 60 * 5 / 6
+violating_per_day = posts_per_day * 0.002
+
+print(f"posts per second: {avg_posts:,.0f} average, "
+      f"{peak_posts:,.0f} peak")
+print(f"image traffic at peak: {image_gbit:.1f} Gbit/s")
+print(f"scoring logs, 90 days: {log_tb:,.0f} TB")
+print(f"heavy model: {heavy_gb:.1f} GB of weights, "
+      f"{ops_per_post:.1e} operations a post, "
+      f"{ideal_rate:,.0f} posts/s per GPU in theory")
+print(f"light model: {cores_light} CPU cores")
+print(f"heavy model on every post: {gpus_all} GPUs, "
+      f"${gpu_cost(gpus_all):,.0f} a month")
+print(f"heavy model in a cascade: {gpus_cascade} GPUs, "
+      f"${gpu_cost(gpus_cascade):,.0f} a month")
+print(f"reviews a day: {review_capacity:,.0f} "
+      f"({review_capacity / posts_per_day:.2%} of posts)")
+print(f"violating posts a day: {violating_per_day:,.0f}")
+```
+
+```{python}
+#| include: false
+assert posts_per_day == 300e6 and round(avg_posts, -2) == 3_500 and round(peak_posts, -4) == 10_000
+assert round(300e6 / 1e5) == 3_000                             # the rounded board version
+assert round(image_gbit) == 3 and np.isclose(log_tb, 162) and np.isclose(heavy_gb, 0.6)
+assert np.isclose(ops_per_post, 1.8e11) and round(ideal_rate, -2) == 600 and 500 <= ideal_rate < 600
+assert cores_light == 32 and gpus_all == 40 and gpus_cascade == 6
+assert gpu_cost(40) == 58_400 and gpu_cost(6) == 8_760
+assert round(gpu_cost(40), -3) == 58_000 and round(gpu_cost(6), -3) == 9_000
+assert 1_500 * 6 * 60 == 540_000 and review_capacity == 450_000 and 540_000 / 6 == 90_000
+assert np.isclose(review_capacity / posts_per_day, 0.0015) and violating_per_day == 600_000
+assert review_capacity * 0.5 == 225_000                        # a queue at 50% precision
+```
+
+**You:** "The reviewer numbers matter more. Fifteen hundred reviewers on shift, six hours a day at 60 posts an hour, make 540,000 reviews a day. If we keep a sixth, 90,000 a day, for appeals and audits, 450,000 are left for posts the model flags: 0.15% of all posts. We expect about 600,000 harmful posts a day. So reviewers couldn't see all of them even with a perfect queue, and a real queue, where perhaps half the posts we send turn out to be fine, gets through only about 225,000 a day. Two things follow. The most confident cases must be removed automatically. And the queue has to be ranked, so that reviewers see the most harmful posts first. Posts that users report compete for the same queue, and posts waiting for review get limited reach until someone looks at them. Reviewers are also the expensive part: even at an assumed \$50,000 a year each, 1,500 of them cost about \$6 million a month, roughly a hundred times the GPU bill."
+
+"On compute: if a cheap model on CPUs settles 85% of posts and only the rest reach the big model, 6 GPUs are enough instead of 40."
+
+**Interviewer:** "Is that worth the complexity? Forty GPUs is nothing for a company our size."
+
+**You:** "Fair point: about \$58,000 a month against \$9,000 won't decide it at this scale. I'd still keep a cheap first stage, for two other reasons. It keeps working if the GPU service fails, and the big model's cost will grow several times when we add video. But if you'd rather keep it simple, I'd start with the big model on every post and add the cheap stage when video arrives. Let me carry on with a cascade in mind."
+
+### Minutes 7 to 10: framing
+
+**You:** "Now the framing. For each post, at the moment it's created, the model predicts four probabilities, one per category. That's multi-label classification: a post can be violent and hateful at once, so each category gets its own sigmoid output. A decision engine turns the probabilities into actions with two thresholds per category. Above the high one, we remove the post and notify the author. Between the two, we send it to review. Below the low one, we allow it, perhaps with reduced reach near the line. Reviewers see the queue ranked by expected harm:"
+
+$$
+\text{priority} = \widehat{\text{views}} \times \sum_{c} \hat{p}_c \, s_c ,
+$$ {#eq-mlsd-framework-priority}
+
+where the sum runs over the four categories, $\hat{p}_c$ is the predicted probability that the post breaks policy $c$, $s_c$ is a severity weight set by the policy team for that category, and $\widehat{\text{views}}$ is how many *more* views the post is predicted to get if we leave it up (views it already had can't be prevented). A post whose only real risk is nudity, with $\hat{p} = 0.9$ there, severity 1 and 200 more predicted views, scores about 180. A post that may be harassing a named person, with $\hat{p} = 0.4$ for harassment, severity 3 and 5,000 more predicted views, scores about 6,000. Reviewers see it first, even though the model is less sure about it. Meta describes ranking its own review queue on the same three ingredients: how severe the harm could be, how fast the post is spreading and how likely it is to break the rules [@meta2024prioritizing].
+
+```{python}
+#| include: false
+assert np.isclose(0.9 * 1 * 200, 180) and np.isclose(0.4 * 3 * 5_000, 6_000)
+```
+
+"For metrics: online, the main one is prevalence, the share of views that land on harmful posts. The guardrails are wrongful removals, measured from successful appeals and from audits, how long the review queue is, and latency. Offline, for each category I'll track the recall at the precision we need for automatic removal, say 95%, and recall weighted by views, since missing a viral post costs far more than missing one nobody sees. Does that framing match what you had in mind?"
+
+**Interviewer:** "Yes. I'm curious where your labels come from."
+
+### Minutes 10 to 17: data
+
+**You:** "Then labels first. The best labels are reviewers' decisions under the written policy. User reports are useful, but as a *signal*, a reason to send a post for review, not as a label: people report posts they merely dislike, and organized groups sometimes mass-report a post. Appeals give us a second look at our removals, which corrects some of our false positives."
+
+**Interviewer:** "Why not train on user reports? There are millions of them, and they're free."
+
+**You:** "Two reasons. They're biased: they measure what annoys users, not what breaks the policy, and they're easy to game. And they're incomplete in a way that depends on the model itself. A post we removed never gets reported, and a harmful post that's seen only by people who agree with it may never be reported either. I'd use reports as features and as a trigger for review, and keep reviewers' decisions as the labels."
+
+"For training data, I'd combine three sources. All reviewed posts, each weighted by the inverse of its chance of being sent to review, so the kinds of posts the old model liked to flag don't dominate. A random audit sample of all posts, labeled whatever the model said, which is our unbiased view of reality. And hard negatives: harmless posts the model got wrong, such as news reports about violence or medical images."
+
+"A detail that matters for training: a reviewer usually judges a post against one policy, so most labels are partial. We learn 'not hate speech' but nothing about nudity. I'd mask the loss for the categories nobody judged, instead of treating them as negatives."
+
+"Two traps here. The first is the feedback loop. If we only ever label what the model flags, we'll never see its blind spots, and its measured recall will look far better than it is. The audit sample is the fix, and I'd also spot-check a sample of automatic removals, so we never treat the model's own decisions as ground truth. The second is the label delay. Reviewers decide within hours, but the misses we learn about through user reports surface over days. So the newest days of data are incomplete, and I'd evaluate on data that's at least a week old."
+
+"And leakage. Features like the number of reports or a 'removed' flag only exist after the fact, so they can't be inputs at posting time. I'd split the data by time, train on earlier weeks and test on later ones, and keep reposts and near-copies of one post on the same side of the split."
+
+"One thing I'll park for the end: coordinated campaigns, where many accounts push the same content at once. Catching them needs features about networks of accounts." *(On the board, "coordinated campaigns" goes into the parking lot.)*
+
+### Minutes 17 to 22: features
+
+"Four groups, and I'll split the first by cost, because of the cascade:"
+
+- "**The post.** For the cheap model: hashed words and character sequences from the text, the domains of any links, and a *perceptual hash* of the image, a short fingerprint that barely changes when an image is cropped or recolored. For the big model: embeddings from a multilingual text encoder and an image encoder, plus the text inside the image, read by optical character recognition."
+- "**Similarity to known harm:** whether the image's hash or the text's fingerprint matches content we've already removed. This catches re-uploads of known material even when they're slightly edited."
+- "**The author:** account age, past violations, how fast they're posting right now, and follower count, which also helps predict reach."
+- "**Context:** language, country, time of day as sine and cosine, and where the post appears."
+
+"At posting time we have the post itself, batch features about the author and a few streaming counters, such as their current posting rate. Later, streaming features such as shares in the last hour or a sudden burst of views tell us a post is spreading, so I'd score posts again when their reach jumps. That second look can use reports as features, because by then they exist. Everything is computed by one feature definition shared by training and serving, and the live service logs the exact features it used, which become the next training set."
+
+### Minutes 22 to 29: model
+
+"Baseline: rules for the obvious cases, matching against known removed content, and a logistic regression on the cheap features. It's quick to build, and it lets us test the whole pipeline end to end."
+
+"Version 1: gradient-boosted trees on the same cheap features plus the author's history. This becomes the light model. Hashing a post's text and running a few hundred trees takes about 2 ms on a CPU core, which is where the 500 posts a second came from."
+
+"Version 2, where the trees fall short: the big multimodal model, with pretrained text and image encoders fine-tuned together and one output head per category. It catches what cheap features can't, like a harmless photo with a hateful caption. Its loss is binary cross-entropy per category, with higher weights for the rare categories."
+
+**Interviewer:** "How would that model combine the text and the image?"
+
+**You:** "The simplest way, which I'd start with, runs the two encoders separately, joins their embeddings into one vector, and puts a small network on top with one output per category. The two inputs only meet at the end, which is why this is often called late fusion. A stronger and costlier way feeds the text tokens and the image patches into one transformer, so that words can attend to parts of the image. I'd move to that only if the simple version keeps missing combinations of images and captions."
+
+"In production the two form a cascade. The light model scores every post. If it's confident either way, we act on its score; if it's unsure, the heavy model decides. Anything the light model confidently waves through never reaches the heavy one, so its cutoff caps the recall of the whole system. I'd tune and evaluate the cascade as one model, not each stage alone. Thresholds and the review priority use the probabilities directly, so I'd calibrate each head on recent held-out data, for example with isotonic regression (@sec-metrics-imbalance-calibration). I'd retrain weekly, and add a fast path for new attacks: when reviewers confirm a new harmful image or slogan, its fingerprint goes into the matching index within minutes, long before the next retraining."
+
+### Minutes 29 to 34: offline evaluation
+
+**Interviewer:** "We have about fifteen minutes left, and I'd like to hear how you'd serve and monitor this."
+
+**You:** "Then I'll keep evaluation to a minute. I'd train on eight weeks of data, test on the two weeks after, and compare against the current model on the same test set. For each category I'd read three numbers off the precision–recall curve: the recall at 95% precision, which is what automatic removal gets; the recall in the review band at the queue size reviewers can handle; and the same recalls weighted by views. Plus calibration, all broken down by language and country, because small languages often have far fewer labels and worse precision. Then I'd read a sample of the errors. Now serving."
+
+### Minutes 34 to 39: serving
+
+"Here's the architecture."
+
+```{python}
+#| label: fig-mlsd-framework-architecture
+#| echo: false
+#| fig-cap: "The harmful-content system from the walkthrough. A new post flows left to right through the event stream, the scoring cascade and the decision engine, which picks one of four actions. Reviewers label posts from the review queue, from appeals and from a random audit sample of views drawn from the logs; their labels feed training, and the registry deploys new models back into the scoring service. The dashed arrow re-scores posts whose reach jumps. Monitoring reads every component's logs; those links are left out to keep the figure readable."
+#| fig-alt: "Box-and-arrow diagram. In the middle row, left to right: New post (text, image), Event stream (Kafka), Scoring service (light model first, heavy model if unsure), Decision engine (thresholds per category). The decision engine fans out to four actions stacked on the right: Allow, Limit reach, Remove and notify author, Review queue ranked by expected harm. Above the event stream, Feature pipelines (stream and batch) receive views, shares and reports and feed a Feature store, which feeds the scoring service; a dashed arrow from the feature pipelines to the scoring service is labeled 're-score when reach jumps'. Below the scoring service, a Model registry deploys models to it through shadow and canary releases, and a Training pipeline feeds the registry. On the bottom right, Human reviewers receive the review queue, appeals and posts from an Audit sampler of random views, and send labels to a Label store, which feeds the training pipeline. A dashed box on the left lists monitoring: prevalence from audits, precision from reviews and appeals, latency, score drift and queue size."
+fig, ax = canvas(6.4, 4.15, 21.6, 14.0)
+H = 1.55
+post = box(ax, 1.75, 7.6, 3.1, H, "New post\n(text, image)", PALE["red"])
+stream = box(ax, 5.5, 7.6, 3.1, H, "Event stream\n(Kafka)", PALE["grey"])
+score = box(ax, 10.4, 7.6, 4.6, 2.0, "Scoring service\nlight model first,\nheavy model if unsure", PALE["blue"])
+decide = box(ax, 15.15, 7.6, 3.6, 2.0, "Decision engine\nthresholds\nper category", PALE["yellow"])
+actions = {}
+for name, y, h in [("Allow", 11.25, 1.05), ("Limit reach", 9.7, 1.05),
+                   ("Remove,\nnotify author", 7.6, 1.45), ("Review queue,\nby expected harm", 5.5, 1.45)]:
+    actions[name] = box(ax, 19.65, y, 3.7, h, name, PALE["yellow"], size=6.2)
+pipes = box(ax, 5.5, 11.7, 3.8, H, "Feature pipelines\n(stream, batch)", PALE["green"])
+store = box(ax, 10.4, 11.7, 4.6, H, "Feature store\n(author history,\nlive counts)", PALE["green"])
+registry = box(ax, 10.4, 4.5, 4.6, H, "Model registry", PALE["grey"])
+training = box(ax, 10.4, 1.6, 4.6, H, "Training pipeline\n(weekly, on demand)", PALE["blue"])
+labels = box(ax, 15.15, 1.6, 3.6, H, "Label store", PALE["grey"])
+audit = box(ax, 15.15, 4.5, 3.6, H, "Audit sampler\n(random views)", PALE["cyan"])
+people = box(ax, 19.65, 1.6, 3.7, H, "Human\nreviewers", PALE["cyan"])
+box(ax, 3.6, 3.05, 6.4, 3.3, ls="--")
+ax.text(3.6, 4.15, "Monitoring", ha="center", va="center", fontsize=6.6, weight="bold")
+ax.text(3.6, 2.7, "prevalence from audits\nprecision from reviews, appeals\nlatency, score drift, queue size",
+        ha="center", va="center", fontsize=6.0, linespacing=1.3)
+# the scoring path
+link(ax, port(post, "r"), port(stream, "l"))
+link(ax, port(stream, "r"), port(score, "l"))
+link(ax, port(score, "r"), port(decide, "l"))
+for b in actions.values():
+    link(ax, port(decide, "r"), port(b, "l"))
+# features
+link(ax, port(stream, "t"), port(pipes, "b"), "views, shares,\nreports", dx=-0.25, dy=0.0, ha="right")
+link(ax, port(pipes, "r"), port(store, "l"))
+link(ax, port(store, "b"), port(score, "t"))
+link(ax, port(pipes, "b", 0.85), port(score, "t", 0.12), "re-score\nwhen reach\njumps", color=COLORS[1], ls="--",
+     at=0.35, dx=0.7, dy=0.0, ha="left")
+# the learning loop
+link(ax, port(actions["Review queue,\nby expected harm"], "b"), port(people, "t"))
+link(ax, port(audit, "r"), port(people, "l", 0.85))
+link(ax, port(people, "l", 0.3), port(labels, "r", 0.3), "labels", dy=-0.78)
+link(ax, port(labels, "l"), port(training, "r"))
+link(ax, port(training, "t"), port(registry, "b"))
+link(ax, port(registry, "t"), port(score, "b"), "deploy: shadow,\nthen canary", dx=1.55, dy=-0.1)
+link(ax, (19.65, 0.0), port(people, "b"), "appeals", dx=0.85, dy=0.05)
+plt.show()
+```
+
+"A new post goes into storage and onto an event stream. The scoring service picks it up, fetches the author's features from the feature store, computes the cheap content features and runs the light model. Only the posts it's unsure about go on to the heavy model, which computes the text and image embeddings itself. The decision engine applies the thresholds and takes one of four actions. The post isn't shown in other people's feeds until a decision arrives or a timeout passes. Here's how I'd split the one-second budget:"
+
+| Step | p99 budget (ms) |
+|---|---|
+| Event stream delivery | 150 |
+| Fetch the image and the author's features | 300 |
+| Light model with its cheap features, on a CPU | 30 |
+| Heavy model with its encoders, on a GPU, including the wait to fill a batch | 300 |
+| Decision engine and action | 20 |
+| Spare | 200 |
+| **Total** | **1,000** |
+
+```{python}
+#| include: false
+assert 150 + 300 + 30 + 300 + 20 + 200 == 1_000
+```
+
+**Interviewer:** "What if the scoring service goes down?"
+
+**You:** "Then posts are released after the timeout and queued, and the backlog is scored the moment the service recovers. That's failing open, because blocking all posting would hurt everyone. The exception is authors with recent violations, whose posts wait for a decision: failing closed, where the risk is highest. I'd also keep the rules and the known-content matching in a separate, simpler service, so the most blatant cases are caught even then."
+
+"Below the online path is the learning loop. Reviewers work from three sources: the ranked queue, appeals, and the audit sample. Their labels go to a label store, the training pipeline retrains weekly, and each new model goes through shadow mode, a canary and an experiment before it replaces the old one."
+
+### Minutes 39 to 43: monitoring and iteration
+
+"I'd watch latency, errors and the queue length as for any service, and the score distribution for each category and language, which moves before any label arrives. For quality, I'd track the precision of automatic removals from appeals and audits, agreement between reviewers, and prevalence from the audit sample."
+
+**Interviewer:** "How do you know the model's recall? You can't see what it misses."
+
+**You:** "Only through data the model didn't choose. User reports reveal only some of the misses, and they arrive late. So I'd estimate prevalence and recall from the audit sample, with confidence intervals. There's a catch: harmful views are rare, so a uniform sample needs to be huge. If 5 in 10,000 views are harmful and we want the estimate within 10%, we need about"
+
+$$
+n = \frac{z^2 (1 - p)}{\delta^2 p} = \frac{1.96^2 \times (1 - 0.0005)}{0.1^2 \times 0.0005} \approx 770{,}000
+$$ {#eq-mlsd-framework-audit-size}
+
+"labeled views, where $p$ is the prevalence, $\delta$ is the error we'll accept as a fraction of $p$, and $z = 1.96$ gives 95% confidence." (The formula comes from asking that the 95% margin of error of a proportion, $z\sqrt{p(1-p)/n}$, be no bigger than $\delta p$, and solving for $n$.) "That's more than eight days of the 90,000 reviews a day we kept for appeals and audits, even if the audits got all of them. So I'd measure weekly, and stratify the sample: take more views from posts the model scored high, where the harmful ones concentrate, and weight each sampled view back by how much its group was over- or under-sampled. Meta's published method for measuring prevalence also samples views, and for some categories it oversamples the views most likely to be violating [@meta2025prevalence]."
+
+```{python}
+#| include: false
+n_audit_needed = 1.96 ** 2 * (1 - 0.0005) / (0.1 ** 2 * 0.0005)
+assert round(n_audit_needed, -4) == 770_000 and 8 < n_audit_needed / 90_000 < 9
+assert np.isclose(1.96 * np.sqrt(0.0005 * 0.9995 / n_audit_needed), 0.1 * 0.0005)   # margin = delta p
+p1, p2 = 0.0005, 0.00045                                       # a 10% drop in prevalence
+n_per_group = (1.96 + 0.8416) ** 2 * (p1 * (1 - p1) + p2 * (1 - p2)) / (p1 - p2) ** 2   # 80% power
+assert round(n_per_group, -6) == 3e6
+assert round(1_500 * 50_000 / 12 / 1e6) == 6                  # about $6 million a month
+assert 90 < 1_500 * 50_000 / 12 / gpu_cost(gpus_all) < 120     # roughly a hundred times the GPU bill
+```
+
+```{python}
+#| include: false
+W, p_h = np.array([0.02, 0.98]), np.array([0.02, 0.0001])
+p_all = W @ p_h
+n_srs = 1.96 ** 2 * p_all * (1 - p_all) / (0.1 * p_all) ** 2
+n_strat = 1.96 ** 2 * (W @ np.sqrt(p_h * (1 - p_h))) ** 2 / (0.1 * p_all) ** 2
+assert round(100 * p_all, 2) == 0.05 and round(W[0] * p_h[0] / p_all, 1) == 0.8
+assert 2.5 < n_srs / n_strat < 3.5
+```
+
+::: {.callout-note title="Going deeper: why stratifying shrinks the audit" collapse="true"}
+Split the views into groups, called *strata*, by the model's score. Write $W_h$ for the share of all views in stratum $h$ and $p_h$ for the share of harmful views inside it. Sample each stratum separately, estimate each $p_h$, and combine them:
+
+$$
+\hat{p} = \sum_h W_h \, \hat{p}_h .
+$$
+
+The weights $W_h$ are known exactly from the logs, so the only uncertainty comes from the $\hat{p}_h$. Now spend the labeling budget where the uncertainty is. With *Neyman allocation*, stratum $h$ gets a share of the sample proportional to $W_h \sqrt{p_h (1 - p_h)}$, and the variance of $\hat{p}$ becomes $\left(\sum_h W_h \sqrt{p_h(1 - p_h)}\right)^2 / n$.
+
+Here's a small example. Say the top 2% of views by score are 2% harmful, and the other 98% are 0.01% harmful. Overall, about 0.05% of views are harmful, and 80% of the harmful views sit in the top stratum. For the estimate to land within 10% at 95% confidence, a uniform sample needs about `{python} comma(round(n_srs, -3))` labeled views, while the stratified one needs about `{python} comma(round(n_strat, -3))`, about `{python} f"{n_srs / n_strat:.0f}"` times fewer. Finer strata cut it further.
+:::
+
+"Adversaries will adapt: misspellings, text hidden inside images, new slang. The image-text features, the fast path into the matching index and weekly retraining all help. I'd also send reviewers the posts the model is least sure about, which teaches it the new patterns fastest. Testing a new model online is harder than usual here. A removal hides a post from every viewer, so the experiment randomizes posts or authors, not viewers, and compares the prevalence of each group's own content. Both groups share one pool of reviewers, which couples them. And detecting a 10% change in a prevalence of 0.05% takes about 3 million labeled views per group, so I'd stratify the audit on the posts where the two models disagree, run the test for weeks, and lean on shadow mode first (@sec-ab-testing)."
+
+### Minutes 43 to 45: wrap-up
+
+"To sum up: every post is scored within a second by a cascade of a light model and a multimodal model, with per-category thresholds that remove the confident cases and send uncertain, far-reaching posts to reviewers in order of expected harm. Reviewers' decisions are the labels, a random audit sample keeps us honest about what we miss, and prevalence measured in views is the number we steer by. The biggest risks are label quality, the feedback loop and adversaries adapting. Back to the parking lot: coordinated campaigns need features about networks of accounts, and I'd add them next, along with video and more languages."
+
+That's the whole round. Notice what carried it. The plan came first, and the candidate checked in and parked a side topic instead of chasing it. A handful of questions changed the design. The numbers mattered: reviewer capacity forced automatic removal and a ranked queue, while the GPU count turned out not to be decisive, and the candidate said so when pushed. Labels and metrics were argued for rather than assumed. And when time ran short, the candidate compressed on purpose, so serving and monitoring still got their turn. @aminian2023mlsd work through the same question with a different design, which is worth comparing with this one; @halevy2022integrity describe how a large social network actually approaches it.
+
+
+## In code {#sec-mlsd-framework-code}
+
+The walkthrough claimed that recall measured from user reports overstates the truth. Let's check that with a small simulation. Here's the setup:
+
+- There are 1,000,000 posts, and 1% of them are harmful. (Real rates are lower; 1% keeps the counts readable.)
+- The model flags 60% of the harmful posts and 0.6% of the harmless ones. Every flagged post goes to a reviewer, who labels it correctly.
+- Harmful posts that the model misses stay up. Users report 30% of them, each after a random delay that averages two days.
+
+A dashboard that learns about misses only from user reports computes recall as caught / (caught + reported misses). What will it show?
+
+### Predicting the answer
+
+Let's work it out before we simulate. Write $R$ for the true recall, $r$ for the share of missed posts that users ever report, and $F(a)$ for the share of those reports that have arrived $a$ days after posting. Out of $H$ harmful posts, the model catches $RH$. It misses $(1 - R)H$, and by day $a$ users have reported $(1 - R)\,H\,r\,F(a)$ of them. The dashboard divides the caught posts by the caught posts plus the reported misses, and $H$ cancels:
+
+$$
+R_{\text{seen}}(a) = \frac{R}{R + (1 - R)\, r\, F(a)} .
+$$ {#eq-mlsd-framework-seen}
+
+With delays that are exponential with an average of $\tau = 2$ days, $F(a) = 1 - e^{-a/\tau}$. Now plug in $R = 0.6$ and $r = 0.3$:
+
+- On the day the posts go up, no reports have arrived, $F(0) = 0$, and the dashboard shows a perfect 100%.
+- After one day, $F(1) = 1 - e^{-0.5} = 0.393$, so $R_{\text{seen}} = 0.6 / (0.6 + 0.4 \times 0.3 \times 0.393) = 0.927$.
+- After a week, $F(7) = 1 - e^{-3.5} = 0.970$, so $R_{\text{seen}} = 0.838$.
+- In the long run $F$ reaches 1, and $R_{\text{seen}}$ settles at $0.6 / (0.6 + 0.12) = 0.833$.
+
+So the dashboard starts at 100% and never drops below 83%, while the truth is 60%. Two errors stack up. The label delay makes recent numbers look better than older ones. And the selection effect, where every flagged post gets a label but only the reported misses do, keeps even the settled number far too high. That's the measurement half of a feedback loop; retraining on these labels would be the other half.
+
+```{python}
+#| include: false
+seen_formula = lambda a, R=0.6, r=0.3, tau=2.0: R / (R + (1 - R) * r * (1 - np.exp(-a / tau)))
+assert seen_formula(0) == 1.0
+assert round(1 - np.exp(-0.5), 3) == 0.393 and round(seen_formula(1), 3) == 0.927
+assert round(1 - np.exp(-3.5), 3) == 0.970 and round(seen_formula(7), 3) == 0.838
+assert round(0.6 / 0.72, 3) == 0.833 and seen_formula(1e6) > 0.833 - 1e-3
+```
+
+### Simulating it
+
+```{python}
+#| label: mlsd-framework-feedback-sim
+import numpy as np
+
+rng = np.random.default_rng(7)
+n_posts = 1_000_000
+harmful = rng.random(n_posts) < 0.01        # 1% of posts break a rule
+
+# The model flags 60% of harmful posts and 0.6% of harmless ones
+p_flag = np.where(harmful, 0.60, 0.006)
+flagged = rng.random(n_posts) < p_flag
+caught = np.sum(flagged & harmful)          # reviewers confirm these
+
+# Missed harmful posts stay up. Users report 30% of them,
+# after a delay of 2 days on average (exponential).
+missed = harmful & ~flagged
+reported = missed & (rng.random(n_posts) < 0.30)
+delay = rng.exponential(2.0, n_posts)       # days until the report
+
+def dashboard_recall(day):
+    """Recall as computed from the reports in by `day` days."""
+    known_misses = np.sum(reported & (delay <= day))
+    return caught / (caught + known_misses)
+
+true_recall = caught / np.sum(harmful)
+days = np.arange(15)
+seen = np.array([dashboard_recall(d) for d in days])
+print(f"harmful posts {np.sum(harmful):,}, caught {caught:,}")
+print(f"true recall          {true_recall:.3f}")
+for d in (0, 1, 7, 14):
+    print(f"dashboard on day {d:2d}  {seen[d]:.3f}")
+```
+
+```{python}
+#| include: false
+assert seen[0] == 1.0 and abs(true_recall - 0.6) < 0.02
+assert all(abs(seen[d] - seen_formula(d)) < 0.02 for d in days)
+assert np.all(np.diff(seen) <= 0) and seen[-1] > 0.8              # "never drops below 83%" (simulated)
+assert seen[-1] - true_recall > 0.2                               # Common mistakes: "more than 20 points"
+assert 9_000 < np.sum(harmful) < 11_000
+```
+
+The simulation matches the formula (@fig-mlsd-framework-feedback). On day 14 the dashboard says `{python} f"{seen[14]:.3f}"`, while the true recall is `{python} f"{true_recall:.3f}"`.
+
+### The fix: an audit sample
+
+The cure is the random audit sample from step 3. The walkthrough sampled *views*, to measure prevalence. Here we sample *the posts the model let through*, to measure recall. The idea is the same: label a random sample of what the model didn't choose, and scale up. Take a uniform random sample of the unflagged posts, have reviewers label them, and estimate how many harmful posts the whole unflagged pool holds. A share estimated from a sample needs a confidence interval. The Wilson interval works well even when the share is tiny (@sec-model-evaluation-ci covers why):
+
+```{python}
+#| label: mlsd-framework-audit
+def wilson(k, n, z=1.96):
+    """95% Wilson interval for a proportion, from k hits in n."""
+    p = k / n
+    center = (p + z**2 / (2 * n)) / (1 + z**2 / n)
+    half = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2))
+    half /= 1 + z**2 / n
+    return center - half, center + half
+
+# Reviewers label 50,000 random posts that the model didn't flag
+unflagged = np.flatnonzero(~flagged)
+audit = rng.choice(unflagged, size=50_000, replace=False)
+k = np.sum(harmful[audit])              # harmful posts the audit finds
+
+# Scale the audit's miss rate up to the whole unflagged pool
+miss_rate = k / len(audit)
+est_misses = miss_rate * len(unflagged)
+est_recall = caught / (caught + est_misses)
+
+# More misses mean lower recall, so the interval's ends swap
+lo, hi = wilson(k, len(audit))
+recall_lo = caught / (caught + hi * len(unflagged))
+recall_hi = caught / (caught + lo * len(unflagged))
+print(f"audit found {k} harmful posts in {len(audit):,}")
+print(f"estimated recall {est_recall:.3f} "
+      f"(95% interval {recall_lo:.3f} to {recall_hi:.3f})")
+```
+
+```{python}
+#| include: false
+assert 150 <= k <= 260                                        # "only about 200"
+assert abs(est_recall - true_recall) < 0.06 and recall_hi - recall_lo < 0.1
+assert recall_lo < est_recall < recall_hi
+```
+
+The audit found `{python} k` harmful posts in `{python} f"{len(audit):,}"`. Scaled up to the `{python} f"{len(unflagged):,}"` unflagged posts, that's about `{python} comma(est_misses)` misses, and an estimated recall of `{python} f"{est_recall:.3f}"`, with a 95% interval from `{python} f"{recall_lo:.3f}"` to `{python} f"{recall_hi:.3f}"`. The true recall here is `{python} f"{true_recall:.3f}"`. The audit is honest where the dashboard isn't.
+
+```{python}
+#| label: fig-mlsd-framework-feedback
+#| echo: false
+#| fig-cap: "Recall measured three ways in the simulation. The dashboard, which learns about misses only from user reports, starts at 100% and settles near 83%, following @eq-mlsd-framework-seen (dotted). The true recall is 60%. A random audit of 50,000 unflagged posts (square, with its 95% interval) recovers it."
+#| fig-alt: "Line plot of recall against days since the posts went up, from 0 to 14. A red line with dots falls from 1.0 on day 0 to about 0.93 on day 1 and levels off near 0.83 by day 10; a dotted line from the formula runs along it. A flat blue line marks the true recall at 0.60. At the right edge, a green square with an error bar sits close to 0.6, its interval spanning a few points above and below."
+fig, ax = plt.subplots(figsize=(4.8, 2.8))
+grid = np.linspace(0, 14, 200)
+ax.plot(days, seen, "o-", ms=3, color=COLORS[1], label="dashboard (from user reports)")
+ax.plot(grid, seen_formula(grid), ":", color="0.35", lw=1, label="formula")
+ax.axhline(true_recall, color=COLORS[0], lw=1.2, label="true recall")
+ax.errorbar([14.6], [est_recall], yerr=[[est_recall - recall_lo], [recall_hi - est_recall]],
+            fmt="s", ms=4, color=COLORS[2], capsize=3, label="audit estimate, 95% interval")
+ax.set(xlabel="days since the posts went up", ylabel="recall", ylim=(0.5, 1.03))
+ax.legend(frameon=False, fontsize=6.5, loc="upper right")
+plt.show()
+```
+
+In practice you'd use a library for the interval. statsmodels gives the same numbers:
+
+```{python}
+#| label: mlsd-framework-statsmodels
+from statsmodels.stats.proportion import proportion_confint
+
+lo_sm, hi_sm = proportion_confint(k, len(audit), alpha=0.05,
+                                  method="wilson")
+print(f"by hand:     {lo:.6f} to {hi:.6f}")
+print(f"statsmodels: {lo_sm:.6f} to {hi_sm:.6f}")
+```
+
+```{python}
+#| include: false
+np.testing.assert_allclose([lo, hi], [lo_sm, hi_sm], rtol=1e-3)
+```
+
+Two lessons carry over to real systems. Only data the model didn't choose can measure the model. And rare events need big samples: here 50,000 labeled posts turned up only about 200 harmful ones. Real rates are lower still, which is why the walkthrough stratified its audit.
+
+## Practical notes {#sec-mlsd-framework-practical}
+
+### How candidates fail, and what strong answers sound like
+
+Most failed rounds fail in one of a few familiar ways. Each one has a strong answer that sounds different.
+
+**Jumping straight to the model.**
+Weak: "I'd use a big multimodal transformer."
+Strong: "Before I choose a model, let me pin down what we're predicting and how the prediction is used. If reviewers act on it, I care about the ranking. If it removes posts by itself, I care about precision."
+
+**No metric, or the wrong one.**
+Weak: "We'd optimize accuracy."
+Strong: "Harmful posts are rare, so accuracy tells us nothing. We remove posts automatically above a threshold, so offline I'll track recall at 95% precision for each category, weighted by views, and online I'll track prevalence."
+
+**Taking the labels for granted.**
+Weak: "We train on the labeled data."
+Strong: "Our labels come from reviewers, and reviewers only see what we send them. I'd add a random audit sample, so that neither training nor evaluation is shaped entirely by the model."
+
+**Hand-waving about scale.**
+Weak: "It needs to scale to lots of users."
+Strong: "300 million posts a day is about 3,500 a second, 10,000 at peak. Reviewers can see 450,000 posts a day, fewer than the 600,000 harmful ones we expect, so the confident cases must be removed automatically."
+
+**Talking without checking in.** Ten minutes of monologue leave the interviewer no room to steer.
+Strong: pause at each transition. "Does this scope match what you had in mind? Should I go deeper on the labels, or move on to features?"
+
+**Over-engineering.** A stream-trained mixture of experts with reinforcement learning on top, before any baseline exists.
+Strong: "I'd start with gradient-boosted trees on these features, and bring in the multimodal model where it beats them on our metrics."
+
+**Running out of time.** Twenty-five minutes on the model, and serving and monitoring never come up.
+Strong: watch the clock at the transitions, and compress on purpose. "I'll keep the model short so we have time for serving."
+
+**Buzzwords without trade-offs.**
+Weak: "We'll use a feature store and Kafka."
+Strong: "We need features that are seconds old, like shares in the last ten minutes, so we need a stream processor. That's extra machinery, so I'd add it only if batch features fall short."
+
+**Digging in.** The interviewer pushes back, and the candidate defends the first idea at all costs.
+Strong: "Good point: with a budget that tight, the heavy model can't run inline. Let's run it asynchronously and hold the post until it answers."
+
+### Adapting the framework to the question
+
+The eight steps don't change, but where the depth goes does. This table shows what's special about each family of questions:
+
+| Question family | What's special | Where to go deep | See |
+|---|---|---|---|
+| Feeds and recommendations | huge catalogs; implicit labels; position bias | retrieval then ranking; exploration; feedback loops | @sec-recsys-retrieval, @sec-recsys-ranking, @sec-recsys-advanced |
+| Search | a query at request time; relevance labels are costly | retrieval, ranking metrics, latency | @sec-vector-search, @sec-recsys-ranking |
+| Ads and click prediction | probabilities set prices, so calibration matters; delayed conversions | calibration, freshness, label delay | @sec-metrics-imbalance, @sec-recsys-ranking |
+| Fraud, abuse, moderation | rare positives; adversaries; human review; slow labels | thresholds and costs, feedback loops, audits | @sec-metrics-imbalance, this chapter's walkthrough |
+| Forecasting and arrival times | regression; lopsided costs; seasonality | quantile losses, time splits, fresh features | @sec-metrics-imbalance-regression, @sec-feature-stores-serving |
+| Applications of large language models | retrieval quality; cost per call; hard to evaluate | retrieval, serving cost, evaluation sets | @sec-vector-search, @sec-efficient-inference, @sec-pretrained-lms |
+
+### A second example, in brief: a video feed
+
+Feeds and recommendations are among the most common prompts, and three later chapters cover them in depth. Here's what the eight steps look like for *Design the home feed of a video app*, at the level of a board summary:
+
+1. **Requirements.** The goal is long-term engagement, such as daily active users and satisfied watch time, not clicks. Tens of millions of daily users, a catalog of millions of videos, a page in under 200 ms at p99, and new videos visible within hours.
+2. **Framing.** Rank candidate videos for a user. Predict several outcomes for each candidate (a click, a long watch, a like, "not interested") and combine them with business weights. Train pointwise to start.
+3. **Data.** Implicit labels from impressions: watched past 30 seconds, skipped, liked. Watch for position bias (users click whatever is on top), the feedback loop (you only see reactions to what you showed) and delay in long-term outcomes. Keep a little random exploration.
+4. **Features.** The user's history (recent watches, as a sequence or an average of embeddings), the video (topic, creator, age, embedding), the context (device, time) and their interactions (the user's history with this creator).
+5. **Model.** A funnel. Retrieval cuts millions of videos to hundreds, with popularity lists, co-watched videos and a *two-tower* model, which embeds users and videos separately so a nearest-neighbor search can match them. A ranker scores the survivors, boosted trees first and later a neural network with several output heads. A re-ranker applies diversity and freshness rules.
+6. **Offline evaluation.** Recall at $k$ for retrieval, NDCG or AUC per user for ranking, split by time, with slices for new users and new videos.
+7. **Serving.** Embeddings in batch; retrieval and ranking online, with streaming features for the current session; a cache for popular videos; a fallback list if ranking times out.
+8. **Monitoring.** Engagement, satisfaction surveys, diversity and coverage of creators, latency. A/B tests on long-term metrics, and interleaving for quick comparisons of rankers.
+
+The steps are the same; the depth moves to retrieval, ranking and the feedback loop. @sec-recsys-retrieval, @sec-recsys-ranking and @sec-recsys-advanced take each in turn.
+
+### Questions about applications of large language models
+
+A prompt like *Design a support assistant that answers from our help center* follows the same eight steps, with different weight on each. Framing asks whether prompting a hosted model, retrieving relevant documents into the prompt (retrieval-augmented generation) or fine-tuning fits the problem. Data becomes the documents to retrieve from, plus a set of test questions with good answers. Offline evaluation is the hard part: there's rarely one right answer, so teams combine human ratings with automatic checks, including a second model acting as a judge. Serving is dominated by the cost of each request and by latency, measured as the time to the first token and tokens per second. @sec-vector-search, @sec-pretrained-lms and @sec-efficient-inference cover the pieces.
+
+### Using the whiteboard
+
+Keep the board tidy, so both of you can follow it. One layout that works: requirements, assumptions and estimates in a column on the left; the architecture in the middle, growing as you go; metrics, risks and the parking lot on the right. Draw a box for each component, and label each arrow with what flows along it. A diagram the interviewer can read without you is worth more than a pretty one.
+
+### When you're stuck
+
+Think out loud, and reason from the requirements: "I'm not sure which model is best here, but with this latency budget I'd rule out anything that needs more than 50 ms on a CPU, which leaves..." If you don't know a particular tool, describe what it has to do: "a store that returns features in under 10 ms". Interviewers forgive a gap in tool knowledge far more readily than a design that doesn't hang together.
+
+## How it compares {#sec-mlsd-framework-compare}
+
+Software engineers moving into ML often know the general system design round well. Here's how the ML round differs from it, and from the ML breadth round:
+
+| | General system design | ML system design | ML breadth or depth |
+|---|---|---|---|
+| Typical prompt | design a URL shortener or a chat app | design harmful-content detection or a feed | explain dropout; derive the gradient of the log loss |
+| Center of gravity | data flow, storage, consistency, scaling | labels, metrics, models, feedback loops, serving | theory and intuition |
+| What you draw | services, databases, caches, queues | data and training pipelines, the serving path, the labeling loop | equations and curves |
+| Numbers you estimate | requests per second, storage, bandwidth | the same, plus model memory, GPUs and labeling capacity | rarely any |
+| What "correct" means | it works and scales | it measurably moves the business metric, and keeps doing so | the math and the reasoning are right |
+| Classic failure | no plan for scale or failures | a model with no labels, metric or monitoring | memorized answers that fall apart under a follow-up |
+
+## Interview questions {#sec-mlsd-framework-questions}
+
+::: {.callout-tip title="Q1 (easy). How would you structure a 45-minute ML system design interview?" collapse="true"}
+**Answer.** I'd say my plan in the first minute and write it on the board: requirements, framing, data, features, model, offline evaluation, serving, and monitoring with online testing. Roughly, I'd spend five minutes on requirements and quick estimates, three on framing, about twenty on data, features and the model, and keep around fifteen for evaluation, serving and monitoring. I'd go breadth-first, so every step gets covered, then go deep wherever the interviewer wants. I'd check in at each transition, and keep a parking lot for side questions.
+
+**Likely follow-up.** *What if the interviewer wants to spend twenty minutes on the model?* Follow them: they're telling you where the signal is for them. Compress the rest, but still give serving and monitoring a minute each at the end, because leaving them out entirely reads as never having run a model in production.
+:::
+
+::: {.callout-tip title="Q2 (easy). Which non-functional requirements matter for an ML system, and why ask about them early?" collapse="true"}
+**Answer.** Scale (requests per second, data volume), latency (usually a p99 budget), freshness of features and of the model, availability (what happens when the model is down), cost of compute and labeling, and constraints such as privacy or fairness. I ask early because they decide the architecture. A 50 ms p99 budget rules out a large transformer on the request path. If predictions can be a day old, I can precompute them in batch. If labeling is expensive, active learning becomes part of the design.
+
+**Likely follow-up.** *The interviewer says "you decide".* Then I propose a number with a reason, write it down and carry on: "Let's say 100 ms at p99, since the feed has to feel instant." Stalling for every number is a red flag.
+:::
+
+::: {.callout-tip title="Q3 (easy). Batch prediction or online prediction: how do you choose?" collapse="true"}
+**Answer.** Batch prediction precomputes scores on a schedule and looks them up at request time. It's cheap and simple, and adds no model latency, but predictions go stale, the job wastes work on inactive users, and it can't score anything new, like a new user or a search query. Online prediction runs the model per request, so it can use fresh context and handle new inputs, but its latency and availability become the product's. I choose batch when the inputs are known ahead of time and hours-old predictions are fine, and online when predictions depend on request-time information. Many systems mix the two: batch embeddings, online ranking, streaming features.
+
+**Likely follow-up.** *Which would you use for harmful-content detection?* Online, near-real-time, because every post is new and must be scored before it spreads. I'd add batch re-scoring of recent posts whenever a new model ships.
+:::
+
+::: {.callout-tip title="Q4 (medium). Your new model raises offline AUC by 2 points, but the A/B test shows no gain. What could explain it?" collapse="true"}
+**Answer.** Several things, so I'd check them in order. The offline metric may not track the business metric: AUC averages over all thresholds, and the gain may sit where no decision changes. The offline numbers may be inflated by leakage or a random split on time-ordered data. There may be training–serving skew, so the live model gets different features. The logged data came from the old model's decisions, so the offline test under-represents what the new model will show. And the experiment itself may be underpowered, too short, or measuring the wrong metric. To debug, I'd evaluate both models at the operating point, compare logged serving features with training features for the same requests, and check the experiment's power.
+
+**Likely follow-up.** *How would you detect training–serving skew?* Log the features exactly as served, recompute them with the training pipeline for the same requests, and compare. Then score the same examples offline and online, and compare the predictions.
+:::
+
+::: {.callout-tip title="Q5 (medium). A site gets 100 million photo uploads a day, and you must score each one with a vision model. Estimate the serving capacity." collapse="true"}
+**Answer.** 100 million a day divided by 86,400 seconds is about 1,160 photos a second on average. With a peak of three times the average, that's about 3,500 a second. If one GPU handles 250 images a second with batching, and I keep 50% headroom, I need $\lceil 3{,}472 \times 1.5 / 250 \rceil = 21$ GPUs. If each image arrives as a 100 KB resized copy, peak traffic is about $3{,}500 \times 100$ KB, or 350 MB a second, about 2.8 gigabits a second. I'd state each assumption out loud, and ask whether the peak factor or the model's throughput are known.
+
+**Likely follow-up.** *How would you bring the number of GPUs down?* Put a cheap model in front, so the vision model only sees uncertain images; distill or quantize the model; score lower-resolution images; and skip exact or near-duplicate uploads by hashing them.
+:::
+
+```{python}
+#| include: false
+avg_q5, peak_q5 = qps(100e6, 1)
+assert round(avg_q5, -1) == 1_160 and round(peak_q5, -2) == 3_500 and math.floor(peak_q5) == 3_472
+assert units_needed(peak_q5, 250) == 21
+assert round(peak_q5 * 100e3 / 1e6, -1) == 350 and round(gbits_per_s(peak_q5, 100e3), 1) == 2.8
+```
+
+::: {.callout-tip title="Q6 (medium). The true label arrives weeks later, as with fraud that shows up in disputed payments. How do you train and evaluate?" collapse="true"}
+**Answer.** First, I wouldn't treat "no dispute yet" as "legitimate" for recent transactions. Training only on examples old enough for their labels to have settled, say 60 days, gives clean labels, at the price of a model that's always two months behind. To stay fresh, I'd add faster proxy labels, such as customer complaints or analysts' reviews, or model the delay explicitly, as in delayed-feedback models for ad conversions. I'd evaluate on cohorts whose labels have settled, and watch the fast proxies online as an early warning.
+
+**Likely follow-up.** *What goes wrong if you label everything without a dispute as legitimate?* Recent fraud ends up labeled legitimate. The model learns to miss the newest patterns, which are exactly the ones you most need to catch. And on recent data its precision looks worse than it is, because fraud it caught correctly counts as false alarms until the disputes arrive.
+:::
+
+::: {.callout-tip title="Q7 (medium). What is a feedback loop in an ML system? Give an example and a way to deal with it." collapse="true"}
+**Answer.** It's when a model's predictions shape the data it's later trained or evaluated on. A recommender shows popular items, they collect more clicks, and the next model learns they're even more popular. A moderation model removes the posts it flags, so they're never reported, and labels exist mostly for posts the model chose to send to review: its misses stay invisible. To deal with it, I keep part of the data out of the model's hands, through a random audit sample or a little random exploration; I log what the model decided and how confident it was, so analyses can correct for it; and I never train on the model's own decisions as if they were labels.
+
+**Likely follow-up.** *How would you detect one?* Compare metrics on the random slice with metrics on model-chosen traffic. A growing gap, or recommendations concentrating on fewer and fewer items, is the warning sign.
+:::
+
+::: {.callout-tip title="Q8 (medium). How would you set the thresholds for automatic removal and for human review in a moderation system?" collapse="true"}
+**Answer.** I'd use two thresholds per category. Above the high one, posts are removed automatically, so I'd set it where precision meets a strict target, such as 95% or more, measured on recent audited data, because wrongful removals hurt users and trust. Between the two thresholds, posts go to review, ranked by expected harm. I'd set the low threshold from reviewer capacity: the band should hold about as many posts as reviewers can clear each day. Below it, posts are allowed, perhaps with reduced reach near the line. Because scores drift, I'd recalibrate regularly and watch the precision of automatic removals through appeals and audits.
+
+**Likely follow-up.** *Reviewer capacity halves for a week.* Raise the low threshold so reviewers can still clear the queue each day, and rely on the ranking by expected harm, so the posts reviewers drop are the least harmful ones. For the most severe categories, I might accept a slightly lower precision for automatic removal during that week, and monitor it closely.
+:::
+
+::: {.callout-tip title="Q9 (hard). The p99 latency of your ranking service is 300 ms, but the budget is 100 ms. What do you do?" collapse="true"}
+**Answer.** First, measure where the time goes, with a trace through every step at p99, not just on average. Then work on the biggest parts. Score fewer candidates by adding a cheaper first-stage ranker. Make the model cheaper with distillation, quantization or fewer features. Precompute what doesn't depend on the request, such as user embeddings. Fetch features in parallel rather than one after another. For the tail, set timeouts with a fallback, such as a cached or simpler ranking, and send backup requests when one server is slow. Each change trades some accuracy or freshness for speed, so I'd measure the accuracy cost offline and confirm in an A/B test.
+
+**Likely follow-up.** *Don't backup requests double the load?* Not if you wait before sending them. Dean and Barroso suggest sending the second request only once the first has been outstanding longer than the 95th-percentile latency, which adds about 5% more load and still cuts most of the tail [@dean2013tail].
+:::
+
+::: {.callout-tip title="Q10 (hard). How would you measure the recall of a harmful-content classifier in production?" collapse="true"}
+**Answer.** Not from user reports alone: misses nobody reports stay invisible, and reports arrive with a delay, so report-based recall is much too high. I'd label a uniform random sample of the content the model let through, estimate the number of misses in the whole pool, and compute recall as caught divided by caught plus estimated misses, with a confidence interval. Because harmful content is rare, I'd stratify the sample by model score, oversampling the higher scores and weighting each stratum back, which cuts the sample size a lot. I'd also double-review part of the sample to check label quality, and report recall by category and language.
+
+**Likely follow-up.** *How big a sample do you need?* For a miss rate $p$ known to within a relative error $\delta$ at 95% confidence, a simple random sample needs about $n = 1.96^2 (1 - p) / (\delta^2 p)$. For a miss rate of about 0.4%, as among the unflagged posts in @sec-mlsd-framework-code, and $\delta = 10\%$, that's about 96,000 labeled items, which is why stratifying matters.
+:::
+
+```{python}
+#| include: false
+n_q10 = 1.96 ** 2 * (1 - 0.004) / (0.1 ** 2 * 0.004)
+assert round(n_q10, -3) == 96_000
+```
+
+::: {.callout-tip title="Q11 (hard). How does training–serving skew happen, and how do you prevent it?" collapse="true"}
+**Answer.** It happens when the features the live model gets differ from the ones it trained on. Common causes: two implementations of the same feature (a SQL job for training, service code for serving) that disagree on details like time zones or defaults; training features computed with data that wasn't available yet at prediction time; batch tables that are fresher in training than in serving; and preprocessing that changed in one place and not the other. To prevent it, I'd define each feature once and use that definition in both places, typically through a feature store; log the features the live model actually used and train on those logs; build training sets with point-in-time joins; and package preprocessing with the model. Then I'd monitor the live feature distributions against training.
+
+**Likely follow-up.** *What's a point-in-time join?* When you build a training example, you join each feature value as it was at the example's timestamp, not its current value. Otherwise the example sees the future, which is leakage.
+:::
+
+## Common mistakes {#sec-mlsd-framework-mistakes}
+
+I made the first three of these mistakes in my own notes while preparing for interviews. The other three are common enough to list with them. Each comes with the reason it's tempting.
+
+::: {.callout-warning title="Mistake: calling the whole lifecycle a data pipeline, without the platform under it"}
+My notes listed eight stages, from ingestion to monitoring, under the heading "ML data pipeline". Only the first three (ingestion, validation and preprocessing, and feature engineering) are the data pipeline; training, evaluation, deployment, inference and monitoring are the model's lifecycle. They run on different schedules, break in different ways and need different tests. The list also left out what makes the loop repeatable: versioning of data and features, experiment tracking, a model registry, CI/CD with retraining triggers, and one feature definition shared by training and serving. Interviewers ask about these to tell people who have run models in production from people who have only trained them (@fig-mlsd-framework-ring).
+:::
+
+::: {.callout-warning title="Mistake: naming feature types without saying what you'd do with them"}
+My notes listed the awkward feature types (cyclical time, IDs with many values, numbers, watch time, post text) as prompts, with no answers. In the room, a list isn't an answer: say what you'd do with each (@sec-mlsd-framework-features).
+:::
+
+::: {.callout-warning title="Mistake: treating \"regression or classification\" as the whole framing"}
+It's tempting because most textbook problems are one or the other. Many design questions are neither. A feed is a ranking problem, often trained pointwise, pairwise or listwise, and built in stages, retrieval before ranking. Moderation is multi-label classification. Say which framing you chose and why (@sec-mlsd-framework-framing).
+:::
+
+::: {.callout-warning title="Mistake: optimizing the proxy as if it were the goal"}
+Clicks, watch time and user reports are easy to collect, so they become labels. Then the model gets good at them, and the feed fills with clickbait or the moderation model learns what users dislike rather than what breaks the policy. Name your proxy, say where it parts ways with the goal, and add a guardrail metric that would catch the drift.
+:::
+
+::: {.callout-warning title="Mistake: trusting metrics computed from labels the model shaped"}
+The dashboard is right there, and its labels look real. But if the labels exist only for what the model chose to show, review or leave up, the metric inherits the model's blind spots. Report-based recall can sit more than 20 points above the truth, as the simulation in @sec-mlsd-framework-code shows. Measure on a random audit sample.
+:::
+
+::: {.callout-warning title="Mistake: designing for the average latency"}
+An average is one number and feels like a summary. But users experience every request, and the slow ones are many at scale. A request that fans out to many servers is as slow as the slowest of them. Budget and monitor the p99 (@sec-mlsd-framework-serving).
+:::
+
+## Cheat sheet {#sec-mlsd-framework-cheatsheet}
+
+| Step | Questions to answer |
+|---|---|
+| 1 Requirements | goal; inputs and outputs; who acts on them; scale; p99 latency; freshness; availability; cost |
+| 2 Framing | ML objective; task type (binary, multi-class, multi-label, regression, ranking); label; proxy and where it breaks |
+| 3 Data | sources; explicit or implicit labels; label delay; sampling; leakage; feedback loops; a random audit sample |
+| 4 Features | content, user, context, history; batch, streaming or request-time; one definition for training and serving |
+| 5 Model | heuristic, then a simple model, then upgrades that each fix a weakness; the loss; cascades |
+| 6 Offline evaluation | the metric at the operating point, weighted like the business metric; split by time; slices; calibration |
+| 7 Serving | batch, online or streaming; latency budget; fallback when it fails; shadow, canary, A/B |
+| 8 Monitoring | operations, inputs, outputs, quality; drift; online tests; retraining |
+
+| Estimate | Formula |
+|---|---|
+| Average requests per second | daily users $\times$ requests per user per day $/ 86{,}400$; peak about 2 to 3 times that |
+| Storage | records per day $\times$ bytes $\times$ days kept $\times$ copies |
+| Model memory | parameters $\times$ bytes per parameter (4 in fp32, 2 in fp16, 1 in int8) |
+| Servers | peak QPS $\times$ headroom $/$ QPS per server, rounded up |
+| Requests in flight (Little's law) | $L = \lambda W$: arrival rate $\times$ time per request |
+| Slow requests with fan-out $n$ | $1 - (1 - q)^n$; 63% for $q = 1\%$ and $n = 100$ |
+| Audit sample for a rare rate $p$ | $n \approx z^2 (1 - p) / (\delta^2 p)$ for relative error $\delta$ |
+
+**Five things to remember.** Who acts on a prediction decides the label, the metric and the threshold. Ask the requirements that change the design, and estimate the rest out loud. Start with a baseline and upgrade for a reason. Only data the model didn't choose can measure the model. Leave time for serving and monitoring.
+
+## Further reading {#sec-mlsd-framework-reading}
+
+- @huyen2022dmls is the most complete book on designing ML systems for production. Its chapters on training data, deployment, distribution shifts and testing in production go deeper into steps 3, 7 and 8.
+- @aminian2023mlsd work through ten interview questions with this kind of framework, including harmful-content detection. @xu2020sdi is the classic guide to the general system design round, with its own framework and estimation habits.
+- @kohavi2020trustworthy is the reference on online experiments: overall evaluation criteria, guardrails and the many ways A/B tests mislead.
+- @sculley2015hidden and @breck2017mltestscore describe what goes wrong in production ML systems and how to test for it. @zinkevich2025rules collects practical rules for ML engineering, from launching without ML to logging features at serving time.
+- @dean2013tail explains why tail latency dominates at scale, and what to do about it.
+- @halevy2022integrity describe how a large social network keeps harmful content in check, and @meta2025prevalence explains how Meta measures prevalence.
