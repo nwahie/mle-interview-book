@@ -32,7 +32,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 23 | Recurrent networks & sequence modeling: RNN, LSTM, GRU, char-RNN (`rnn-sequences`) | 17 | 9 | Claude | 2026-10-31 | approved and merged 31 Oct 2026; 82 printed pages; open questions in review.md |
 | 24 | Autoencoders & variational autoencoders (`autoencoders-vae`) | 16 | 9 | Claude | 2026-10-31 | approved and merged 31 Oct 2026; 86 printed pages; open questions in review.md |
 | 25 | Generative adversarial networks (and what came next) (`gans`) | 12 | 9 | Claude | 2026-10-31 | approved and merged 31 Oct 2026; 82 printed pages; open questions in review.md |
-| 26 | Attention & the transformer: self-attention, multi-head, positional encodings, RoPE (`transformers`) | 18 | 0 |  | 2026-10-24 |  |
+| 26 | Attention & the transformer: self-attention, multi-head, positional encodings, RoPE (`transformers`) | 18 | 8 | Claude | 2026-10-31 | ready for your review; 80 printed pages; verified, test-read and technically reviewed; open questions in review.md |
 | 27 | Pretrained language models & fine-tuning: GPT, BERT, BART (`pretrained-lms`) | 14 | 0 |  | 2026-10-24 |  |
 | 28 | The ML system design interview: a framework (`mlsd-framework`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
 | 29 | Data infrastructure: databases, CAP, caching & streaming (`data-infra`) | 14 | 0 |  | 2026-10-24 |  |
