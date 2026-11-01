@@ -145,7 +145,8 @@
   title     = {Designing Data-Intensive Applications},
   edition   = {2},
   publisher = {O'Reilly Media},
-  year      = {2026}
+  year      = {2026},
+  isbn      = {978-1-098-11906-5}
 }
 
 @book{huyen2022dmls,
@@ -7652,7 +7653,8 @@
   volume  = {33},
   number  = {2},
   pages   = {51--59},
-  year    = {2002}
+  year    = {2002},
+  doi     = {10.1145/564585.564601}
 }
 
 @article{brewer2012cap,
@@ -7662,7 +7664,8 @@
   volume  = {45},
   number  = {2},
   pages   = {23--29},
-  year    = {2012}
+  year    = {2012},
+  doi     = {10.1109/MC.2012.37}
 }
 
 @article{abadi2012pacelc,
@@ -7672,7 +7675,8 @@
   volume  = {45},
   number  = {2},
   pages   = {37--42},
-  year    = {2012}
+  year    = {2012},
+  doi     = {10.1109/MC.2012.33}
 }
 
 @article{lakshman2010cassandra,
@@ -7682,7 +7686,8 @@
   volume  = {44},
   number  = {2},
   pages   = {35--40},
-  year    = {2010}
+  year    = {2010},
+  doi     = {10.1145/1773912.1773922}
 }
 
 @inproceedings{kreps2011kafka,
@@ -7698,7 +7703,508 @@
   journal = {Bulletin of the IEEE Computer Society Technical Committee on Data Engineering},
   volume  = {38},
   number  = {4},
-  year    = {2015}
+  pages   = {28--38},
+  year    = {2015},
+  url     = {http://sites.computer.org/debull/A15dec/p28.pdf}
+}
+
+% Data infrastructure: storage engines, transactions, replication, partitioning, caching and
+% streaming (chapter data-infra); checked 2026-10-31 against Crossref, the proceedings pages (VLDB,
+% USENIX, CIDR), arXiv, the publishers' pages and the official documentation and blogs cited.
+% gilbert2002cap, brewer2012cap, abadi2012pacelc, lakshman2010cassandra, carbone2015flink and
+% kleppmann2026ddia above were completed at the same time.
+
+@article{bayer1972btree,
+  author  = {Bayer, R. and McCreight, E. M.},
+  title   = {Organization and Maintenance of Large Ordered Indexes},
+  journal = {Acta Informatica},
+  volume  = {1},
+  number  = {3},
+  pages   = {173--189},
+  year    = {1972},
+  doi     = {10.1007/BF00288683}
+}
+
+@article{comer1979btree,
+  author  = {Comer, Douglas},
+  title   = {The Ubiquitous {B-Tree}},
+  journal = {ACM Computing Surveys},
+  volume  = {11},
+  number  = {2},
+  pages   = {121--137},
+  year    = {1979},
+  doi     = {10.1145/356770.356776}
+}
+
+@article{oneil1996lsm,
+  author  = {O'Neil, Patrick and Cheng, Edward and Gawlick, Dieter and O'Neil, Elizabeth},
+  title   = {The Log-Structured Merge-Tree ({LSM}-Tree)},
+  journal = {Acta Informatica},
+  volume  = {33},
+  number  = {4},
+  pages   = {351--385},
+  year    = {1996},
+  doi     = {10.1007/s002360050048}
+}
+
+@article{bloom1970space,
+  author  = {Bloom, Burton H.},
+  title   = {Space/Time Trade-offs in Hash Coding with Allowable Errors},
+  journal = {Communications of the ACM},
+  volume  = {13},
+  number  = {7},
+  pages   = {422--426},
+  year    = {1970},
+  doi     = {10.1145/362686.362692}
+}
+
+@article{melnik2010dremel,
+  author  = {Melnik, Sergey and Gubarev, Andrey and Long, Jing Jing and Romer, Geoffrey and Shivakumar, Shiva and Tolton, Matt and Vassilakis, Theo},
+  title   = {Dremel: Interactive Analysis of Web-Scale Datasets},
+  journal = {Proceedings of the VLDB Endowment},
+  volume  = {3},
+  number  = {1--2},
+  pages   = {330--339},
+  year    = {2010},
+  doi     = {10.14778/1920841.1920886}
+}
+
+@article{armbrust2020delta,
+  author  = {Armbrust, Michael and Das, Tathagata and Sun, Liwen and Yavuz, Burak and Zhu, Shixiong and Murthy, Mukul and Torres, Joseph and van Hovell, Herman and Ionescu, Adrian and {\L}uszczak, Alicja and {\'S}witakowski, Micha{\l} and Szafra{\'n}ski, Micha{\l} and Li, Xiao and Ueshin, Takuya and Mokhtar, Mostafa and Boncz, Peter and Ghodsi, Ali and Paranjpye, Sameer and Senster, Pieter and Xin, Reynold and Zaharia, Matei},
+  title   = {Delta Lake: High-Performance {ACID} Table Storage over Cloud Object Stores},
+  journal = {Proceedings of the VLDB Endowment},
+  volume  = {13},
+  number  = {12},
+  pages   = {3411--3424},
+  year    = {2020},
+  doi     = {10.14778/3415478.3415560}
+}
+
+@inproceedings{armbrust2021lakehouse,
+  author    = {Armbrust, Michael and Ghodsi, Ali and Xin, Reynold and Zaharia, Matei},
+  title     = {Lakehouse: A New Generation of Open Platforms that Unify Data Warehousing and Advanced Analytics},
+  booktitle = {11th Conference on Innovative Data Systems Research (CIDR)},
+  year      = {2021},
+  url       = {https://www.cidrdb.org/cidr2021/papers/cidr2021_paper17.pdf}
+}
+
+@misc{delta2026docs,
+  author       = {{Delta Lake project}},
+  title        = {Table Utility Commands},
+  howpublished = {Delta Lake documentation},
+  url          = {https://docs.delta.io/latest/delta-utility.html},
+  note         = {Accessed 31 October 2026}
+}
+
+@article{haerder1983principles,
+  author  = {Haerder, Theo and Reuter, Andreas},
+  title   = {Principles of Transaction-Oriented Database Recovery},
+  journal = {ACM Computing Surveys},
+  volume  = {15},
+  number  = {4},
+  pages   = {287--317},
+  year    = {1983},
+  doi     = {10.1145/289.291}
+}
+
+@inproceedings{berenson1995critique,
+  author    = {Berenson, Hal and Bernstein, Phil and Gray, Jim and Melton, Jim and O'Neil, Elizabeth and O'Neil, Patrick},
+  title     = {A Critique of {ANSI SQL} Isolation Levels},
+  booktitle = {Proceedings of the 1995 ACM SIGMOD International Conference on Management of Data},
+  pages     = {1--10},
+  year      = {1995},
+  doi       = {10.1145/223784.223785}
+}
+
+@article{ports2012serializable,
+  author  = {Ports, Dan R. K. and Grittner, Kevin},
+  title   = {Serializable Snapshot Isolation in {PostgreSQL}},
+  journal = {Proceedings of the VLDB Endowment},
+  volume  = {5},
+  number  = {12},
+  pages   = {1850--1861},
+  year    = {2012},
+  doi     = {10.14778/2367502.2367523}
+}
+
+@misc{kleppmann2014hermitage,
+  author       = {Kleppmann, Martin},
+  title        = {Hermitage: Testing Transaction Isolation Levels},
+  howpublished = {GitHub repository},
+  year         = {2014},
+  url          = {https://github.com/ept/hermitage},
+  note         = {Accessed 31 October 2026}
+}
+
+@article{corbett2013spanner,
+  author  = {Corbett, James C. and Dean, Jeffrey and Epstein, Michael and Fikes, Andrew and Frost, Christopher and Furman, J. J. and Ghemawat, Sanjay and Gubarev, Andrey and Heiser, Christopher and Hochschild, Peter and Hsieh, Wilson and Kanthak, Sebastian and Kogan, Eugene and Li, Hongyi and Lloyd, Alexander and Melnik, Sergey and Mwaura, David and Nagle, David and Quinlan, Sean and Rao, Rajesh and Rolig, Lindsay and Saito, Yasushi and Szymaniak, Michal and Taylor, Christopher and Wang, Ruth and Woodford, Dale},
+  title   = {Spanner: {Google's} Globally Distributed Database},
+  journal = {ACM Transactions on Computer Systems},
+  volume  = {31},
+  number  = {3},
+  pages   = {8:1--8:22},
+  year    = {2013},
+  doi     = {10.1145/2491245}
+}
+
+@inproceedings{fox1997cluster,
+  author    = {Fox, Armando and Gribble, Steven D. and Chawathe, Yatin and Brewer, Eric A. and Gauthier, Paul},
+  title     = {Cluster-Based Scalable Network Services},
+  booktitle = {Proceedings of the Sixteenth ACM Symposium on Operating Systems Principles (SOSP)},
+  pages     = {78--91},
+  year      = {1997},
+  doi       = {10.1145/268998.266662}
+}
+
+@article{pritchett2008base,
+  author  = {Pritchett, Dan},
+  title   = {{BASE}: An {Acid} Alternative},
+  journal = {ACM Queue},
+  volume  = {6},
+  number  = {3},
+  pages   = {48--55},
+  year    = {2008},
+  doi     = {10.1145/1394127.1394128}
+}
+
+@article{vogels2009eventually,
+  author  = {Vogels, Werner},
+  title   = {Eventually Consistent},
+  journal = {Communications of the ACM},
+  volume  = {52},
+  number  = {1},
+  pages   = {40--44},
+  year    = {2009},
+  doi     = {10.1145/1435417.1435432}
+}
+
+@inproceedings{decandia2007dynamo,
+  author    = {DeCandia, Giuseppe and Hastorun, Deniz and Jampani, Madan and Kakulapati, Gunavardhan and Lakshman, Avinash and Pilchin, Alex and Sivasubramanian, Swaminathan and Vosshall, Peter and Vogels, Werner},
+  title     = {Dynamo: {Amazon's} Highly Available Key-Value Store},
+  booktitle = {Proceedings of the 21st ACM Symposium on Operating Systems Principles (SOSP)},
+  pages     = {205--220},
+  year      = {2007},
+  doi       = {10.1145/1294261.1294281}
+}
+
+@inproceedings{elhemali2022dynamodb,
+  author    = {Elhemali, Mostafa and Gallagher, Niall and Gordon, Nicholas and Idziorek, Joseph and Krog, Richard and Lazier, Colin and Mo, Erben and Mritunjai, Akhilesh and Perianayagam, Somu and Rath, Tim and Sivasubramanian, Swami and Sorenson III, James Christopher and Sosothikul, Sroaj and Terry, Doug and Vig, Akshat},
+  title     = {Amazon {DynamoDB}: A Scalable, Predictably Performant, and Fully Managed {NoSQL} Database Service},
+  booktitle = {2022 USENIX Annual Technical Conference (USENIX ATC 22)},
+  pages     = {1037--1048},
+  year      = {2022},
+  url       = {https://www.usenix.org/conference/atc22/presentation/elhemali}
+}
+
+@article{bailis2012pbs,
+  author  = {Bailis, Peter and Venkataraman, Shivaram and Franklin, Michael J. and Hellerstein, Joseph M. and Stoica, Ion},
+  title   = {Probabilistically Bounded Staleness for Practical Partial Quorums},
+  journal = {Proceedings of the VLDB Endowment},
+  volume  = {5},
+  number  = {8},
+  pages   = {776--787},
+  year    = {2012},
+  doi     = {10.14778/2212351.2212359}
+}
+
+@misc{kleppmann2015critique,
+  author        = {Kleppmann, Martin},
+  title         = {A Critique of the {CAP} Theorem},
+  year          = {2015},
+  eprint        = {1509.05393},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1509.05393}
+}
+
+@misc{kleppmann2015stop,
+  author       = {Kleppmann, Martin},
+  title        = {Please Stop Calling Databases {CP} or {AP}},
+  howpublished = {Blog post},
+  year         = {2015},
+  url          = {https://martin.kleppmann.com/2015/05/11/please-stop-calling-databases-cp-or-ap.html}
+}
+
+@article{herlihy1990linearizability,
+  author  = {Herlihy, Maurice P. and Wing, Jeannette M.},
+  title   = {Linearizability: A Correctness Condition for Concurrent Objects},
+  journal = {ACM Transactions on Programming Languages and Systems},
+  volume  = {12},
+  number  = {3},
+  pages   = {463--492},
+  year    = {1990},
+  doi     = {10.1145/78969.78972}
+}
+
+@inproceedings{terry1994session,
+  author    = {Terry, Douglas B. and Demers, Alan J. and Petersen, Karin and Spreitzer, Mike J. and Theimer, Marvin M. and Welch, Brent B.},
+  title     = {Session Guarantees for Weakly Consistent Replicated Data},
+  booktitle = {Proceedings of the 3rd International Conference on Parallel and Distributed Information Systems (PDIS)},
+  pages     = {140--149},
+  year      = {1994},
+  doi       = {10.1109/PDIS.1994.331722}
+}
+
+@article{lamport1998parttime,
+  author  = {Lamport, Leslie},
+  title   = {The Part-Time Parliament},
+  journal = {ACM Transactions on Computer Systems},
+  volume  = {16},
+  number  = {2},
+  pages   = {133--169},
+  year    = {1998},
+  doi     = {10.1145/279227.279229}
+}
+
+@inproceedings{ongaro2014raft,
+  author    = {Ongaro, Diego and Ousterhout, John},
+  title     = {In Search of an Understandable Consensus Algorithm},
+  booktitle = {2014 USENIX Annual Technical Conference (USENIX ATC 14)},
+  pages     = {305--319},
+  year      = {2014},
+  url       = {https://www.usenix.org/conference/atc14/technical-sessions/presentation/ongaro}
+}
+
+@inproceedings{karger1997consistent,
+  author    = {Karger, David and Lehman, Eric and Leighton, Tom and Panigrahy, Rina and Levine, Matthew and Lewin, Daniel},
+  title     = {Consistent Hashing and Random Trees: Distributed Caching Protocols for Relieving Hot Spots on the {World Wide Web}},
+  booktitle = {Proceedings of the Twenty-Ninth Annual ACM Symposium on Theory of Computing (STOC)},
+  pages     = {654--663},
+  year      = {1997},
+  doi       = {10.1145/258533.258660}
+}
+
+@article{thaler1998using,
+  author  = {Thaler, David G. and Ravishankar, Chinya V.},
+  title   = {Using Name-Based Mappings to Increase Hit Rates},
+  journal = {IEEE/ACM Transactions on Networking},
+  volume  = {6},
+  number  = {1},
+  pages   = {1--14},
+  year    = {1998},
+  doi     = {10.1109/90.663936}
+}
+
+@misc{lamping2014fast,
+  author        = {Lamping, John and Veach, Eric},
+  title         = {A Fast, Minimal Memory, Consistent Hash Algorithm},
+  year          = {2014},
+  eprint        = {1406.2294},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1406.2294}
+}
+
+@inproceedings{demers1987epidemic,
+  author    = {Demers, Alan and Greene, Dan and Hauser, Carl and Irish, Wes and Larson, John and Shenker, Scott and Sturgis, Howard and Swinehart, Dan and Terry, Doug},
+  title     = {Epidemic Algorithms for Replicated Database Maintenance},
+  booktitle = {Proceedings of the Sixth Annual ACM Symposium on Principles of Distributed Computing (PODC)},
+  pages     = {1--12},
+  year      = {1987},
+  doi       = {10.1145/41840.41841}
+}
+
+@misc{discord2017billions,
+  author       = {Vishnevskiy, Stanislav},
+  title        = {How {Discord} Stores Billions of Messages},
+  howpublished = {Discord engineering blog},
+  year         = {2017},
+  url          = {https://discord.com/blog/how-discord-stores-billions-of-messages}
+}
+
+@misc{delbalso2017michelangelo,
+  author       = {Del Balso, Mike and Hermann, Jeremy},
+  title        = {Meet {Michelangelo}: {Uber's} Machine Learning Platform},
+  howpublished = {Uber engineering blog},
+  year         = {2017},
+  url          = {https://www.uber.com/en-US/blog/michelangelo-machine-learning-platform/}
+}
+
+@misc{khan2020gigascale,
+  author       = {Khan, Arbaz and Hassan, Zohaib Sibte},
+  title        = {Building a Gigascale {ML} Feature Store with {Redis}, Binary Serialization, String Hashing, and Compression},
+  howpublished = {DoorDash engineering blog},
+  year         = {2020},
+  url          = {https://careersatdoordash.com/blog/building-a-gigascale-ml-feature-store-with-redis/}
+}
+
+@misc{shu2022realtime,
+  author       = {Shu, Guanghua and Khanna, Sahil},
+  title        = {Lessons Learned: The Journey to Real-Time Machine Learning at {Instacart}},
+  howpublished = {Instacart tech blog},
+  year         = {2022},
+  url          = {https://tech.instacart.com/lessons-learned-the-journey-to-real-time-machine-learning-at-instacart-942f3a656af3}
+}
+
+@misc{simha2023chronon,
+  author       = {Simha, Nikhil},
+  title        = {Chronon: A Declarative Feature Engineering Framework},
+  howpublished = {The Airbnb Tech Blog},
+  year         = {2023},
+  url          = {https://medium.com/airbnb-engineering/chronon-a-declarative-feature-engineering-framework-b7b8ce796e04}
+}
+
+@misc{datastax2026ossplanning,
+  author       = {{DataStax}},
+  title        = {Plan an {OSS Apache Cassandra} Deployment},
+  howpublished = {DataStax documentation},
+  url          = {https://docs.datastax.com/en/ossplanning/docs/ossCapacityPlanning.html},
+  note         = {Accessed 31 October 2026}
+}
+
+@misc{datastax2026hcdplanning,
+  author       = {{DataStax}},
+  title        = {Capacity Planning and Hardware Selection for {HCD} Deployments},
+  howpublished = {DataStax documentation},
+  url          = {https://docs.datastax.com/en/planning/oss/hcd-capacity-planning.html},
+  note         = {Accessed 31 October 2026}
+}
+
+@misc{dean2009designs,
+  author       = {Dean, Jeffrey},
+  title        = {Designs, Lessons and Advice from Building Large Distributed Systems},
+  howpublished = {Keynote, 3rd ACM SIGOPS International Workshop on Large Scale Distributed Systems and Middleware (LADIS)},
+  year         = {2009},
+  url          = {https://www.cs.cornell.edu/projects/ladis2009/talks/dean-keynote-ladis2009.pdf}
+}
+
+@inproceedings{nishtala2013scaling,
+  author    = {Nishtala, Rajesh and Fugal, Hans and Grimm, Steven and Kwiatkowski, Marc and Lee, Herman and Li, Harry C. and McElroy, Ryan and Paleczny, Mike and Peek, Daniel and Saab, Paul and Stafford, David and Tung, Tony and Venkataramani, Venkateshwaran},
+  title     = {Scaling Memcache at {Facebook}},
+  booktitle = {10th USENIX Symposium on Networked Systems Design and Implementation (NSDI 13)},
+  pages     = {385--398},
+  year      = {2013},
+  url       = {https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala}
+}
+
+@inproceedings{breslau1999web,
+  author    = {Breslau, Lee and Cao, Pei and Fan, Li and Phillips, Graham and Shenker, Scott},
+  title     = {Web Caching and {Zipf}-like Distributions: Evidence and Implications},
+  booktitle = {Proceedings of IEEE INFOCOM '99},
+  volume    = {1},
+  pages     = {126--134},
+  year      = {1999},
+  doi       = {10.1109/INFCOM.1999.749260}
+}
+
+@article{belady1966study,
+  author  = {Belady, L. A.},
+  title   = {A Study of Replacement Algorithms for a Virtual-Storage Computer},
+  journal = {IBM Systems Journal},
+  volume  = {5},
+  number  = {2},
+  pages   = {78--101},
+  year    = {1966},
+  doi     = {10.1147/sj.52.0078}
+}
+
+@article{che2002hierarchical,
+  author  = {Che, Hao and Tung, Ye and Wang, Zhijun},
+  title   = {Hierarchical Web Caching Systems: Modeling, Design and Experimental Results},
+  journal = {IEEE Journal on Selected Areas in Communications},
+  volume  = {20},
+  number  = {7},
+  pages   = {1305--1314},
+  year    = {2002},
+  doi     = {10.1109/JSAC.2002.801752}
+}
+
+@inproceedings{fricker2012versatile,
+  author    = {Fricker, Christine and Robert, Philippe and Roberts, James},
+  title     = {A Versatile and Accurate Approximation for {LRU} Cache Performance},
+  booktitle = {Proceedings of the 24th International Teletraffic Congress (ITC 24)},
+  year      = {2012},
+  eprint        = {1202.3974},
+  archivePrefix = {arXiv},
+  url       = {https://arxiv.org/abs/1202.3974}
+}
+
+@article{vattani2015optimal,
+  author  = {Vattani, Andrea and Chierichetti, Flavio and Lowenstein, Keegan},
+  title   = {Optimal Probabilistic Cache Stampede Prevention},
+  journal = {Proceedings of the VLDB Endowment},
+  volume  = {8},
+  number  = {8},
+  pages   = {886--897},
+  year    = {2015},
+  doi     = {10.14778/2757807.2757813}
+}
+
+@article{einziger2017tinylfu,
+  author  = {Einziger, Gil and Friedman, Roy and Manes, Ben},
+  title   = {{TinyLFU}: A Highly Efficient Cache Admission Policy},
+  journal = {ACM Transactions on Storage},
+  volume  = {13},
+  number  = {4},
+  pages   = {35:1--35:31},
+  year    = {2017},
+  doi     = {10.1145/3149371}
+}
+
+@misc{kreps2013log,
+  author       = {Kreps, Jay},
+  title        = {The Log: What Every Software Engineer Should Know about Real-Time Data's Unifying Abstraction},
+  howpublished = {LinkedIn engineering blog},
+  year         = {2013},
+  url          = {https://engineering.linkedin.com/distributed-systems/log-what-every-software-engineer-should-know-about-real-time-datas-unifying}
+}
+
+@misc{kreps2014questioning,
+  author       = {Kreps, Jay},
+  title        = {Questioning the {Lambda} Architecture},
+  howpublished = {O'Reilly Radar},
+  year         = {2014},
+  url          = {https://www.oreilly.com/radar/questioning-the-lambda-architecture/}
+}
+
+@book{marz2015big,
+  author    = {Marz, Nathan and Warren, James},
+  title     = {Big Data: Principles and Best Practices of Scalable Realtime Data Systems},
+  publisher = {Manning},
+  year      = {2015}
+}
+
+@misc{confluent2025partitions,
+  author       = {{Confluent}},
+  title        = {Choose and Change the Partition Count in {Kafka}},
+  howpublished = {Confluent documentation},
+  url          = {https://docs.confluent.io/kafka/operations-tools/partition-determination.html},
+  note         = {Last updated 10 December 2025; accessed 31 October 2026}
+}
+
+@misc{confluent2026schema,
+  author       = {{Confluent}},
+  title        = {Schema Evolution and Compatibility for {Schema Registry}},
+  howpublished = {Confluent Platform documentation},
+  url          = {https://docs.confluent.io/platform/current/schema-registry/fundamentals/schema-evolution.html},
+  note         = {Accessed 31 October 2026}
+}
+
+@article{akidau2015dataflow,
+  author  = {Akidau, Tyler and Bradshaw, Robert and Chambers, Craig and Chernyak, Slava and Fern{\'a}ndez-Moctezuma, Rafael J. and Lax, Reuven and McVeety, Sam and Mills, Daniel and Perry, Frances and Schmidt, Eric and Whittle, Sam},
+  title   = {The Dataflow Model: A Practical Approach to Balancing Correctness, Latency, and Cost in Massive-Scale, Unbounded, Out-of-Order Data Processing},
+  journal = {Proceedings of the VLDB Endowment},
+  volume  = {8},
+  number  = {12},
+  pages   = {1792--1803},
+  year    = {2015},
+  doi     = {10.14778/2824032.2824076}
+}
+
+@book{akidau2018streaming,
+  author    = {Akidau, Tyler and Chernyak, Slava and Lax, Reuven},
+  title     = {Streaming Systems: The What, Where, When, and How of Large-Scale Data Processing},
+  publisher = {O'Reilly Media},
+  year      = {2018}
+}
+
+@article{carbone2017state,
+  author  = {Carbone, Paris and Ewen, Stephan and F{\'o}ra, Gyula and Haridi, Seif and Richter, Stefan and Tzoumas, Kostas},
+  title   = {State Management in {Apache Flink}: Consistent Stateful Distributed Stream Processing},
+  journal = {Proceedings of the VLDB Endowment},
+  volume  = {10},
+  number  = {12},
+  pages   = {1718--1729},
+  year    = {2017},
+  doi     = {10.14778/3137765.3137777}
 }
 
 @inproceedings{breck2019datavalidation,
