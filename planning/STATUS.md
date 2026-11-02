@@ -38,7 +38,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 29 | Data infrastructure: databases, CAP, caching & streaming (`data-infra`) | 14 | 9 | Claude | 2026-10-31 | approved and merged 31 Oct 2026; 92 printed pages; your answers applied |
 | 30 | Production ML: feature stores, pipelines & serving at scale (`feature-stores-serving`) | 10 | 0 |  | 2026-10-24 |  |
 | 31 | Data validation, monitoring & MLOps (`monitoring-mlops`) | 12 | 0 |  | 2026-10-24 |  |
-| 32 | Online experimentation & A/B testing (`ab-testing`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
+| 32 | Online experimentation & A/B testing (`ab-testing`) | 3 | 8 | Claude | 2026-11-01 | ready for author review; 74 printed pages; HTML render 12 s; open questions in review.md |
 | 33 | Embeddings, vector search & retrieval (incl. RAG) (`vector-search`) | 15 | 0 |  | 2026-10-24 |  |
 | 34 | Recommender systems I: funnel architecture, retrieval & two-tower models (`recsys-retrieval`) | 19 | 0 |  | 2026-10-24 |  |
 | 35 | Recommender systems II: ranking, CTR models & learning to rank (`recsys-ranking`) | 14 | 0 |  | 2026-10-24 |  |
