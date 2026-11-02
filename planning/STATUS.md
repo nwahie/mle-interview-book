@@ -36,7 +36,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 27 | Pretrained language models & fine-tuning: GPT, BERT, BART (`pretrained-lms`) | 14 | 9 | Claude | 2026-10-31 | approved and merged 31 Oct 2026; 90 printed pages; open questions in review.md |
 | 28 | The ML system design interview: a framework (`mlsd-framework`) | 3 | 9 | Claude | 2026-10-31 | approved and merged 31 Oct 2026; 58 printed pages; open questions in review.md |
 | 29 | Data infrastructure: databases, CAP, caching & streaming (`data-infra`) | 14 | 9 | Claude | 2026-10-31 | approved and merged 31 Oct 2026; 92 printed pages; your answers applied |
-| 30 | Production ML: feature stores, pipelines & serving at scale (`feature-stores-serving`) | 10 | 0 |  | 2026-10-24 |  |
+| 30 | Production ML: feature stores, pipelines & serving at scale (`feature-stores-serving`) | 10 | 8 | Claude | 2026-11-01 | drafted, verified, test-read and technically reviewed; awaiting your review; open questions in review.md |
 | 31 | Data validation, monitoring & MLOps (`monitoring-mlops`) | 12 | 0 |  | 2026-10-24 |  |
 | 32 | Online experimentation & A/B testing (`ab-testing`) | 3 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
 | 33 | Embeddings, vector search & retrieval (incl. RAG) (`vector-search`) | 15 | 0 |  | 2026-10-24 |  |
