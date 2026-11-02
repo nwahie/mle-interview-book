@@ -8291,3 +8291,471 @@
   year         = {2024},
   url          = {https://transparency.meta.com/policies/improving/prioritizing-content-review/}
 }
+
+% Production ML: feature stores, pipelines and serving (chapter feature-stores-serving); checked
+% 2026-11-01 against the talk pages, slides and videos, the companies' blog posts, the USENIX
+% proceedings page (Clipper), the Medium and martinfowler.com originals, the SRE Workbook and the
+% official documentation of each product (accessed 1 November 2026). jain2020zomato and
+% luu2021scaling are the Zomato and DoorDash talks listed under "Still to add" in this file's header.
+
+@misc{jain2020zomato,
+  author       = {Jain, Nikunj},
+  title        = {Real time Machine Learning Inference Platform @ {Zomato}},
+  howpublished = {Talk at Rootconf Delhi edition (Hasgeek), New Delhi, 18 January 2020},
+  year         = {2020},
+  url          = {https://hasgeek.com/rootconf/2020-delhi/sub/real-time-machine-learning-inference-platform-zoma-Jpk3vdwjcrQKGs19mGLibj},
+  note         = {Video: \url{https://www.youtube.com/watch?v=0-3ES1vzW14}}
+}
+
+@misc{luu2021scaling,
+  author       = {Luu, Hien and Khan, Arbaz},
+  title        = {Scaling Online {ML} Predictions at {DoorDash}},
+  howpublished = {Talk at Data + AI Summit 2021 (Databricks), May 2021},
+  year         = {2021},
+  url          = {https://www.youtube.com/watch?v=GrrNT83g_M4},
+  note         = {Slides: \url{https://www.slideshare.net/databricks/scaling-online-ml-predictions-at-doordash}}
+}
+
+@misc{pal2020fpt,
+  author       = {Pal, Deepankar},
+  title        = {The Deep Tech Behind Estimating Food Preparation Time},
+  howpublished = {Zomato blog},
+  year         = {2020},
+  url          = {https://www.zomato.com/blog/food-preparation-time/}
+}
+
+@misc{singla2021elements,
+  author       = {Singla, Ram},
+  title        = {The Elements of Scalable Machine Learning},
+  howpublished = {Zomato blog},
+  year         = {2021},
+  url          = {https://www.zomato.com/blog/elements-of-scalable-machine-learning/}
+}
+
+@misc{javiya2022fpt,
+  author       = {Javiya, Parth and Awasthi, Abhilash and Jain, Akshay},
+  title        = {Predicting Your Order's Food Preparation Time},
+  howpublished = {Zomato blog},
+  year         = {2022},
+  url          = {https://www.zomato.com/blog/predicting-fpt-optimally/}
+}
+
+@misc{zeng2020sibyl,
+  author       = {Zeng, Cody},
+  title        = {Meet {Sibyl} -- {DoorDash's} New Prediction Service -- Learn about its Ideation, Implementation and Rollout},
+  howpublished = {DoorDash engineering blog},
+  year         = {2020},
+  url          = {https://careersatdoordash.com/blog/doordashs-new-prediction-service/}
+}
+
+@misc{khan2020grpc,
+  author       = {Khan, Arbaz},
+  title        = {Enabling Efficient Machine Learning Model Serving by Minimizing Network Overheads with {gRPC}},
+  howpublished = {DoorDash engineering blog},
+  year         = {2020},
+  url          = {https://careersatdoordash.com/blog/enabling-efficient-machine-learning-model-serving/}
+}
+
+@misc{wang2021riviera,
+  author       = {Wang, Allen and Shah, Kunal},
+  title        = {Building {Riviera}: A Declarative Real-Time Feature Engineering Framework},
+  howpublished = {DoorDash engineering blog},
+  year         = {2021},
+  url          = {https://careersatdoordash.com/blog/building-a-declarative-real-time-feature-engineering-framework/}
+}
+
+@misc{csernai2022caching,
+  author       = {Csernai, Kornel},
+  title        = {How We Applied Client-Side Caching to Improve Feature Store Performance by 70\%},
+  howpublished = {DoorDash engineering blog},
+  year         = {2022},
+  url          = {https://careersatdoordash.com/blog/how-we-applied-client-side-caching/}
+}
+
+@misc{seo2023cockroachdb,
+  author       = {Seo, Brian and Shah, Kunal},
+  title        = {Using {CockroachDB} to Reduce Feature Store Costs by 75\%},
+  howpublished = {DoorDash engineering blog},
+  year         = {2023},
+  url          = {https://careersatdoordash.com/blog/using-cockroachdb-to-reduce-feature-store-costs-by-75/}
+}
+
+@misc{chothani2024palette,
+  author       = {Chothani, Paarth and Lai, Dehua and Marcott, Nicholas},
+  title        = {Palette Meta Store Journey},
+  howpublished = {Uber engineering blog},
+  year         = {2024},
+  url          = {https://www.uber.com/us/en/blog/palette-meta-store-journey/}
+}
+
+@misc{zanoyan2024chronon,
+  author       = {Zanoyan, Varant and Simha Raprolu, Nikhil},
+  title        = {{Chronon}, {Airbnb's} {ML} Feature Platform, Is Now Open Source},
+  howpublished = {The Airbnb Tech Blog},
+  year         = {2024},
+  url          = {https://medium.com/airbnb-engineering/chronon-airbnbs-ml-feature-platform-is-now-open-source-d9c4dba859e8}
+}
+
+@misc{gupta2025tecton,
+  author       = {Gupta, Akhil and Parkhe, Mani and Wendell, Patrick},
+  title        = {{Tecton} is Joining {Databricks} to Power Real-Time Data for Personalized {AI} Agents},
+  howpublished = {Databricks blog},
+  year         = {2025},
+  url          = {https://www.databricks.com/blog/tecton-joining-databricks-power-real-time-data-personalized-ai-agents}
+}
+
+@inproceedings{crankshaw2017clipper,
+  author    = {Crankshaw, Daniel and Wang, Xin and Zhou, Giulio and Franklin, Michael J. and Gonzalez, Joseph E. and Stoica, Ion},
+  title     = {{Clipper}: A Low-Latency Online Prediction Serving System},
+  booktitle = {14th USENIX Symposium on Networked Systems Design and Implementation (NSDI 17)},
+  pages     = {613--627},
+  year      = {2017},
+  url       = {https://www.usenix.org/conference/nsdi17/technical-sessions/presentation/crankshaw}
+}
+
+@misc{beauchemin2018functional,
+  author       = {Beauchemin, Maxime},
+  title        = {Functional Data Engineering: A Modern Paradigm for Batch Data Processing},
+  howpublished = {Medium},
+  year         = {2018},
+  url          = {https://maximebeauchemin.medium.com/functional-data-engineering-a-modern-paradigm-for-batch-data-processing-2327ec32c42a}
+}
+
+@misc{fowler2010bluegreen,
+  author       = {Fowler, Martin},
+  title        = {Blue Green Deployment},
+  howpublished = {martinfowler.com},
+  year         = {2010},
+  url          = {https://martinfowler.com/bliki/BlueGreenDeployment.html}
+}
+
+@misc{sato2014canary,
+  author       = {Sato, Danilo},
+  title        = {Canary Release},
+  howpublished = {martinfowler.com},
+  year         = {2014},
+  url          = {https://martinfowler.com/bliki/CanaryRelease.html}
+}
+
+@incollection{warner2018canarying,
+  author    = {Warner, Alec and Davidovi{\v{c}}, {\v{S}}t{\v{e}}p{\'a}n},
+  title     = {Canarying Releases},
+  booktitle = {The Site Reliability Workbook: Practical Ways to Implement {SRE}},
+  editor    = {Beyer, Betsy and Murphy, Niall Richard and Rensin, David K. and Kawahara, Kent and Thorne, Stephen},
+  chapter   = {16},
+  publisher = {O'Reilly Media},
+  year      = {2018},
+  url       = {https://sre.google/workbook/canarying-releases/}
+}
+
+@misc{hilton2017darklaunch,
+  author       = {Hilton, Adrian},
+  title        = {{CRE} Life Lessons: What is a Dark Launch, and What Does It Do for Me?},
+  howpublished = {Google Cloud blog},
+  year         = {2017},
+  url          = {https://cloud.google.com/blog/products/gcp/cre-life-lessons-what-is-a-dark-launch-and-what-does-it-do-for-me}
+}
+
+@misc{feast2026docs,
+  author       = {{The Feast Authors}},
+  title        = {{Feast}: the Open Source Feature Store},
+  howpublished = {Feast documentation, version 0.67},
+  url          = {https://docs.feast.dev/},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{feast2026pit,
+  author       = {{The Feast Authors}},
+  title        = {Point-in-Time Joins},
+  howpublished = {Feast documentation},
+  url          = {https://docs.feast.dev/getting-started/concepts/point-in-time-joins},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{hopsworks2026repo,
+  author       = {{Hopsworks}},
+  title        = {Hopsworks: Data-Intensive {AI} Platform with a Feature Store},
+  howpublished = {GitHub repository logicalclocks/hopsworks},
+  url          = {https://github.com/logicalclocks/hopsworks},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{databricks2026pit,
+  author       = {{Databricks}},
+  title        = {Point-in-Time Feature Joins},
+  howpublished = {Databricks documentation},
+  url          = {https://docs.databricks.com/aws/en/machine-learning/feature-store/time-series},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{aws2026featurestore,
+  author       = {{Amazon Web Services}},
+  title        = {Feature Store Storage Configurations},
+  howpublished = {Amazon SageMaker AI Developer Guide},
+  url          = {https://docs.aws.amazon.com/sagemaker/latest/dg/feature-store-storage-configurations.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{google2026featurestore,
+  author       = {{Google Cloud}},
+  title        = {About Feature Store on {Gemini Enterprise Agent Platform}},
+  howpublished = {Google Cloud documentation},
+  url          = {https://docs.cloud.google.com/vertex-ai/docs/featurestore/latest/overview},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{airflow2026backfill,
+  author       = {{The Apache Software Foundation}},
+  title        = {Backfill},
+  howpublished = {Apache Airflow documentation, version 3.3.2},
+  url          = {https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/backfill.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{airflow2026timetables,
+  author       = {{The Apache Software Foundation}},
+  title        = {Timetables},
+  howpublished = {Apache Airflow documentation, version 3.3.2},
+  url          = {https://airflow.apache.org/docs/apache-airflow/stable/authoring-and-scheduling/timetable.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{airflow2026bestpractices,
+  author       = {{The Apache Software Foundation}},
+  title        = {Best Practices},
+  howpublished = {Apache Airflow documentation, version 3.3.2},
+  url          = {https://airflow.apache.org/docs/apache-airflow/stable/best-practices.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{mlflow2026registry,
+  author       = {{MLflow Project}},
+  title        = {{ML} Model Registry},
+  howpublished = {MLflow documentation},
+  url          = {https://mlflow.org/docs/latest/ml/model-registry/},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{mlflow2026tracking,
+  author       = {{MLflow Project}},
+  title        = {Backend Stores},
+  howpublished = {MLflow documentation},
+  url          = {https://mlflow.org/docs/latest/self-hosting/architecture/backend-store/},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{cncf2026kubeflow,
+  author       = {{Cloud Native Computing Foundation}},
+  title        = {{CNCF} Announces {Kubeflow's} Graduation, Solidifying a Standard for Cloud Native {AI} Operations},
+  howpublished = {CNCF announcement},
+  year         = {2026},
+  url          = {https://www.cncf.io/announcements/2026/08/17/cncf-announces-kubeflows-graduation-solidifying-the-standard-for-cloud-native-ai-operations/}
+}
+
+@misc{pandas2026mergeasof,
+  author       = {{The pandas development team}},
+  title        = {pandas.merge\_asof},
+  howpublished = {pandas 3.1.0 documentation},
+  url          = {https://pandas.pydata.org/docs/reference/api/pandas.merge_asof.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{duckdb2026asof,
+  author       = {{DuckDB}},
+  title        = {{AsOf} Join},
+  howpublished = {DuckDB 2.0 documentation},
+  url          = {https://duckdb.org/docs/stable/guides/sql_features/asof_join},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{snowflake2026asof,
+  author       = {{Snowflake}},
+  title        = {{ASOF JOIN}},
+  howpublished = {Snowflake documentation},
+  url          = {https://docs.snowflake.com/en/sql-reference/constructs/asof-join},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{snowflake2026clustering,
+  author       = {{Snowflake}},
+  title        = {Micro-partitions \& Data Clustering},
+  howpublished = {Snowflake documentation},
+  url          = {https://docs.snowflake.com/en/user-guide/tables-clustering-micropartitions},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{kafka2026streams,
+  author       = {{The Apache Software Foundation}},
+  title        = {Streams {DSL}},
+  howpublished = {Apache Kafka 4.4 documentation},
+  url          = {https://kafka.apache.org/44/streams/developer-guide/dsl-api/},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{nvidia2026triton,
+  author       = {{NVIDIA}},
+  title        = {{Dynamo-Triton} Open-Source Software},
+  howpublished = {NVIDIA Developer},
+  url          = {https://developer.nvidia.com/dynamo-triton},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{nvidia2026batcher,
+  author       = {{NVIDIA}},
+  title        = {Batchers},
+  howpublished = {NVIDIA Triton Inference Server user guide},
+  url          = {https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/batcher.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{tensorflow2026serving,
+  author       = {{TensorFlow}},
+  title        = {{TensorFlow Serving} Configuration},
+  howpublished = {TFX documentation},
+  url          = {https://www.tensorflow.org/tfx/serving/serving_config},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{pytorch2025serve,
+  author       = {{PyTorch}},
+  title        = {{TorchServe}: Serve, Optimize and Scale {PyTorch} Models in Production},
+  howpublished = {GitHub repository pytorch/serve, archived 7 August 2025},
+  year         = {2025},
+  url          = {https://github.com/pytorch/serve}
+}
+
+@misc{kserve2026docs,
+  author       = {{The KServe Authors}},
+  title        = {Welcome to {KServe}},
+  howpublished = {KServe documentation},
+  url          = {https://kserve.github.io/website/docs/intro},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{seldon2026license,
+  author       = {{Seldon Technologies}},
+  title        = {{Seldon Core} 2 License ({Business Source License} 1.1)},
+  howpublished = {GitHub repository SeldonIO/seldon-core},
+  url          = {https://github.com/SeldonIO/seldon-core/blob/v2/LICENSE},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{bentoml2026batching,
+  author       = {{BentoML}},
+  title        = {Adaptive Batching},
+  howpublished = {BentoML documentation},
+  url          = {https://docs.bentoml.com/en/latest/get-started/adaptive-batching.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{ray2026batch,
+  author       = {{The Ray Team}},
+  title        = {ray.serve.batch},
+  howpublished = {Ray 2.59.0 documentation},
+  url          = {https://docs.ray.io/en/latest/serve/api/doc/ray.serve.batch.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{ray2026autoscaling,
+  author       = {{The Ray Team}},
+  title        = {{AutoscalingConfig}},
+  howpublished = {Ray 2.59.0 documentation},
+  url          = {https://docs.ray.io/en/latest/serve/api/doc/ray.serve.config.AutoscalingConfig.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{huggingface2026tgi,
+  author       = {{Hugging Face}},
+  title        = {Text Generation Inference},
+  howpublished = {GitHub repository huggingface/text-generation-inference, archived 2026},
+  url          = {https://github.com/huggingface/text-generation-inference},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{aws2026sagemaker,
+  author       = {{Amazon Web Services}},
+  title        = {Deploy Models for Inference},
+  howpublished = {Amazon SageMaker AI Developer Guide},
+  url          = {https://docs.aws.amazon.com/sagemaker/latest/dg/deploy-model.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{aws2026guardrails,
+  author       = {{Amazon Web Services}},
+  title        = {Deployment Guardrails for Updating Models in Production},
+  howpublished = {Amazon SageMaker AI Developer Guide},
+  url          = {https://docs.aws.amazon.com/sagemaker/latest/dg/deployment-guardrails.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{aws2026shadow,
+  author       = {{Amazon Web Services}},
+  title        = {Shadow Tests},
+  howpublished = {Amazon SageMaker AI Developer Guide},
+  url          = {https://docs.aws.amazon.com/sagemaker/latest/dg/shadow-tests.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{aws2026elasticache,
+  author       = {{Amazon Web Services}},
+  title        = {Quotas for {ElastiCache}},
+  howpublished = {Amazon ElastiCache User Guide},
+  url          = {https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/quota-limits.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{kubernetes2026hpa,
+  author       = {{The Kubernetes Authors}},
+  title        = {Horizontal Pod Autoscaling},
+  howpublished = {Kubernetes documentation, version 1.37},
+  url          = {https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{knative2026kpa,
+  author       = {{The Knative Authors}},
+  title        = {Additional Autoscaling Configuration for {Knative Pod Autoscaler}},
+  howpublished = {Knative documentation},
+  url          = {https://knative.dev/docs/serving/autoscaling/kpa-specific/},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{feast2026retrieval,
+  author       = {{The Feast Authors}},
+  title        = {Feature Retrieval},
+  howpublished = {Feast documentation},
+  url          = {https://docs.feast.dev/getting-started/concepts/feature-retrieval},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{feast2026featureview,
+  author       = {{The Feast Authors}},
+  title        = {feast.feature\_view},
+  howpublished = {Feast API reference, version 0.67},
+  url          = {https://feast.readthedocs.io/en/stable/_modules/feast/feature_view.html},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{mlflow2026workflow,
+  author       = {{MLflow Project}},
+  title        = {Model Registry Workflows},
+  howpublished = {MLflow documentation},
+  url          = {https://mlflow.org/docs/latest/ml/model-registry/workflow/},
+  note         = {Accessed 1 November 2026}
+}
+
+@misc{cncf2025kserve,
+  author       = {{KServe Project Maintainers}},
+  title        = {{KServe} Becomes a {CNCF} Incubating Project},
+  howpublished = {CNCF blog},
+  year         = {2025},
+  url          = {https://www.cncf.io/blog/2025/11/11/kserve-becomes-a-cncf-incubating-project/}
+}
+
+@misc{keda2026docs,
+  author       = {{The KEDA Authors}},
+  title        = {{KEDA} Concepts},
+  howpublished = {KEDA documentation},
+  url          = {https://keda.sh/docs/latest/concepts/},
+  note         = {Accessed 1 November 2026}
+}
