@@ -161,7 +161,8 @@
   author    = {Huyen, Chip},
   title     = {{AI} Engineering: Building Applications with Foundation Models},
   publisher = {O'Reilly Media},
-  year      = {2025}
+  year      = {2025},
+  isbn      = {9781098166304}
 }
 
 % Interview guides and usability (chapter mlsd-framework); checked 2026-10-31 against the
@@ -7060,10 +7061,12 @@
 }
 
 @inproceedings{lewis2020rag,
-  author    = {Lewis, Patrick and others},
+  author    = {Lewis, Patrick and Perez, Ethan and Piktus, Aleksandra and Petroni, Fabio and Karpukhin, Vladimir and Goyal, Naman and K{\"u}ttler, Heinrich and Lewis, Mike and Yih, Wen-tau and Rockt{\"a}schel, Tim and Riedel, Sebastian and Kiela, Douwe},
   title     = {Retrieval-Augmented Generation for Knowledge-Intensive {NLP} Tasks},
-  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
-  year      = {2020}
+  booktitle = {Advances in Neural Information Processing Systems 33 (NeurIPS 2020)},
+  pages     = {9459--9474},
+  year      = {2020},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2020/hash/6b493230205f780e1bc26945df7481e5-Abstract.html}
 }
 
 % Normalization in transformers (chapter norm-init); checked 2026-10-30 against Crossref, the
@@ -7410,16 +7413,20 @@
 
 @inproceedings{reimers2019sbert,
   author    = {Reimers, Nils and Gurevych, Iryna},
-  title     = {{Sentence-BERT}: Sentence Embeddings using {Siamese} {BERT}-Networks},
-  booktitle = {Proceedings of EMNLP-IJCNLP},
-  year      = {2019}
+  title     = {Sentence-{BERT}: Sentence Embeddings using {Siamese} {BERT}-Networks},
+  booktitle = {Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP)},
+  pages     = {3982--3992},
+  year      = {2019},
+  doi       = {10.18653/v1/D19-1410}
 }
 
 @inproceedings{song2020mpnet,
   author    = {Song, Kaitao and Tan, Xu and Qin, Tao and Lu, Jianfeng and Liu, Tie-Yan},
   title     = {{MPNet}: Masked and Permuted Pre-training for Language Understanding},
-  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
-  year      = {2020}
+  booktitle = {Advances in Neural Information Processing Systems 33 (NeurIPS 2020)},
+  pages     = {16857--16867},
+  year      = {2020},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2020/hash/c3a690be93aa602ee2dc0ccab5b7b67e-Abstract.html}
 }
 
 @article{robertson2009bm25,
@@ -7429,7 +7436,8 @@
   volume  = {3},
   number  = {4},
   pages   = {333--389},
-  year    = {2009}
+  year    = {2009},
+  doi     = {10.1561/1500000019}
 }
 
 @book{vanrijsbergen1979information,
@@ -7444,8 +7452,10 @@
 @inproceedings{indyk1998lsh,
   author    = {Indyk, Piotr and Motwani, Rajeev},
   title     = {Approximate Nearest Neighbors: Towards Removing the Curse of Dimensionality},
-  booktitle = {Proceedings of the ACM Symposium on Theory of Computing (STOC)},
-  year      = {1998}
+  booktitle = {Proceedings of the Thirtieth Annual ACM Symposium on Theory of Computing (STOC)},
+  pages     = {604--613},
+  year      = {1998},
+  doi       = {10.1145/276698.276876}
 }
 
 @inproceedings{beyer1999nearest,
@@ -7462,15 +7472,19 @@
 @inproceedings{charikar2002simhash,
   author    = {Charikar, Moses S.},
   title     = {Similarity Estimation Techniques from Rounding Algorithms},
-  booktitle = {Proceedings of the ACM Symposium on Theory of Computing (STOC)},
-  year      = {2002}
+  booktitle = {Proceedings of the Thirty-Fourth Annual ACM Symposium on Theory of Computing (STOC)},
+  pages     = {380--388},
+  year      = {2002},
+  doi       = {10.1145/509907.509965}
 }
 
 @inproceedings{broder1997minhash,
   author    = {Broder, Andrei Z.},
   title     = {On the Resemblance and Containment of Documents},
-  booktitle = {Proceedings of Compression and Complexity of Sequences},
-  year      = {1997}
+  booktitle = {Proceedings of Compression and Complexity of {SEQUENCES} 1997},
+  pages     = {21--29},
+  year      = {1997},
+  doi       = {10.1109/SEQUEN.1997.666900}
 }
 
 @article{jegou2011pq,
@@ -7491,7 +7505,8 @@
   volume  = {42},
   number  = {4},
   pages   = {824--836},
-  year    = {2020}
+  year    = {2020},
+  doi     = {10.1109/TPAMI.2018.2889473}
 }
 
 @article{johnson2021faiss,
@@ -7596,7 +7611,8 @@
   volume  = {20},
   number  = {4},
   pages   = {422--446},
-  year    = {2002}
+  year    = {2002},
+  doi     = {10.1145/582415.582418}
 }
 
 % Logistic regression for ad-click prediction (chapter linear-models); checked 2026-10-27 against Crossref.
@@ -7642,6 +7658,534 @@
   pages   = {391--407},
   year    = {1990},
   doi     = {10.1002/(SICI)1097-4571(199009)41:6%3C391::AID-ASI1%3E3.0.CO;2-9}
+}
+
+% Embeddings, vector search and retrieval-augmented generation (chapter vector-search); checked
+% 2026-11-01 against Crossref, the ACL Anthology, PMLR, the NeurIPS and VLDB proceedings, OpenReview, arXiv,
+% trec.nist.gov, the publishers' pages, the papers themselves, and the Faiss wiki and Hugging Face model card.
+% douze2026faiss is the journal version of arXiv 2401.08281; voorhees2000trec is dated by its proceedings.
+% reimers2019sbert, song2020mpnet, robertson2009bm25, indyk1998lsh, charikar2002simhash, broder1997minhash,
+% malkov2020hnsw, johnson2021faiss, jarvelin2002ndcg, lewis2020rag and huyen2025aieng were completed at the
+% same time.
+
+@misc{vandenoord2018representation,
+  author        = {van den Oord, Aaron and Li, Yazhe and Vinyals, Oriol},
+  title         = {Representation Learning with Contrastive Predictive Coding},
+  year          = {2018},
+  eprint        = {1807.03748},
+  archivePrefix = {arXiv}
+}
+
+@misc{henderson2017efficient,
+  author        = {Henderson, Matthew and Al-Rfou, Rami and Strope, Brian and Sung, Yun-hsuan and Luk{\'a}cs, L{\'a}szl{\'o} and Guo, Ruiqi and Kumar, Sanjiv and Miklos, Balint and Kurzweil, Ray},
+  title         = {Efficient Natural Language Response Suggestion for {Smart Reply}},
+  year          = {2017},
+  eprint        = {1705.00652},
+  archivePrefix = {arXiv}
+}
+
+@inproceedings{karpukhin2020dense,
+  author    = {Karpukhin, Vladimir and O{\u{g}}uz, Barlas and Min, Sewon and Lewis, Patrick and Wu, Ledell and Edunov, Sergey and Chen, Danqi and Yih, Wen-tau},
+  title     = {Dense Passage Retrieval for Open-Domain Question Answering},
+  booktitle = {Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  pages     = {6769--6781},
+  year      = {2020},
+  doi       = {10.18653/v1/2020.emnlp-main.550}
+}
+
+@inproceedings{xiong2021approximate,
+  author    = {Xiong, Lee and Xiong, Chenyan and Li, Ye and Tang, Kwok-Fung and Liu, Jialin and Bennett, Paul N. and Ahmed, Junaid and Overwijk, Arnold},
+  title     = {Approximate Nearest Neighbor Negative Contrastive Learning for Dense Text Retrieval},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2021},
+  url       = {https://openreview.net/forum?id=zeFrfgyZln}
+}
+
+@inproceedings{qu2021rocketqa,
+  author    = {Qu, Yingqi and Ding, Yuchen and Liu, Jing and Liu, Kai and Ren, Ruiyang and Zhao, Wayne Xin and Dong, Daxiang and Wu, Hua and Wang, Haifeng},
+  title     = {{RocketQA}: An Optimized Training Approach to Dense Passage Retrieval for Open-Domain Question Answering},
+  booktitle = {Proceedings of the 2021 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (NAACL-HLT)},
+  pages     = {5835--5847},
+  year      = {2021},
+  doi       = {10.18653/v1/2021.naacl-main.466}
+}
+
+@misc{nogueira2019passage,
+  author        = {Nogueira, Rodrigo and Cho, Kyunghyun},
+  title         = {Passage Re-ranking with {BERT}},
+  year          = {2019},
+  eprint        = {1901.04085},
+  archivePrefix = {arXiv}
+}
+
+@inproceedings{khattab2020colbert,
+  author    = {Khattab, Omar and Zaharia, Matei},
+  title     = {{ColBERT}: Efficient and Effective Passage Search via Contextualized Late Interaction over {BERT}},
+  booktitle = {Proceedings of the 43rd International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR)},
+  pages     = {39--48},
+  year      = {2020},
+  doi       = {10.1145/3397271.3401075}
+}
+
+@inproceedings{wang2020understanding,
+  author    = {Wang, Tongzhou and Isola, Phillip},
+  title     = {Understanding Contrastive Representation Learning through Alignment and Uniformity on the Hypersphere},
+  booktitle = {Proceedings of the 37th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {119},
+  pages     = {9929--9939},
+  year      = {2020},
+  url       = {https://proceedings.mlr.press/v119/wang20k.html}
+}
+
+@inproceedings{ethayarajh2019contextual,
+  author    = {Ethayarajh, Kawin},
+  title     = {How Contextual are Contextualized Word Representations? {Comparing} the Geometry of {BERT}, {ELMo}, and {GPT-2} Embeddings},
+  booktitle = {Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP)},
+  pages     = {55--65},
+  year      = {2019},
+  doi       = {10.18653/v1/D19-1006}
+}
+
+@inproceedings{gao2021simcse,
+  author    = {Gao, Tianyu and Yao, Xingcheng and Chen, Danqi},
+  title     = {{SimCSE}: Simple Contrastive Learning of Sentence Embeddings},
+  booktitle = {Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  pages     = {6894--6910},
+  year      = {2021},
+  doi       = {10.18653/v1/2021.emnlp-main.552}
+}
+
+@inproceedings{radford2021learning,
+  author    = {Radford, Alec and Kim, Jong Wook and Hallacy, Chris and Ramesh, Aditya and Goh, Gabriel and Agarwal, Sandhini and Sastry, Girish and Askell, Amanda and Mishkin, Pamela and Clark, Jack and Krueger, Gretchen and Sutskever, Ilya},
+  title     = {Learning Transferable Visual Models From Natural Language Supervision},
+  booktitle = {Proceedings of the 38th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {139},
+  pages     = {8748--8763},
+  year      = {2021},
+  url       = {https://proceedings.mlr.press/v139/radford21a.html}
+}
+
+@article{izacard2022unsupervised,
+  author  = {Izacard, Gautier and Caron, Mathilde and Hosseini, Lucas and Riedel, Sebastian and Bojanowski, Piotr and Joulin, Armand and Grave, Edouard},
+  title   = {Unsupervised Dense Information Retrieval with Contrastive Learning},
+  journal = {Transactions on Machine Learning Research},
+  year    = {2022},
+  url     = {https://openreview.net/forum?id=jKN1pXi7b0}
+}
+
+@misc{wang2022text,
+  author        = {Wang, Liang and Yang, Nan and Huang, Xiaolong and Jiao, Binxing and Yang, Linjun and Jiang, Daxin and Majumder, Rangan and Wei, Furu},
+  title         = {Text Embeddings by Weakly-Supervised Contrastive Pre-training},
+  year          = {2022},
+  eprint        = {2212.03533},
+  archivePrefix = {arXiv}
+}
+
+@inproceedings{kusupati2022matryoshka,
+  author    = {Kusupati, Aditya and Bhatt, Gantavya and Rege, Aniket and Wallingford, Matthew and Sinha, Aditya and Ramanujan, Vivek and Howard-Snyder, William and Chen, Kaifeng and Kakade, Sham and Jain, Prateek and Farhadi, Ali},
+  title     = {{Matryoshka} Representation Learning},
+  booktitle = {Advances in Neural Information Processing Systems 35 (NeurIPS 2022)},
+  pages     = {30233--30249},
+  year      = {2022},
+  doi       = {10.52202/068431-2192},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2022/hash/c32319f4868da7613d78af9993100e42-Abstract-Conference.html}
+}
+
+@inproceedings{muennighoff2023mteb,
+  author    = {Muennighoff, Niklas and Tazi, Nouamane and Magne, Lo{\"i}c and Reimers, Nils},
+  title     = {{MTEB}: Massive Text Embedding Benchmark},
+  booktitle = {Proceedings of the 17th Conference of the European Chapter of the Association for Computational Linguistics (EACL)},
+  pages     = {2014--2037},
+  year      = {2023},
+  doi       = {10.18653/v1/2023.eacl-main.148}
+}
+
+@inproceedings{thakur2021beir,
+  author    = {Thakur, Nandan and Reimers, Nils and R{\"u}ckl{\'e}, Andreas and Srivastava, Abhishek and Gurevych, Iryna},
+  title     = {{BEIR}: A Heterogeneous Benchmark for Zero-shot Evaluation of Information Retrieval Models},
+  booktitle = {Proceedings of the Neural Information Processing Systems Track on Datasets and Benchmarks (NeurIPS 2021)},
+  volume    = {1},
+  year      = {2021},
+  url       = {https://datasets-benchmarks-proceedings.neurips.cc/paper_files/paper/2021/hash/65b9eea6e1cc6bb9f0cd2a47751a186f-Abstract-round2.html}
+}
+
+@misc{huggingface2026allmpnet,
+  author       = {{Sentence Transformers}},
+  title        = {all-mpnet-base-v2},
+  howpublished = {Model card, Hugging Face Hub},
+  url          = {https://huggingface.co/sentence-transformers/all-mpnet-base-v2},
+  note         = {Accessed 1 November 2026}
+}
+
+@article{sparckjones1972statistical,
+  author  = {Sp{\"a}rck Jones, Karen},
+  title   = {A Statistical Interpretation of Term Specificity and Its Application in Retrieval},
+  journal = {Journal of Documentation},
+  volume  = {28},
+  number  = {1},
+  pages   = {11--21},
+  year    = {1972},
+  doi     = {10.1108/eb026526}
+}
+
+@article{robertson1976relevance,
+  author  = {Robertson, Stephen E. and Sp{\"a}rck Jones, Karen},
+  title   = {Relevance Weighting of Search Terms},
+  journal = {Journal of the American Society for Information Science},
+  volume  = {27},
+  number  = {3},
+  pages   = {129--146},
+  year    = {1976},
+  doi     = {10.1002/asi.4630270302}
+}
+
+@inproceedings{robertson1995okapi,
+  author    = {Robertson, Stephen E. and Walker, Steve and Jones, Susan and Hancock-Beaulieu, Micheline M. and Gatford, Mike},
+  title     = {{Okapi} at {TREC-3}},
+  booktitle = {Overview of the Third Text REtrieval Conference (TREC-3)},
+  series    = {NIST Special Publication},
+  number    = {500-225},
+  publisher = {National Institute of Standards and Technology},
+  pages     = {109--126},
+  year      = {1995},
+  doi       = {10.6028/nist.sp.500-225.city},
+  url       = {https://trec.nist.gov/pubs/trec3/papers/city.ps.gz}
+}
+
+@article{salton1988term,
+  author  = {Salton, Gerard and Buckley, Christopher},
+  title   = {Term-Weighting Approaches in Automatic Text Retrieval},
+  journal = {Information Processing \& Management},
+  volume  = {24},
+  number  = {5},
+  pages   = {513--523},
+  year    = {1988},
+  doi     = {10.1016/0306-4573(88)90021-0}
+}
+
+@inproceedings{kamphuis2020which,
+  author    = {Kamphuis, Chris and de Vries, Arjen P. and Boytsov, Leonid and Lin, Jimmy},
+  title     = {Which {BM25} Do You Mean? {A} Large-Scale Reproducibility Study of Scoring Variants},
+  booktitle = {Advances in Information Retrieval (ECIR 2020)},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {12036},
+  pages     = {28--34},
+  publisher = {Springer},
+  year      = {2020},
+  doi       = {10.1007/978-3-030-45442-5_4}
+}
+
+@inproceedings{cormack2009reciprocal,
+  author    = {Cormack, Gordon V. and Clarke, Charles L. A. and B{\"u}ttcher, Stefan},
+  title     = {Reciprocal Rank Fusion Outperforms {Condorcet} and Individual Rank Learning Methods},
+  booktitle = {Proceedings of the 32nd International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR)},
+  pages     = {758--759},
+  year      = {2009},
+  doi       = {10.1145/1571941.1572114}
+}
+
+@inproceedings{formal2021splade,
+  author    = {Formal, Thibault and Piwowarski, Benjamin and Clinchant, St{\'e}phane},
+  title     = {{SPLADE}: Sparse Lexical and Expansion Model for First Stage Ranking},
+  booktitle = {Proceedings of the 44th International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR)},
+  pages     = {2288--2292},
+  year      = {2021},
+  doi       = {10.1145/3404835.3463098}
+}
+
+@book{lin2021pretrained,
+  author    = {Lin, Jimmy and Nogueira, Rodrigo and Yates, Andrew},
+  title     = {Pretrained Transformers for Text Ranking: {BERT} and Beyond},
+  series    = {Synthesis Lectures on Human Language Technologies},
+  publisher = {Morgan \& Claypool},
+  year      = {2021},
+  doi       = {10.2200/S01123ED1V01Y202108HLT053}
+}
+
+@article{goemans1995improved,
+  author  = {Goemans, Michel X. and Williamson, David P.},
+  title   = {Improved Approximation Algorithms for Maximum Cut and Satisfiability Problems Using Semidefinite Programming},
+  journal = {Journal of the ACM},
+  volume  = {42},
+  number  = {6},
+  pages   = {1115--1145},
+  year    = {1995},
+  doi     = {10.1145/227683.227684}
+}
+
+@inproceedings{datar2004locality,
+  author    = {Datar, Mayur and Immorlica, Nicole and Indyk, Piotr and Mirrokni, Vahab S.},
+  title     = {Locality-Sensitive Hashing Scheme Based on $p$-Stable Distributions},
+  booktitle = {Proceedings of the Twentieth Annual Symposium on Computational Geometry (SoCG)},
+  pages     = {253--262},
+  year      = {2004},
+  doi       = {10.1145/997817.997857}
+}
+
+@inproceedings{lv2007multiprobe,
+  author    = {Lv, Qin and Josephson, William and Wang, Zhe and Charikar, Moses and Li, Kai},
+  title     = {Multi-Probe {LSH}: Efficient Indexing for High-Dimensional Similarity Search},
+  booktitle = {Proceedings of the 33rd International Conference on Very Large Data Bases (VLDB)},
+  pages     = {950--961},
+  year      = {2007},
+  url       = {https://www.vldb.org/conf/2007/papers/research/p950-lv.pdf}
+}
+
+@book{leskovec2020mining,
+  author    = {Leskovec, Jure and Rajaraman, Anand and Ullman, Jeffrey David},
+  title     = {Mining of Massive Datasets},
+  edition   = {3},
+  publisher = {Cambridge University Press},
+  year      = {2020},
+  isbn      = {9781108476348},
+  doi       = {10.1017/9781108684163}
+}
+
+@inproceedings{lee2022deduplicating,
+  author    = {Lee, Katherine and Ippolito, Daphne and Nystrom, Andrew and Zhang, Chiyuan and Eck, Douglas and Callison-Burch, Chris and Carlini, Nicholas},
+  title     = {Deduplicating Training Data Makes Language Models Better},
+  booktitle = {Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (ACL)},
+  pages     = {8424--8445},
+  year      = {2022},
+  doi       = {10.18653/v1/2022.acl-long.577}
+}
+
+@article{ge2014optimized,
+  author  = {Ge, Tiezheng and He, Kaiming and Ke, Qifa and Sun, Jian},
+  title   = {Optimized Product Quantization},
+  journal = {IEEE Transactions on Pattern Analysis and Machine Intelligence},
+  volume  = {36},
+  number  = {4},
+  pages   = {744--755},
+  year    = {2014},
+  doi     = {10.1109/TPAMI.2013.240}
+}
+
+@inproceedings{guo2020accelerating,
+  author    = {Guo, Ruiqi and Sun, Philip and Lindgren, Erik and Geng, Quan and Simcha, David and Chern, Felix and Kumar, Sanjiv},
+  title     = {Accelerating Large-Scale Inference with Anisotropic Vector Quantization},
+  booktitle = {Proceedings of the 37th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {119},
+  pages     = {3887--3896},
+  year      = {2020},
+  url       = {https://proceedings.mlr.press/v119/guo20h.html}
+}
+
+@article{douze2026faiss,
+  author  = {Douze, Matthijs and Guzhva, Alexandr and Deng, Chengqi and Johnson, Jeff and Szilvasy, Gergely and Mazar{\'e}, Pierre-Emmanuel and Lomeli, Maria and Hosseini, Lucas and J{\'e}gou, Herv{\'e}},
+  title   = {The {Faiss} Library},
+  journal = {IEEE Transactions on Big Data},
+  volume  = {12},
+  number  = {2},
+  pages   = {346--361},
+  year    = {2026},
+  doi     = {10.1109/TBDATA.2025.3618474}
+}
+
+@misc{faiss2026guidelines,
+  author       = {{Faiss project}},
+  title        = {Guidelines to Choose an Index},
+  howpublished = {Faiss wiki},
+  url          = {https://github.com/facebookresearch/faiss/wiki/Guidelines-to-choose-an-index},
+  note         = {Accessed 1 November 2026}
+}
+
+@article{malkov2014approximate,
+  author  = {Malkov, Yury and Ponomarenko, Alexander and Logvinov, Andrey and Krylov, Vladimir},
+  title   = {Approximate Nearest Neighbor Algorithm Based on Navigable Small World Graphs},
+  journal = {Information Systems},
+  volume  = {45},
+  pages   = {61--68},
+  year    = {2014},
+  doi     = {10.1016/j.is.2013.10.006}
+}
+
+@article{pugh1990skip,
+  author  = {Pugh, William},
+  title   = {Skip Lists: A Probabilistic Alternative to Balanced Trees},
+  journal = {Communications of the ACM},
+  volume  = {33},
+  number  = {6},
+  pages   = {668--676},
+  year    = {1990},
+  doi     = {10.1145/78973.78977}
+}
+
+@inproceedings{subramanya2019diskann,
+  author    = {Jayaram Subramanya, Suhas and Devvrit and Kadekodi, Rohan and Krishnaswamy, Ravishankar and Simhadri, Harsha Vardhan},
+  title     = {{DiskANN}: Fast Accurate Billion-point Nearest Neighbor Search on a Single Node},
+  booktitle = {Advances in Neural Information Processing Systems 32 (NeurIPS 2019)},
+  pages     = {13771--13781},
+  year      = {2019},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2019/hash/09853c7fb1d3f8ee67a61b6bf4a7f8e6-Abstract.html}
+}
+
+@inproceedings{ootomo2024cagra,
+  author    = {Ootomo, Hiroyuki and Naruse, Akira and Nolet, Corey and Wang, Ray and Feher, Tamas and Wang, Yong},
+  title     = {{CAGRA}: Highly Parallel Graph Construction and Approximate Nearest Neighbor Search for {GPUs}},
+  booktitle = {2024 IEEE 40th International Conference on Data Engineering (ICDE)},
+  pages     = {4236--4247},
+  year      = {2024},
+  doi       = {10.1109/ICDE60146.2024.00323}
+}
+
+@article{aumuller2020annbenchmarks,
+  author  = {Aum{\"u}ller, Martin and Bernhardsson, Erik and Faithfull, Alexander},
+  title   = {{ANN-Benchmarks}: A Benchmarking Tool for Approximate Nearest Neighbor Algorithms},
+  journal = {Information Systems},
+  volume  = {87},
+  pages   = {101374},
+  year    = {2020},
+  doi     = {10.1016/j.is.2019.02.006}
+}
+
+@article{patel2024acorn,
+  author  = {Patel, Liana and Kraft, Peter and Guestrin, Carlos and Zaharia, Matei},
+  title   = {{ACORN}: Performant and Predicate-Agnostic Search Over Vector Embeddings and Structured Data},
+  journal = {Proceedings of the ACM on Management of Data},
+  volume  = {2},
+  number  = {3},
+  pages   = {1--27},
+  year    = {2024},
+  doi     = {10.1145/3654923}
+}
+
+@inproceedings{bachrach2014speeding,
+  author    = {Bachrach, Yoram and Finkelstein, Yehuda and Gilad-Bachrach, Ran and Katzir, Liran and Koenigstein, Noam and Nice, Nir and Paquet, Ulrich},
+  title     = {Speeding Up the {Xbox} Recommender System Using a {Euclidean} Transformation for Inner-Product Spaces},
+  booktitle = {Proceedings of the 8th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {257--264},
+  year      = {2014},
+  doi       = {10.1145/2645710.2645741}
+}
+
+@inproceedings{chen2017reading,
+  author    = {Chen, Danqi and Fisch, Adam and Weston, Jason and Bordes, Antoine},
+  title     = {Reading {Wikipedia} to Answer Open-Domain Questions},
+  booktitle = {Proceedings of the 55th Annual Meeting of the Association for Computational Linguistics (ACL)},
+  pages     = {1870--1879},
+  year      = {2017},
+  doi       = {10.18653/v1/P17-1171}
+}
+
+@inproceedings{guu2020realm,
+  author    = {Guu, Kelvin and Lee, Kenton and Tung, Zora and Pasupat, Panupong and Chang, Ming-Wei},
+  title     = {{REALM}: Retrieval-Augmented Language Model Pre-Training},
+  booktitle = {Proceedings of the 37th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {119},
+  pages     = {3929--3938},
+  year      = {2020},
+  url       = {https://proceedings.mlr.press/v119/guu20a.html}
+}
+
+@inproceedings{gao2023precise,
+  author    = {Gao, Luyu and Ma, Xueguang and Lin, Jimmy and Callan, Jamie},
+  title     = {Precise Zero-Shot Dense Retrieval without Relevance Labels},
+  booktitle = {Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (ACL)},
+  pages     = {1762--1777},
+  year      = {2023},
+  doi       = {10.18653/v1/2023.acl-long.99}
+}
+
+@inproceedings{carbonell1998use,
+  author    = {Carbonell, Jaime and Goldstein, Jade},
+  title     = {The Use of {MMR}, Diversity-Based Reranking for Reordering Documents and Producing Summaries},
+  booktitle = {Proceedings of the 21st Annual International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR)},
+  pages     = {335--336},
+  year      = {1998},
+  doi       = {10.1145/290941.291025}
+}
+
+@article{liu2024lost,
+  author  = {Liu, Nelson F. and Lin, Kevin and Hewitt, John and Paranjape, Ashwin and Bevilacqua, Michele and Petroni, Fabio and Liang, Percy},
+  title   = {Lost in the Middle: How Language Models Use Long Contexts},
+  journal = {Transactions of the Association for Computational Linguistics},
+  volume  = {12},
+  pages   = {157--173},
+  year    = {2024},
+  doi     = {10.1162/tacl_a_00638}
+}
+
+@inproceedings{voorhees2000trec,
+  author    = {Voorhees, Ellen M.},
+  title     = {The {TREC-8} Question Answering Track Report},
+  booktitle = {The Eighth Text REtrieval Conference (TREC-8)},
+  series    = {NIST Special Publication},
+  number    = {500-246},
+  publisher = {National Institute of Standards and Technology},
+  pages     = {77--82},
+  year      = {2000},
+  url       = {https://trec.nist.gov/pubs/trec8/papers/qa_report.pdf}
+}
+
+@inproceedings{es2024ragas,
+  author    = {Es, Shahul and James, Jithin and Espinosa-Anke, Luis and Schockaert, Steven},
+  title     = {{RAGAs}: Automated Evaluation of Retrieval Augmented Generation},
+  booktitle = {Proceedings of the 18th Conference of the European Chapter of the Association for Computational Linguistics: System Demonstrations (EACL)},
+  pages     = {150--158},
+  year      = {2024},
+  doi       = {10.18653/v1/2024.eacl-demo.16}
+}
+
+@inproceedings{zheng2023judging,
+  author    = {Zheng, Lianmin and Chiang, Wei-Lin and Sheng, Ying and Zhuang, Siyuan and Wu, Zhanghao and Zhuang, Yonghao and Lin, Zi and Li, Zhuohan and Li, Dacheng and Xing, Eric P. and Zhang, Hao and Gonzalez, Joseph E. and Stoica, Ion},
+  title     = {Judging {LLM}-as-a-Judge with {MT-Bench} and {Chatbot Arena}},
+  booktitle = {Advances in Neural Information Processing Systems 36 (NeurIPS 2023), Datasets and Benchmarks Track},
+  pages     = {46595--46623},
+  year      = {2023},
+  doi       = {10.52202/075280-2020},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2023/hash/91f18a1287b398d378ef22505bf41832-Abstract-Datasets_and_Benchmarks.html}
+}
+
+@inproceedings{barnett2024seven,
+  author    = {Barnett, Scott and Kurniawan, Stefanus and Thudumu, Srikanth and Brannelly, Zach and Abdelrazek, Mohamed},
+  title     = {Seven Failure Points When Engineering a Retrieval Augmented Generation System},
+  booktitle = {Proceedings of the IEEE/ACM 3rd International Conference on AI Engineering -- Software Engineering for AI (CAIN)},
+  pages     = {194--199},
+  year      = {2024},
+  doi       = {10.1145/3644815.3644945}
+}
+
+@inproceedings{shi2023large,
+  author    = {Shi, Freda and Chen, Xinyun and Misra, Kanishka and Scales, Nathan and Dohan, David and Chi, Ed and Sch{\"a}rli, Nathanael and Zhou, Denny},
+  title     = {Large Language Models Can Be Easily Distracted by Irrelevant Context},
+  booktitle = {Proceedings of the 40th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {202},
+  pages     = {31210--31227},
+  year      = {2023},
+  url       = {https://proceedings.mlr.press/v202/shi23a.html}
+}
+
+@inproceedings{greshake2023not,
+  author    = {Greshake, Kai and Abdelnabi, Sahar and Mishra, Shailesh and Endres, Christoph and Holz, Thorsten and Fritz, Mario},
+  title     = {Not What You've Signed Up For: Compromising Real-World {LLM}-Integrated Applications with Indirect Prompt Injection},
+  booktitle = {Proceedings of the 16th ACM Workshop on Artificial Intelligence and Security (AISec)},
+  pages     = {79--90},
+  year      = {2023},
+  doi       = {10.1145/3605764.3623985}
+}
+
+@inproceedings{li2024retrieval,
+  author    = {Li, Zhuowan and Li, Cheng and Zhang, Mingyang and Mei, Qiaozhu and Bendersky, Michael},
+  title     = {Retrieval Augmented Generation or Long-Context {LLMs}? A Comprehensive Study and Hybrid Approach},
+  booktitle = {Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing: Industry Track (EMNLP)},
+  pages     = {881--893},
+  year      = {2024},
+  doi       = {10.18653/v1/2024.emnlp-industry.66}
+}
+
+@inproceedings{ovadia2024fine,
+  author    = {Ovadia, Oded and Brief, Menachem and Mishaeli, Moshik and Elisha, Oren},
+  title     = {Fine-Tuning or Retrieval? Comparing Knowledge Injection in {LLMs}},
+  booktitle = {Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  pages     = {237--250},
+  year      = {2024},
+  doi       = {10.18653/v1/2024.emnlp-main.15}
 }
 
 % ---------------------------------------------------------------- data systems and MLOps
