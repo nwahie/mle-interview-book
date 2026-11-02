@@ -36,10 +36,10 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 27 | Pretrained language models & fine-tuning: GPT, BERT, BART (`pretrained-lms`) | 14 | 9 | Claude | 2026-10-31 | approved and merged 31 Oct 2026; 90 printed pages; open questions in review.md |
 | 28 | The ML system design interview: a framework (`mlsd-framework`) | 3 | 9 | Claude | 2026-10-31 | approved and merged 31 Oct 2026; 58 printed pages; open questions in review.md |
 | 29 | Data infrastructure: databases, CAP, caching & streaming (`data-infra`) | 14 | 9 | Claude | 2026-10-31 | approved and merged 31 Oct 2026; 92 printed pages; your answers applied |
-| 30 | Production ML: feature stores, pipelines & serving at scale (`feature-stores-serving`) | 10 | 8 | Claude | 2026-11-01 | drafted, verified, test-read and technically reviewed; awaiting your review; open questions in review.md |
-| 31 | Data validation, monitoring & MLOps (`monitoring-mlops`) | 12 | 8 | Claude | 2026-11-01 | ready for author review; 102 printed pages; HTML render 15–19 s; open questions in review.md |
-| 32 | Online experimentation & A/B testing (`ab-testing`) | 3 | 8 | Claude | 2026-11-01 | ready for author review; 74 printed pages; HTML render 12 s; open questions in review.md |
-| 33 | Embeddings, vector search & retrieval (incl. RAG) (`vector-search`) | 15 | 8 | Claude | 2026-11-01 | verified, test-read and technically reviewed, fixes applied; 98 printed pages; open questions in review.md; awaiting your review |
+| 30 | Production ML: feature stores, pipelines & serving at scale (`feature-stores-serving`) | 10 | 9 | Claude | 2026-11-01 | approved and merged 1 Nov 2026; 78 printed pages; open questions in review.md |
+| 31 | Data validation, monitoring & MLOps (`monitoring-mlops`) | 12 | 9 | Claude | 2026-11-01 | approved and merged 1 Nov 2026; 102 printed pages; open questions in review.md |
+| 32 | Online experimentation & A/B testing (`ab-testing`) | 3 | 9 | Claude | 2026-11-01 | approved and merged 1 Nov 2026; 74 printed pages; open questions in review.md |
+| 33 | Embeddings, vector search & retrieval (incl. RAG) (`vector-search`) | 15 | 9 | Claude | 2026-11-01 | approved and merged 1 Nov 2026; 98 printed pages; open questions in review.md |
 | 34 | Recommender systems I: funnel architecture, retrieval & two-tower models (`recsys-retrieval`) | 19 | 0 |  | 2026-10-24 |  |
 | 35 | Recommender systems II: ranking, CTR models & learning to rank (`recsys-ranking`) | 14 | 0 |  | 2026-10-24 |  |
 | 36 | Recommender systems III: sequence models, filtering, biases & case studies (`recsys-advanced`) | 17 | 0 |  | 2026-10-24 |  |

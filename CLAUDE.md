@@ -39,6 +39,10 @@ python3 tools/build_index.py && python3 tools/chapter_map.py   # after editing t
 vale chapters/<id>.qmd                        # prose lint
 python3 tools/check_code_width.py chapters/<id>.qmd   # visible code fits the printed page (72 chars)
 python3 tools/check_markdown.py chapters/<id>.qmd     # no line that Pandoc would read as a link definition
+# A full render can sit for many minutes after writing index.tex, with no LaTeX running: Quarto is post-processing
+# the 5 MB file, slower with several renders at once. To skip the wait, compile it directly, twice:
+# ~/Library/TinyTeX/bin/universal-darwin/lualatex -interaction=batchmode -output-directory=<dir> index.tex
+# A render for one format (--to pdf, --to epub) empties _book/ first.
 swift tools/chapter_pdf.swift _book/The-MLE-Interview-Handbook.pdf "<title start>" out.pdf   # one chapter's PDF pages, for review
 python3 tools/merge_chapters.py --dry-run <branch>...   # merge approved chapter branches; drop --dry-run to merge
 gh workflow run build.yml -f run-all-chapters=true      # CI run of every chapter's code; pushes run only changed chapters

@@ -93,3 +93,7 @@ They also suggested adding that Optimizely offers CUPED (done). After both round
 4. **Platforms.** The "In production" box names Optimizely, GrowthBook, Statsig and Datadog Experiments (formerly Eppo), with features checked against their docs, dated November 2026. Statsig's ownership is in flux (OpenAI announced an acquisition in 2025; Amplitude took on its brand and customers in May 2026), so the box names the product only. Keep the names, or describe the features generically?
 5. **Build.** The full-book PDF couldn't be produced by `quarto render` in this worktree within the time I had, so the PDF check rests on compiling Pandoc's LaTeX directly. CI's own build will be the real test of the full pipeline. If it stalls there too, the slow step is Quarto's post-processing of the 5.4 MB `index.tex`.
 6. **A style rule.** Inline `{python}` values inside `$...$` lose their decimal point in the PDF. No approved chapter does this (I checked), but a line in STYLE.md would prevent it in later chapters.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 1 Nov 2026, together with chapters 30, 31 and 33. Question 6 is settled: `STYLE.md` now says not to put an inline `{python}` value inside math. The other questions are still open.

@@ -95,3 +95,7 @@ After both rounds of fixes the chapter runs in about 7 s with every check passin
 3. **Boundaries.** Deployment patterns (shadow, canary, blue/green) get one short paragraph here, with rollback through registry aliases; the depth is left to `@sec-feature-stores-serving`, being written in parallel. Online experiments are left to `@sec-ab-testing`, and hypothesis-test theory to `@sec-hypothesis-tests`. Please confirm.
 4. **Citations I couldn't check in full.** Siddiqi (2006) is cited, without a page, for PSI's use in credit scoring; I couldn't see the book itself. The SRE chapter (Ewaschuk 2016) is cited by chapter and URL, without pages.
 5. **Local builds.** The PDF was compiled by hand because Quarto hangs after writing `index.tex` here, and epubcheck isn't installed. CI's full render and epubcheck will be the first complete run of both.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 1 Nov 2026, together with chapters 30, 32 and 33. The merge kept one copy of `benjamini1995controlling`, which chapter 32 also added. The EPUB catch from this chapter (a pandas DataFrame left as a cell's value) and the note that printed output must fit 72 characters are now rules in `STYLE.md`. The questions above are still open.

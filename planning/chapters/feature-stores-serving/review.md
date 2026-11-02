@@ -93,3 +93,7 @@ They re-derived every formula and hand calculation and re-ran the leak and batch
 2. **DoorDash's shard limit.** The chapter says DoorDash's feature store hit a hard limit on the number of shards, as your notes of the talk say. I couldn't confirm it from a public source: the slides draw the feature store as the bottleneck at about 130,000 predictions a second, and ElastiCache's documented quota is 90 nodes per cluster, or 500 on request. Keep it as it is, or soften it to "ran out of room to scale out"?
 3. **The bibliography header's "Still to add" list.** The Zomato Rootconf 2020 talk and the DoorDash Data + AI Summit 2021 talk are now `jain2020zomato` and `luu2021scaling`. I didn't edit the header, so the list needs updating after the merge.
 4. **The PDF render hang** affects every worktree on this machine. It's worth finding before the next full build; my guess, not confirmed, is Microsoft Defender holding a file open while it scans.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 1 Nov 2026, together with chapters 31–33. Question 3 is settled: after the merge, the Zomato and DoorDash talks (`jain2020zomato`, `luu2021scaling`) were taken off the "Still to add" list in the `references.bib` header. The other questions are still open.

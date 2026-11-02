@@ -89,3 +89,7 @@ The reviewer re-derived every formula and hand calculation (all correct), ran th
 2. **Latency and cost budget.** The reader wanted a per-stage latency and cost table and a queries-per-second rule of thumb for HNSW. I left them out because I couldn't source numbers that hold across hardware and models; the cheat sheet gives orders of magnitude only. Should a later chapter on LLM serving own this?
 3. **More RAG questions.** The reader expected questions on choosing chunk size and $k$, cutting latency or cost, a hybrid search that got worse, multi-turn conversations, and product search with filters and personalization. Add them here as Q13 onward, or leave them to @sec-recsys-retrieval and the LLM-application chapters?
 4. **Length.** The chapter is long. A compact edition could drop the product reference box, the MPNet pretraining box, the scikit-learn box and the HNSW build code.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 1 Nov 2026, together with chapters 30–32. The questions above are still open.

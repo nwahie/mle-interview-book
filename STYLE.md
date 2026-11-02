@@ -31,7 +31,7 @@ Write the way a good senior colleague explains something at a whiteboard: patien
 - Start from `templates/chapter-template.qmd` and keep its section order.
 - Chapter heading: `# Title {#sec-<chapter-id>}`. Section IDs: `{#sec-<chapter-id>-<slug>}`. Chapter IDs never change; refer to chapters as `@sec-<chapter-id>`.
 - Never start a line or list item with `[text]:`. Pandoc reads it as a link definition: the line disappears, and any later `[text]` becomes a broken link. `python3 tools/check_markdown.py chapters/<id>.qmd` checks for it.
-- Length follows from full depth (PLAN.md, decision 10): keep every technical detail, and never cut an explanation to save pages. Chapters so far run 40–92 printed pages. A compact edition may come later.
+- Length follows from full depth (PLAN.md, decision 10): keep every technical detail, and never cut an explanation to save pages. Chapters so far run 40–102 printed pages. A compact edition may come later.
 
 ## Math
 
@@ -40,6 +40,7 @@ Write the way a good senior colleague explains something at a whiteboard: patien
 - Say what a formula means in words before showing it, and define every symbol right after it.
 - Label any equation you refer back to: `$$ … $$ {#eq-<chapter-id>-<name>}`, referenced as `@eq-…`.
 - Don't size a slash (`\big/`, `\Big/`): in the EPUB's MathML it becomes an identifier with size attributes, which epubcheck rejects. Use a plain `/` or `\frac`.
+- Don't put an inline `{python}` value inside `$...$` or `$$...$$`. Quarto escapes its decimal point as `\.`, which LaTeX reads as an accent, so the PDF prints 2.81 as 281. Put the number outside the math.
 
 ## Callouts
 
@@ -64,7 +65,8 @@ Write the way a good senior colleague explains something at a whiteboard: patien
 
 - Python 3.12 with NumPy, SciPy, pandas, scikit-learn, statsmodels, matplotlib and PyTorch. Add a dependency to `requirements.txt` only when a chapter needs it.
 - Keep each listing to about 30 lines. It must run on a laptop CPU in seconds, with no downloads: use synthetic data or datasets bundled with scikit-learn. Set random seeds.
-- Keep visible code lines to 72 characters, comments included, so they fit the printed page without wrapping. When an inline comment would make a line too long, put it on its own line above. `python3 tools/check_code_width.py chapters/<id>.qmd` checks this.
+- Keep visible code lines to 72 characters, comments included, so they fit the printed page without wrapping. When an inline comment would make a line too long, put it on its own line above. `python3 tools/check_code_width.py chapters/<id>.qmd` checks this. Printed output counts too: keep each printed line within 72 characters.
+- Don't leave a pandas DataFrame as a cell's last value. Its HTML table carries `<style scoped>`, which breaks the EPUB's XHTML; print it as text instead.
 - Show a from-scratch version first (the interview version), then the library call.
 - **Comment the code for a reader who is new to ML and NumPy.**
   - Every function gets a one-line docstring: what goes in, what comes out.
