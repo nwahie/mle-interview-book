@@ -5,11 +5,23 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      run-all-chapters:
+        description: "Run every chapter's code, not only the code of chapters that changed"
+        type: boolean
+        default: false
+  # Once a week, run every chapter's code even if nothing changed: a new runner image, or a new
+  # release of a package that the pinned packages depend on, can break a chapter without
+  # changing the cache key (below).
+  schedule:
+    - cron: "17 6 * * 1"    # Mondays, 06:17 UTC
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60     # a run with an empty cache (below) takes about 40 minutes
+    # A run with an empty cache (below) runs all code three times, once per output format,
+    # which takes about an hour with 23 chapters.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -29,10 +41,10 @@ jobs:
           tinytex: true
 
       # Quarto runs a chapter's code once per output format and freezes the results per format
-      # in _freeze/ (not committed). Keeping _freeze/ between runs lets the PDF and EPUB passes of
-      # the full render skip chapters whose source hasn't changed. The key covers everything else
-      # that can change a chapter's output: the packages, the book config, and this file (the
-      # torch and Quarto versions).
+      # in _freeze/ (not committed). Keeping _freeze/ between runs lets CI skip the code of
+      # chapters whose source hasn't changed, in the next step and in the full render. The key
+      # covers everything else that can change a chapter's output: the packages, the book config,
+      # and this file (the torch and Quarto versions). A new key restores nothing, so all code runs.
       - name: Restore frozen results
         id: freeze
         uses: actions/cache/restore@v4
@@ -42,18 +54,32 @@ jobs:
           restore-keys: freeze-${{ hashFiles('requirements.txt', '_quarto.yml', '.github/workflows/build.yml') }}-
 
       # Run each page with code on its own first, so one failing chapter doesn't hide the others.
-      # This runs every chapter's code on every push; the HTML pass of the full render reuses it.
+      # A page runs only if it has no frozen HTML result for its current source: the check that
+      # Quarto's freeze: auto makes (tools/stale_chapters.py), so the full render reuses every
+      # HTML result. Every page runs when no cache was restored, on the weekly schedule, and when
+      # the run-all-chapters input is set.
       - name: Run each chapter's code
+        env:
+          RUN_ALL: ${{ github.event_name == 'schedule' || inputs.run-all-chapters }}
+          RESTORED: ${{ steps.freeze.outputs.cache-matched-key }}
         run: |
+          all=""
+          if [ "$RUN_ALL" = true ] || [ -z "$RESTORED" ]; then all="--all"; fi
+          pages=$(python3 tools/stale_chapters.py $all $(grep -l '```{python}' index.qmd front/*.qmd chapters/*.qmd appendices/*.qmd))
           failed=""
-          for f in $(grep -l '```{python}' index.qmd front/*.qmd chapters/*.qmd appendices/*.qmd); do
-            if ! quarto render "$f" --to html > /tmp/render.log 2>&1; then
+          for f in $pages; do
+            start=$SECONDS
+            if quarto render "$f" --to html > /tmp/render.log 2>&1; then
+              echo "$f ran in $((SECONDS - start)) s"
+            else
               failed="$failed $f"
               echo "::group::$f failed"; grep -E -A40 "An error occurred" /tmp/render.log | head -80; echo "::endgroup::"
             fi
           done
           if [ -n "$failed" ]; then echo "::error::Code failed in:$failed"; exit 1; fi
 
+      # Reuses the HTML results of the step above. A page's code runs again for PDF and EPUB only
+      # if it has no frozen PDF or EPUB result for its current source.
       - name: Render HTML, PDF and EPUB
         run: quarto render
 
