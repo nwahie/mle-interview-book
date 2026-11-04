@@ -41,7 +41,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 32 | Online experimentation & A/B testing (`ab-testing`) | 3 | 9 | Claude | 2026-11-01 | approved and merged 1 Nov 2026; 74 printed pages; open questions in review.md |
 | 33 | Embeddings, vector search & retrieval (incl. RAG) (`vector-search`) | 15 | 9 | Claude | 2026-11-01 | approved and merged 1 Nov 2026; 98 printed pages; open questions in review.md |
 | 34 | Recommender systems I: funnel architecture, retrieval & two-tower models (`recsys-retrieval`) | 19 | 0 |  | 2026-10-24 |  |
-| 35 | Recommender systems II: ranking, CTR models & learning to rank (`recsys-ranking`) | 14 | 0 |  | 2026-10-24 |  |
+| 35 | Recommender systems II: ranking, CTR models & learning to rank (`recsys-ranking`) | 14 | 8 | Claude | 2026-11-04 | verified, test-read and technically reviewed, fixes applied; 80 printed pages; open questions in review.md; awaiting your review |
 | 36 | Recommender systems III: sequence models, filtering, biases & case studies (`recsys-advanced`) | 17 | 0 |  | 2026-10-24 |  |
 | 37 | Training LLMs at scale: parallelism, DDP/FSDP & mixed precision (`scaling-training`) | 7 | 0 |  | 2026-10-24 |  |
 | 38 | Serving LLMs efficiently: quantization, KV cache, FlashAttention, PagedAttention & speculative decoding (`efficient-inference`) | 13 | 0 |  | 2026-10-24 |  |
