@@ -7447,34 +7447,534 @@
 }
 
 @article{zhao2023fsdp,
-  author  = {Zhao, Yanli and others},
+  author  = {Zhao, Yanli and Gu, Andrew and Varma, Rohan and Luo, Liang and Huang, Chien-Chin and Xu, Min and Wright, Less and Shojanazeri, Hamid and Ott, Myle and Shleifer, Sam and Desmaison, Alban and Balioglu, Can and Damania, Pritam and Nguyen, Bernard and Chauhan, Geeta and Hao, Yuchen and Mathews, Ajit and Li, Shen},
   title   = {{PyTorch FSDP}: Experiences on Scaling Fully Sharded Data Parallel},
   journal = {Proceedings of the VLDB Endowment},
   volume  = {16},
   number  = {12},
-  year    = {2023}
+  pages   = {3848--3860},
+  year    = {2023},
+  doi     = {10.14778/3611540.3611569}
 }
 
 @misc{shoeybi2019megatron,
-  author = {Shoeybi, Mohammad and Patwary, Mostofa and Puri, Raul and LeGresley, Patrick and Casper, Jared and Catanzaro, Bryan},
-  title  = {{Megatron-LM}: Training Multi-Billion Parameter Language Models Using Model Parallelism},
-  year   = {2019},
-  eprint = {1909.08053},
-  archivePrefix = {arXiv}
+  author        = {Shoeybi, Mohammad and Patwary, Mostofa and Puri, Raul and LeGresley, Patrick and Casper, Jared and Catanzaro, Bryan},
+  title         = {{Megatron-LM}: Training Multi-Billion Parameter Language Models Using Model Parallelism},
+  year          = {2019},
+  eprint        = {1909.08053},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.1909.08053}
 }
 
 @inproceedings{huang2019gpipe,
-  author    = {Huang, Yanping and others},
+  author    = {Huang, Yanping and Cheng, Youlong and Bapna, Ankur and Firat, Orhan and Chen, Mia Xu and Chen, Dehao and Lee, HyoukJoong and Ngiam, Jiquan and Le, Quoc V. and Wu, Yonghui and Chen, Zhifeng},
   title     = {{GPipe}: Efficient Training of Giant Neural Networks using Pipeline Parallelism},
-  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
-  year      = {2019}
+  booktitle = {Advances in Neural Information Processing Systems 32 (NeurIPS 2019)},
+  year      = {2019},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2019/hash/093f65e080a295f8076b1c5722a46aa2-Abstract.html}
 }
 
 @inproceedings{micikevicius2018mixed,
   author    = {Micikevicius, Paulius and Narang, Sharan and Alben, Jonah and Diamos, Gregory and Elsen, Erich and Garcia, David and Ginsburg, Boris and Houston, Michael and Kuchaiev, Oleksii and Venkatesh, Ganesh and Wu, Hao},
   title     = {Mixed Precision Training},
   booktitle = {International Conference on Learning Representations (ICLR)},
-  year      = {2018}
+  year      = {2018},
+  url       = {https://openreview.net/forum?id=r1gs9JgRZ}
+}
+
+% Training at scale: GPUs, collectives, data/tensor/pipeline/context parallelism, ZeRO and FSDP,
+% mixed precision, recomputation and failures (chapter scaling-training); checked 2026-11-03 against
+% Crossref, the proceedings pages (PVLDB, USENIX, PMLR, NeurIPS, MLSys, ICML, IJCAI, ICLR via
+% OpenReview's BibTeX and iclr.cc), JMLR, arXiv, the papers themselves, and the vendors' and
+% projects' official documentation (accessed 3 November 2026). huang2019gpipe, zhao2023fsdp,
+% shoeybi2019megatron and micikevicius2018mixed above were completed at the same time. The GPipe
+% PDF lists Mia Xu Chen before Dehao Chen; the proceedings metadata swap them.
+
+@article{lindholm2008tesla,
+  author  = {Lindholm, Erik and Nickolls, John and Oberman, Stuart and Montrym, John},
+  title   = {{NVIDIA} {Tesla}: A Unified Graphics and Computing Architecture},
+  journal = {{IEEE} Micro},
+  volume  = {28},
+  number  = {2},
+  pages   = {39--55},
+  year    = {2008},
+  doi     = {10.1109/MM.2008.31}
+}
+
+@article{nickolls2008scalable,
+  author  = {Nickolls, John and Buck, Ian and Garland, Michael and Skadron, Kevin},
+  title   = {Scalable Parallel Programming with {CUDA}},
+  journal = {{ACM} Queue},
+  volume  = {6},
+  number  = {2},
+  pages   = {40--53},
+  year    = {2008},
+  doi     = {10.1145/1365490.1365500}
+}
+
+@inproceedings{raina2009large,
+  author    = {Raina, Rajat and Madhavan, Anand and Ng, Andrew Y.},
+  title     = {Large-scale Deep Unsupervised Learning using Graphics Processors},
+  booktitle = {Proceedings of the 26th Annual International Conference on Machine Learning ({ICML})},
+  pages     = {873--880},
+  year      = {2009},
+  doi       = {10.1145/1553374.1553486}
+}
+
+@article{ciresan2010deep,
+  author  = {Cire{\c{s}}an, Dan Claudiu and Meier, Ueli and Gambardella, Luca Maria and Schmidhuber, J{\"u}rgen},
+  title   = {Deep, Big, Simple Neural Nets for Handwritten Digit Recognition},
+  journal = {Neural Computation},
+  volume  = {22},
+  number  = {12},
+  pages   = {3207--3220},
+  year    = {2010},
+  doi     = {10.1162/NECO_a_00052}
+}
+
+@inproceedings{ciresan2011flexible,
+  author    = {Cire{\c{s}}an, Dan Claudiu and Meier, Ueli and Masci, Jonathan and Gambardella, Luca Maria and Schmidhuber, J{\"u}rgen},
+  title     = {Flexible, High Performance Convolutional Neural Networks for Image Classification},
+  booktitle = {Proceedings of the Twenty-Second International Joint Conference on Artificial Intelligence ({IJCAI})},
+  pages     = {1237--1242},
+  year      = {2011},
+  doi       = {10.5591/978-1-57735-516-8/IJCAI11-210}
+}
+
+@article{williams2009roofline,
+  author  = {Williams, Samuel and Waterman, Andrew and Patterson, David},
+  title   = {Roofline: An Insightful Visual Performance Model for Multicore Architectures},
+  journal = {Communications of the {ACM}},
+  volume  = {52},
+  number  = {4},
+  pages   = {65--76},
+  year    = {2009},
+  doi     = {10.1145/1498765.1498785}
+}
+
+@misc{he2022brrr,
+  author       = {He, Horace},
+  title        = {Making Deep Learning Go Brrrr From First Principles},
+  howpublished = {Blog post, horace.io},
+  year         = {2022},
+  url          = {https://horace.io/brrr_intro.html}
+}
+
+@misc{nvidia2023h100,
+  author       = {{NVIDIA}},
+  title        = {{NVIDIA H100} Tensor Core {GPU} Architecture},
+  howpublished = {Whitepaper, version 1.04},
+  year         = {2023},
+  url          = {https://dam-cdn.nvd.orangelogic.com/AssetLink/705n6ur546g0uk43w0117r17n8042d73.pdf}
+}
+
+@misc{nvidia2026a100,
+  author       = {{NVIDIA}},
+  title        = {{NVIDIA A100} Tensor Core {GPU}},
+  howpublished = {Product page},
+  year         = {2026},
+  note         = {Accessed 3 November 2026},
+  url          = {https://www.nvidia.com/en-us/data-center/a100/}
+}
+
+@misc{nvidia2026h200,
+  author       = {{NVIDIA}},
+  title        = {{NVIDIA H200} {GPU}},
+  howpublished = {Product page and datasheet},
+  year         = {2026},
+  note         = {Accessed 3 November 2026},
+  url          = {https://www.nvidia.com/en-us/data-center/h200/}
+}
+
+@misc{nvidia2026hgx,
+  author       = {{NVIDIA}},
+  title        = {{NVIDIA HGX} Platform},
+  howpublished = {Product page},
+  year         = {2026},
+  note         = {Accessed 3 November 2026; HGX B200, B300 and Rubin specifications},
+  url          = {https://www.nvidia.com/en-us/data-center/hgx/}
+}
+
+@misc{nvidia2025blackwellultra,
+  author       = {{NVIDIA}},
+  title        = {{NVIDIA} {Blackwell Ultra}},
+  howpublished = {Datasheet},
+  year         = {2025},
+  note         = {October 2025},
+  url          = {https://dam-cdn.nvd.orangelogic.com/AssetLink/1k0p832eq8r5ca0u5383ie5o4tp3bst1.pdf}
+}
+
+@misc{nvidia2026verarubin,
+  author       = {{NVIDIA}},
+  title        = {{NVIDIA Vera Rubin NVL72}},
+  howpublished = {Product page},
+  year         = {2026},
+  note         = {Accessed 3 November 2026},
+  url          = {https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/}
+}
+
+@misc{nvidia2026nvlink,
+  author       = {{NVIDIA}},
+  title        = {{NVLink} and {NVLink Switch}},
+  howpublished = {Product page},
+  year         = {2026},
+  note         = {Accessed 3 November 2026},
+  url          = {https://www.nvidia.com/en-us/data-center/nvlink/}
+}
+
+@misc{amd2026mi300x,
+  author       = {{AMD}},
+  title        = {{AMD Instinct MI300X} Accelerators},
+  howpublished = {Product page},
+  year         = {2026},
+  note         = {Accessed 3 November 2026},
+  url          = {https://www.amd.com/en/products/accelerators/instinct/mi300/mi300x.html}
+}
+
+@misc{amd2026mi355x,
+  author       = {{AMD}},
+  title        = {{AMD Instinct MI355X} {GPUs}},
+  howpublished = {Product page},
+  year         = {2026},
+  note         = {Accessed 3 November 2026},
+  url          = {https://www.amd.com/en/products/accelerators/instinct/mi350/mi355x.html}
+}
+
+@misc{nvidia2026nccl,
+  author       = {{NVIDIA}},
+  title        = {{NVIDIA} Collective Communication Library ({NCCL}) Documentation},
+  howpublished = {Version 2.32.3},
+  year         = {2026},
+  url          = {https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/index.html}
+}
+
+@misc{nvidia2026nccltests,
+  author       = {{NVIDIA}},
+  title        = {{NCCL} Tests: Performance Reported by {NCCL} Tests},
+  howpublished = {doc/PERFORMANCE.md in the NVIDIA/nccl-tests repository},
+  year         = {2026},
+  note         = {Accessed 3 November 2026},
+  url          = {https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md}
+}
+
+@misc{jeaugey2019massively,
+  author       = {Jeaugey, Sylvain},
+  title        = {Massively Scale Your Deep Learning Training with {NCCL} 2.4},
+  howpublished = {NVIDIA Technical Blog},
+  year         = {2019},
+  note         = {4 February 2019},
+  url          = {https://developer.nvidia.com/blog/massively-scale-deep-learning-training-nccl-2-4/}
+}
+
+@article{thakur2005optimization,
+  author  = {Thakur, Rajeev and Rabenseifner, Rolf and Gropp, William},
+  title   = {Optimization of Collective Communication Operations in {MPICH}},
+  journal = {The International Journal of High Performance Computing Applications},
+  volume  = {19},
+  number  = {1},
+  pages   = {49--66},
+  year    = {2005},
+  doi     = {10.1177/1094342005051521}
+}
+
+@article{patarasuk2009bandwidth,
+  author  = {Patarasuk, Pitch and Yuan, Xin},
+  title   = {Bandwidth Optimal All-reduce Algorithms for Clusters of Workstations},
+  journal = {Journal of Parallel and Distributed Computing},
+  volume  = {69},
+  number  = {2},
+  pages   = {117--124},
+  year    = {2009},
+  doi     = {10.1016/j.jpdc.2008.09.002}
+}
+
+@misc{sergeev2018horovod,
+  author        = {Sergeev, Alexander and Del Balso, Mike},
+  title         = {{Horovod}: fast and easy distributed deep learning in {TensorFlow}},
+  year          = {2018},
+  eprint        = {1802.05799},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.1802.05799}
+}
+
+@article{li2020pytorch,
+  author  = {Li, Shen and Zhao, Yanli and Varma, Rohan and Salpekar, Omkar and Noordhuis, Pieter and Li, Teng and Paszke, Adam and Smith, Jeff and Vaughan, Brian and Damania, Pritam and Chintala, Soumith},
+  title   = {{PyTorch} Distributed: Experiences on Accelerating Data Parallel Training},
+  journal = {Proceedings of the {VLDB} Endowment},
+  volume  = {13},
+  number  = {12},
+  pages   = {3005--3018},
+  year    = {2020},
+  doi     = {10.14778/3415478.3415530}
+}
+
+@inproceedings{rasley2020deepspeed,
+  author    = {Rasley, Jeff and Rajbhandari, Samyam and Ruwase, Olatunji and He, Yuxiong},
+  title     = {{DeepSpeed}: System Optimizations Enable Training Deep Learning Models with Over 100 Billion Parameters},
+  booktitle = {Proceedings of the 26th {ACM} {SIGKDD} International Conference on Knowledge Discovery \& Data Mining (KDD '20)},
+  pages     = {3505--3506},
+  year      = {2020},
+  doi       = {10.1145/3394486.3406703}
+}
+
+@inproceedings{ren2021zerooffload,
+  author    = {Ren, Jie and Rajbhandari, Samyam and Aminabadi, Reza Yazdani and Ruwase, Olatunji and Yang, Shuangyan and Zhang, Minjia and Li, Dong and He, Yuxiong},
+  title     = {{ZeRO-Offload}: Democratizing Billion-Scale Model Training},
+  booktitle = {2021 USENIX Annual Technical Conference (USENIX ATC 21)},
+  pages     = {551--564},
+  year      = {2021},
+  url       = {https://www.usenix.org/conference/atc21/presentation/ren-jie}
+}
+
+@inproceedings{rajbhandari2021zeroinfinity,
+  author    = {Rajbhandari, Samyam and Ruwase, Olatunji and Rasley, Jeff and Smith, Shaden and He, Yuxiong},
+  title     = {{ZeRO-Infinity}: Breaking the {GPU} Memory Wall for Extreme Scale Deep Learning},
+  booktitle = {Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis (SC21)},
+  pages     = {1--14},
+  year      = {2021},
+  doi       = {10.1145/3458817.3476205}
+}
+
+@misc{deepspeed2021zero3,
+  author       = {{DeepSpeed Team}},
+  title        = {{DeepSpeed ZeRO-3 Offload}},
+  howpublished = {DeepSpeed blog},
+  year         = {2021},
+  note         = {7 March 2021; announces the release of ZeRO stage 3 with offloading},
+  url          = {https://www.deepspeed.ai/2021/03/07/zero3-offload.html}
+}
+
+@misc{zhao2022introducing,
+  author       = {Zhao, Yanli and Varma, Rohan and Huang, Chien-Chin and Li, Shen and Xu, Min and Desmaison, Alban},
+  title        = {Introducing {PyTorch} Fully Sharded Data Parallel ({FSDP}) {API}},
+  howpublished = {PyTorch blog},
+  year         = {2022},
+  note         = {14 March 2022},
+  url          = {https://pytorch.org/blog/introducing-pytorch-fully-sharded-data-parallel-api/}
+}
+
+@misc{taha2023fsdp,
+  author       = {Taha, Ahmed},
+  title        = {How Fully Sharded Data Parallel ({FSDP}) works?},
+  howpublished = {YouTube video, 32:31},
+  year         = {2023},
+  note         = {Uploaded 27 August 2023},
+  url          = {https://www.youtube.com/watch?v=By_O0k102PY}
+}
+
+@misc{pytorch2026fsdp,
+  author       = {{PyTorch Contributors}},
+  title        = {torch.distributed.fsdp.fully\_shard},
+  howpublished = {PyTorch 2.14 documentation},
+  year         = {2026},
+  url          = {https://docs.pytorch.org/docs/2.14/distributed.fsdp.fully_shard.html}
+}
+
+@misc{pytorch2026amp,
+  author       = {{PyTorch Contributors}},
+  title        = {Automatic Mixed Precision Package: torch.amp},
+  howpublished = {PyTorch 2.14 documentation},
+  year         = {2026},
+  url          = {https://docs.pytorch.org/docs/2.14/amp.html}
+}
+
+@misc{pytorch2026dcp,
+  author       = {{PyTorch Contributors}},
+  title        = {Distributed Checkpoint: torch.distributed.checkpoint},
+  howpublished = {PyTorch 2.14 documentation},
+  year         = {2026},
+  url          = {https://docs.pytorch.org/docs/2.14/distributed.checkpoint.html}
+}
+
+@misc{pytorch2026devicemesh,
+  author       = {{PyTorch Contributors}},
+  title        = {Getting Started with {DeviceMesh}},
+  howpublished = {PyTorch tutorials},
+  year         = {2026},
+  note         = {Accessed 3 November 2026},
+  url          = {https://docs.pytorch.org/tutorials/recipes/distributed_device_mesh.html}
+}
+
+@inproceedings{narayanan2019pipedream,
+  author    = {Narayanan, Deepak and Harlap, Aaron and Phanishayee, Amar and Seshadri, Vivek and Devanur, Nikhil R. and Ganger, Gregory R. and Gibbons, Phillip B. and Zaharia, Matei},
+  title     = {{PipeDream}: Generalized Pipeline Parallelism for {DNN} Training},
+  booktitle = {Proceedings of the 27th {ACM} Symposium on Operating Systems Principles (SOSP '19)},
+  pages     = {1--15},
+  year      = {2019},
+  doi       = {10.1145/3341301.3359646}
+}
+
+@inproceedings{narayanan2021memory,
+  author    = {Narayanan, Deepak and Phanishayee, Amar and Shi, Kaiyu and Chen, Xie and Zaharia, Matei},
+  title     = {Memory-Efficient Pipeline-Parallel {DNN} Training},
+  booktitle = {Proceedings of the 38th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {139},
+  pages     = {7937--7947},
+  year      = {2021},
+  url       = {https://proceedings.mlr.press/v139/narayanan21a.html}
+}
+
+@inproceedings{narayanan2021efficient,
+  author    = {Narayanan, Deepak and Shoeybi, Mohammad and Casper, Jared and LeGresley, Patrick and Patwary, Mostofa and Korthikanti, Vijay and Vainbrand, Dmitri and Kashinkunti, Prethvi and Bernauer, Julie and Catanzaro, Bryan and Phanishayee, Amar and Zaharia, Matei},
+  title     = {Efficient Large-Scale Language Model Training on {GPU} Clusters Using {Megatron-LM}},
+  booktitle = {Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis (SC21)},
+  pages     = {1--15},
+  year      = {2021},
+  doi       = {10.1145/3458817.3476209}
+}
+
+@inproceedings{korthikanti2023reducing,
+  author    = {Korthikanti, Vijay Anand and Casper, Jared and Lym, Sangkug and McAfee, Lawrence and Andersch, Michael and Shoeybi, Mohammad and Catanzaro, Bryan},
+  title     = {Reducing Activation Recomputation in Large Transformer Models},
+  booktitle = {Proceedings of Machine Learning and Systems (MLSys 2023)},
+  volume    = {5},
+  pages     = {341--353},
+  year      = {2023},
+  url       = {https://proceedings.mlsys.org/paper_files/paper/2023/hash/80083951326cf5b35e5100260d64ed81-Abstract-mlsys2023.html}
+}
+
+@inproceedings{qi2024zero,
+  author    = {Qi, Penghui and Wan, Xinyi and Huang, Guangxing and Lin, Min},
+  title     = {Zero Bubble (Almost) Pipeline Parallelism},
+  booktitle = {The Twelfth International Conference on Learning Representations (ICLR)},
+  year      = {2024},
+  url       = {https://openreview.net/forum?id=tuzTN0eIO5}
+}
+
+@inproceedings{liu2024ringattention,
+  author    = {Liu, Hao and Zaharia, Matei and Abbeel, Pieter},
+  title     = {{RingAttention} with Blockwise Transformers for Near-Infinite Context},
+  booktitle = {The Twelfth International Conference on Learning Representations (ICLR)},
+  year      = {2024},
+  url       = {https://openreview.net/forum?id=WsRHpHH4s0}
+}
+
+@misc{jacobs2023ulysses,
+  author        = {Jacobs, Sam Ade and Tanaka, Masahiro and Zhang, Chengming and Zhang, Minjia and Song, Shuaiwen Leon and Rajbhandari, Samyam and He, Yuxiong},
+  title         = {{DeepSpeed Ulysses}: System Optimizations for Enabling Training of Extreme Long Sequence Transformer Models},
+  year          = {2023},
+  eprint        = {2309.14509},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.2309.14509}
+}
+
+@inproceedings{lepikhin2021gshard,
+  author    = {Lepikhin, Dmitry and Lee, HyoukJoong and Xu, Yuanzhong and Chen, Dehao and Firat, Orhan and Huang, Yanping and Krikun, Maxim and Shazeer, Noam and Chen, Zhifeng},
+  title     = {{GShard}: Scaling Giant Models with Conditional Computation and Automatic Sharding},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2021},
+  url       = {https://openreview.net/forum?id=qrwe7XHTmYb}
+}
+
+@article{fedus2022switch,
+  author  = {Fedus, William and Zoph, Barret and Shazeer, Noam},
+  title   = {{Switch Transformers}: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity},
+  journal = {Journal of Machine Learning Research},
+  volume  = {23},
+  number  = {120},
+  pages   = {1--39},
+  year    = {2022},
+  url     = {https://jmlr.org/papers/v23/21-0998.html}
+}
+
+@misc{kalamkar2019study,
+  author        = {Kalamkar, Dhiraj and Mudigere, Dheevatsa and Mellempudi, Naveen and Das, Dipankar and Banerjee, Kunal and Avancha, Sasikanth and Vooturi, Dharma Teja and Jammalamadaka, Nataraj and Huang, Jianyu and Yuen, Hector and Yang, Jiyan and Park, Jongsoo and Heinecke, Alexander and Georganas, Evangelos and Srinivasan, Sudarshan and Kundu, Abhisek and Smelyanskiy, Misha and Kaul, Bharat and Dubey, Pradeep},
+  title         = {A Study of {BFLOAT16} for Deep Learning Training},
+  year          = {2019},
+  eprint        = {1905.12322},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.1905.12322}
+}
+
+@misc{micikevicius2022fp8,
+  author        = {Micikevicius, Paulius and Stosic, Dusan and Burgess, Neil and Cornea, Marius and Dubey, Pradeep and Grisenthwaite, Richard and Ha, Sangwon and Heinecke, Alexander and Judd, Patrick and Kamalu, John and Mellempudi, Naveen and Oberman, Stuart and Shoeybi, Mohammad and Siu, Michael and Wu, Hao},
+  title         = {{FP8} Formats for Deep Learning},
+  year          = {2022},
+  eprint        = {2209.05433},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.2209.05433}
+}
+
+@misc{rouhani2023microscaling,
+  author        = {Rouhani, Bita Darvish and Zhao, Ritchie and More, Ankit and Hall, Mathew and Khodamoradi, Alireza and Deng, Summer and Choudhary, Dhruv and Cornea, Marius and Dellinger, Eric and Denolf, Kristof and Stosic, Dusan and Elango, Venmugil and Golub, Maximilian and Heinecke, Alexander and James-Roxby, Phil and Jani, Dharmesh and Kolhe, Gaurav and Langhammer, Martin and Li, Ada and Melnick, Levi and Mesmakhosroshahi, Maral and Rodriguez, Andres and Schulte, Michael and Shafipour, Rasoul and Shao, Lei and Siu, Michael and Dubey, Pradeep and Micikevicius, Paulius and Naumov, Maxim and Verrilli, Colin and Wittig, Ralph and Burger, Doug and Chung, Eric},
+  title         = {Microscaling Data Formats for Deep Learning},
+  year          = {2023},
+  eprint        = {2310.10537},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.2310.10537}
+}
+
+@misc{nvidia2026te,
+  author       = {{NVIDIA}},
+  title        = {Transformer Engine Documentation},
+  howpublished = {Version 2.20.2},
+  year         = {2026},
+  url          = {https://docs.nvidia.com/deeplearning/transformer-engine/index.html}
+}
+
+@misc{nvidia2026megatron,
+  author       = {{NVIDIA}},
+  title        = {{Megatron-LM} and {Megatron Core}},
+  howpublished = {GitHub repository, Megatron Core 0.20.0},
+  year         = {2026},
+  note         = {Released 29 October 2026; the distributed optimizer is in megatron/core/optimizer/distrib\_optimizer.py},
+  url          = {https://github.com/NVIDIA/Megatron-LM}
+}
+
+@misc{deepseek2024v3,
+  author        = {{DeepSeek-AI}},
+  title         = {{DeepSeek-V3} Technical Report},
+  year          = {2024},
+  eprint        = {2412.19437},
+  archivePrefix = {arXiv}
+}
+
+@inproceedings{jiang2024megascale,
+  author    = {Jiang, Ziheng and Lin, Haibin and Zhong, Yinmin and Huang, Qi and Chen, Yangrui and Zhang, Zhi and Peng, Yanghua and Li, Xiang and Xie, Cong and Nong, Shibiao and Jia, Yulu and He, Sun and Chen, Hongmin and Bai, Zhihao and Hou, Qi and Yan, Shipeng and Zhou, Ding and Sheng, Yiyao and Jiang, Zhuo and Xu, Haohan and Wei, Haoran and Zhang, Zhang and Nie, Pengfei and Zou, Leqi and Zhao, Sida and Xiang, Liang and Liu, Zherui and Li, Zhe and Jia, Xiaoying and Ye, Jianxi and Jin, Xin and Liu, Xin},
+  title     = {{MegaScale}: Scaling Large Language Model Training to More Than 10,000 {GPUs}},
+  booktitle = {21st USENIX Symposium on Networked Systems Design and Implementation (NSDI 24)},
+  pages     = {745--760},
+  year      = {2024},
+  url       = {https://www.usenix.org/conference/nsdi24/presentation/jiang-ziheng}
+}
+
+@article{young1974first,
+  author  = {Young, John W.},
+  title   = {A First Order Approximation to the Optimum Checkpoint Interval},
+  journal = {Communications of the {ACM}},
+  volume  = {17},
+  number  = {9},
+  pages   = {530--531},
+  year    = {1974},
+  doi     = {10.1145/361147.361115}
+}
+
+@article{daly2006higher,
+  author  = {Daly, J. T.},
+  title   = {A Higher Order Estimate of the Optimum Checkpoint Interval for Restart Dumps},
+  journal = {Future Generation Computer Systems},
+  volume  = {22},
+  number  = {3},
+  pages   = {303--312},
+  year    = {2006},
+  doi     = {10.1016/j.future.2004.11.016}
+}
+
+@misc{tazi2025ultrascale,
+  author       = {Tazi, Nouamane and Mom, Ferdinand and Zhao, Haojun and Nguyen, Phuc and Mekkouri, Mohamed and von Werra, Leandro and Wolf, Thomas},
+  title        = {The Ultra-Scale Playbook: Training {LLMs} on {GPU} Clusters},
+  howpublished = {Online book, Hugging Face},
+  year         = {2025},
+  url          = {https://huggingface.co/spaces/nanotron/ultrascale-playbook}
+}
+
+@misc{austin2025scaling,
+  author       = {Austin, Jacob and Douglas, Sholto and Frostig, Roy and Levskaya, Anselm and Chen, Charlie and Vikram, Sharad and Lebron, Federico and Choy, Peter and Ramasesh, Vinay and Webson, Albert and Pope, Reiner},
+  title        = {How to Scale Your Model},
+  howpublished = {Online book, Google {DeepMind}},
+  year         = {2025},
+  url          = {https://jax-ml.github.io/scaling-book/}
 }
 
 @inproceedings{jacob2018quantization,

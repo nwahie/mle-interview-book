@@ -43,7 +43,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 34 | Recommender systems I: funnel architecture, retrieval & two-tower models (`recsys-retrieval`) | 19 | 0 |  | 2026-10-24 |  |
 | 35 | Recommender systems II: ranking, CTR models & learning to rank (`recsys-ranking`) | 14 | 0 |  | 2026-10-24 |  |
 | 36 | Recommender systems III: sequence models, filtering, biases & case studies (`recsys-advanced`) | 17 | 0 |  | 2026-10-24 |  |
-| 37 | Training LLMs at scale: parallelism, DDP/FSDP & mixed precision (`scaling-training`) | 7 | 0 |  | 2026-10-24 |  |
+| 37 | Training LLMs at scale: parallelism, DDP/FSDP & mixed precision (`scaling-training`) | 7 | 8 | Claude | 2026-11-05 | ready for author review; 88 printed pages; open questions in review.md |
 | 38 | Serving LLMs efficiently: quantization, KV cache, FlashAttention, PagedAttention & speculative decoding (`efficient-inference`) | 13 | 0 |  | 2026-10-24 |  |
 | 39 | Probability & sampling puzzles for coding rounds (`puzzles-sampling`) | 10 | 0 |  | 2026-10-24 |  |
 | A | Notation · Question bank · Cheat sheets · Glossary · References · Index (`appendices`) | 0 | — |  | 2026-10-24 | new content |
