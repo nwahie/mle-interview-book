@@ -3234,6 +3234,56 @@
   doi     = {10.1023/A:1013689704352}
 }
 
+% Thompson sampling, and the two videos behind the restaurant examples (chapter recsys-retrieval);
+% checked 2026-11-03 against the NeurIPS and PMLR proceedings pages, Crossref and the videos' pages.
+
+@inproceedings{chapelle2011empirical,
+  author    = {Chapelle, Olivier and Li, Lihong},
+  title     = {An Empirical Evaluation of {Thompson} Sampling},
+  booktitle = {Advances in Neural Information Processing Systems 24 (NIPS 2011)},
+  pages     = {2249--2257},
+  year      = {2011},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2011/hash/e53a0a2978c28872a4505bdb51db06dc-Abstract.html}
+}
+
+@inproceedings{agrawal2012analysis,
+  author    = {Agrawal, Shipra and Goyal, Navin},
+  title     = {Analysis of {Thompson} Sampling for the Multi-armed Bandit Problem},
+  booktitle = {Proceedings of the 25th Annual Conference on Learning Theory (COLT)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {23},
+  pages     = {39.1--39.26},
+  year      = {2012},
+  url       = {https://proceedings.mlr.press/v23/agrawal12.html}
+}
+
+@article{russo2018tutorial,
+  author  = {Russo, Daniel J. and Van Roy, Benjamin and Kazerouni, Abbas and Osband, Ian and Wen, Zheng},
+  title   = {A Tutorial on {Thompson} Sampling},
+  journal = {Foundations and Trends in Machine Learning},
+  volume  = {11},
+  number  = {1},
+  pages   = {1--96},
+  year    = {2018},
+  doi     = {10.1561/2200000070}
+}
+
+@misc{ritvikmath2020bandit,
+  author       = {{ritvikmath}},
+  title        = {Multi-Armed Bandit : Data Science Concepts},
+  howpublished = {YouTube video},
+  year         = {2020},
+  url          = {https://www.youtube.com/watch?v=e3L4VocZnnQ}
+}
+
+@misc{ritvikmath2021thompson,
+  author       = {{ritvikmath}},
+  title        = {Thompson Sampling : Data Science Concepts},
+  howpublished = {YouTube video},
+  year         = {2021},
+  url          = {https://www.youtube.com/watch?v=Zgwfw3bzSmQ}
+}
+
 % Dataset shift, concept drift, anomaly detection and slicing (chapter monitoring-mlops); checked
 % 2026-11-01 against Crossref, the PMLR and NeurIPS proceedings pages and the publishers' pages.
 
@@ -7968,15 +8018,19 @@
 @inproceedings{covington2016youtube,
   author    = {Covington, Paul and Adams, Jay and Sargin, Emre},
   title     = {Deep Neural Networks for {YouTube} Recommendations},
-  booktitle = {Proceedings of the ACM Conference on Recommender Systems (RecSys)},
-  year      = {2016}
+  booktitle = {Proceedings of the 10th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {191--198},
+  year      = {2016},
+  doi       = {10.1145/2959100.2959190}
 }
 
 @inproceedings{yi2019sampling,
   author    = {Yi, Xinyang and Yang, Ji and Hong, Lichan and Cheng, Derek Zhiyuan and Heldt, Lukasz and Kumthekar, Aditee and Zhao, Zhe and Wei, Li and Chi, Ed},
   title     = {Sampling-Bias-Corrected Neural Modeling for Large Corpus Item Recommendations},
-  booktitle = {Proceedings of the ACM Conference on Recommender Systems (RecSys)},
-  year      = {2019}
+  booktitle = {Proceedings of the 13th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {269--277},
+  year      = {2019},
+  doi       = {10.1145/3298689.3346996}
 }
 
 @inproceedings{cheng2016widedeep,
@@ -8660,6 +8714,290 @@
   howpublished = {Netflix Technology Blog},
   year         = {2017},
   url          = {https://netflixtechblog.com/interleaving-in-online-experiments-at-netflix-a04ee392ec55}
+}
+
+% Recommender systems: candidate generation, matrix factorization, two-tower models and their
+% evaluation (chapter recsys-retrieval); checked 2026-11-03 against Crossref, the UAI and CEUR-WS
+% proceedings pages, OpenAlex for full author names, the papers themselves, the GitHub repository
+% and the pages cited. covington2016youtube and yi2019sampling above were completed at the same time.
+
+@article{linden2003amazon,
+  author  = {Linden, Greg and Smith, Brent and York, Jeremy},
+  title   = {{Amazon.com} Recommendations: Item-to-Item Collaborative Filtering},
+  journal = {IEEE Internet Computing},
+  volume  = {7},
+  number  = {1},
+  pages   = {76--80},
+  year    = {2003},
+  doi     = {10.1109/MIC.2003.1167344}
+}
+
+@article{smith2017two,
+  author  = {Smith, Brent and Linden, Greg},
+  title   = {Two Decades of Recommender Systems at {Amazon.com}},
+  journal = {IEEE Internet Computing},
+  volume  = {21},
+  number  = {3},
+  pages   = {12--18},
+  year    = {2017},
+  doi     = {10.1109/MIC.2017.72}
+}
+
+@inproceedings{sarwar2001item,
+  author    = {Sarwar, Badrul and Karypis, George and Konstan, Joseph and Riedl, John},
+  title     = {Item-based Collaborative Filtering Recommendation Algorithms},
+  booktitle = {Proceedings of the 10th International Conference on World Wide Web (WWW)},
+  pages     = {285--295},
+  year      = {2001},
+  doi       = {10.1145/371920.372071}
+}
+
+@inproceedings{hu2008collaborative,
+  author    = {Hu, Yifan and Koren, Yehuda and Volinsky, Chris},
+  title     = {Collaborative Filtering for Implicit Feedback Datasets},
+  booktitle = {Proceedings of the 8th IEEE International Conference on Data Mining (ICDM)},
+  pages     = {263--272},
+  year      = {2008},
+  doi       = {10.1109/ICDM.2008.22}
+}
+
+@inproceedings{pan2008one,
+  author    = {Pan, Rong and Zhou, Yunhong and Cao, Bin and Liu, Nathan N. and Lukose, Rajan and Scholz, Martin and Yang, Qiang},
+  title     = {One-Class Collaborative Filtering},
+  booktitle = {Proceedings of the 8th IEEE International Conference on Data Mining (ICDM)},
+  pages     = {502--511},
+  year      = {2008},
+  doi       = {10.1109/ICDM.2008.16}
+}
+
+@article{koren2009matrix,
+  author  = {Koren, Yehuda and Bell, Robert and Volinsky, Chris},
+  title   = {Matrix Factorization Techniques for Recommender Systems},
+  journal = {Computer},
+  volume  = {42},
+  number  = {8},
+  pages   = {30--37},
+  year    = {2009},
+  doi     = {10.1109/MC.2009.263}
+}
+
+@inproceedings{takacs2011applications,
+  author    = {Tak{\'a}cs, G{\'a}bor and Pil{\'a}szy, Istv{\'a}n and Tikk, Domonkos},
+  title     = {Applications of the Conjugate Gradient Method for Implicit Feedback Collaborative Filtering},
+  booktitle = {Proceedings of the 5th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {297--300},
+  year      = {2011},
+  doi       = {10.1145/2043932.2043987}
+}
+
+@inproceedings{rendle2009bpr,
+  author    = {Rendle, Steffen and Freudenthaler, Christoph and Gantner, Zeno and Schmidt-Thieme, Lars},
+  title     = {{BPR}: {Bayesian} Personalized Ranking from Implicit Feedback},
+  booktitle = {Proceedings of the 25th Conference on Uncertainty in Artificial Intelligence (UAI)},
+  pages     = {452--461},
+  year      = {2009},
+  url       = {https://www.auai.org/uai2009/papers/UAI2009_0139_48141db02b9f0b02bc7158819ebfa2c7.pdf}
+}
+
+@inproceedings{he2017neural,
+  author    = {He, Xiangnan and Liao, Lizi and Zhang, Hanwang and Nie, Liqiang and Hu, Xia and Chua, Tat-Seng},
+  title     = {Neural Collaborative Filtering},
+  booktitle = {Proceedings of the 26th International Conference on World Wide Web (WWW)},
+  pages     = {173--182},
+  year      = {2017},
+  doi       = {10.1145/3038912.3052569}
+}
+
+@inproceedings{rendle2020neural,
+  author    = {Rendle, Steffen and Krichene, Walid and Zhang, Li and Anderson, John},
+  title     = {Neural Collaborative Filtering vs. Matrix Factorization Revisited},
+  booktitle = {Proceedings of the 14th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {240--248},
+  year      = {2020},
+  doi       = {10.1145/3383313.3412488}
+}
+
+@article{bengio2008adaptive,
+  author  = {Bengio, Yoshua and Sen{\'e}cal, Jean-S{\'e}bastien},
+  title   = {Adaptive Importance Sampling to Accelerate Training of a Neural Probabilistic Language Model},
+  journal = {IEEE Transactions on Neural Networks},
+  volume  = {19},
+  number  = {4},
+  pages   = {713--722},
+  year    = {2008},
+  doi     = {10.1109/TNN.2007.912312}
+}
+
+@inproceedings{jean2015using,
+  author    = {Jean, S{\'e}bastien and Cho, Kyunghyun and Memisevic, Roland and Bengio, Yoshua},
+  title     = {On Using Very Large Target Vocabulary for Neural Machine Translation},
+  booktitle = {Proceedings of the 53rd Annual Meeting of the Association for Computational Linguistics and the 7th International Joint Conference on Natural Language Processing (ACL-IJCNLP), Volume 1: Long Papers},
+  pages     = {1--10},
+  year      = {2015},
+  doi       = {10.3115/v1/P15-1001}
+}
+
+@inproceedings{yang2020mixed,
+  author    = {Yang, Ji and Yi, Xinyang and Cheng, Derek Zhiyuan and Hong, Lichan and Li, Yang and Wang, Simon Xiaoming and Xu, Taibai and Chi, Ed H.},
+  title     = {Mixed Negative Sampling for Learning Two-tower Neural Networks in Recommendations},
+  booktitle = {Companion Proceedings of the Web Conference 2020 (WWW)},
+  pages     = {441--447},
+  year      = {2020},
+  doi       = {10.1145/3366424.3386195}
+}
+
+@inproceedings{huang2020embedding,
+  author    = {Huang, Jui-Ting and Sharma, Ashish and Sun, Shuying and Xia, Li and Zhang, David and Pronin, Philip and Padmanabhan, Janani and Ottaviano, Giuseppe and Yang, Linjun},
+  title     = {Embedding-based Retrieval in {Facebook} Search},
+  booktitle = {Proceedings of the 26th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining (KDD)},
+  pages     = {2553--2561},
+  year      = {2020},
+  doi       = {10.1145/3394486.3403305}
+}
+
+@inproceedings{eksombatchai2018pixie,
+  author    = {Eksombatchai, Chantat and Jindal, Pranav and Liu, Jerry Zitao and Liu, Yuchen and Sharma, Rahul and Sugnet, Charles and Ulrich, Mark and Leskovec, Jure},
+  title     = {{Pixie}: A System for Recommending 3+ Billion Items to 200+ Million Users in Real-Time},
+  booktitle = {Proceedings of the 2018 World Wide Web Conference (WWW)},
+  pages     = {1775--1784},
+  year      = {2018},
+  doi       = {10.1145/3178876.3186183}
+}
+
+@inproceedings{liu2022monolith,
+  author    = {Liu, Zhuoran and Zou, Leqi and Zou, Xuan and Wang, Caihua and Zhang, Biao and Tang, Da and Zhu, Bolin and Zhu, Yijie and Wu, Peng and Wang, Ke and Cheng, Youlong},
+  title     = {{Monolith}: Real Time Recommendation System with Collisionless Embedding Table},
+  booktitle = {Proceedings of the 5th Workshop on Online Recommender Systems and User Modeling (ORSUM), co-located with the 16th ACM Conference on Recommender Systems (RecSys 2022)},
+  series    = {CEUR Workshop Proceedings},
+  volume    = {3303},
+  year      = {2022},
+  url       = {https://ceur-ws.org/Vol-3303/paper8.pdf}
+}
+
+@inproceedings{wang2011cascade,
+  author    = {Wang, Lidan and Lin, Jimmy and Metzler, Donald},
+  title     = {A Cascade Ranking Model for Efficient Ranked Retrieval},
+  booktitle = {Proceedings of the 34th International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR)},
+  pages     = {105--114},
+  year      = {2011},
+  doi       = {10.1145/2009916.2009934}
+}
+
+@article{herlocker2004evaluating,
+  author  = {Herlocker, Jonathan L. and Konstan, Joseph A. and Terveen, Loren G. and Riedl, John T.},
+  title   = {Evaluating Collaborative Filtering Recommender Systems},
+  journal = {ACM Transactions on Information Systems},
+  volume  = {22},
+  number  = {1},
+  pages   = {5--53},
+  year    = {2004},
+  doi     = {10.1145/963770.963772}
+}
+
+@inproceedings{ge2010beyond,
+  author    = {Ge, Mouzhi and Delgado-Battenfeld, Carla and Jannach, Dietmar},
+  title     = {Beyond Accuracy: Evaluating Recommender Systems by Coverage and Serendipity},
+  booktitle = {Proceedings of the 4th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {257--260},
+  year      = {2010},
+  doi       = {10.1145/1864708.1864761}
+}
+
+@inproceedings{cremonesi2010performance,
+  author    = {Cremonesi, Paolo and Koren, Yehuda and Turrin, Roberto},
+  title     = {Performance of Recommender Algorithms on Top-{N} Recommendation Tasks},
+  booktitle = {Proceedings of the 4th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {39--46},
+  year      = {2010},
+  doi       = {10.1145/1864708.1864721}
+}
+
+@inproceedings{dacrema2019really,
+  author    = {Ferrari Dacrema, Maurizio and Cremonesi, Paolo and Jannach, Dietmar},
+  title     = {Are We Really Making Much Progress? A Worrying Analysis of Recent Neural Recommendation Approaches},
+  booktitle = {Proceedings of the 13th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {101--109},
+  year      = {2019},
+  doi       = {10.1145/3298689.3347058}
+}
+
+@inproceedings{krichene2020sampled,
+  author    = {Krichene, Walid and Rendle, Steffen},
+  title     = {On Sampled Metrics for Item Recommendation},
+  booktitle = {Proceedings of the 26th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining (KDD)},
+  pages     = {1748--1757},
+  year      = {2020},
+  doi       = {10.1145/3394486.3403226}
+}
+
+@inproceedings{meng2020exploring,
+  author    = {Meng, Zaiqiao and McCreadie, Richard and Macdonald, Craig and Ounis, Iadh},
+  title     = {Exploring Data Splitting Strategies for the Evaluation of Recommendation Models},
+  booktitle = {Proceedings of the 14th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {681--686},
+  year      = {2020},
+  doi       = {10.1145/3383313.3418479}
+}
+
+@misc{yan2021system,
+  author       = {Yan, Eugene},
+  title        = {System Design for Recommendations and Search},
+  howpublished = {eugeneyan.com},
+  year         = {2021},
+  url          = {https://eugeneyan.com/writing/system-design-for-discovery/}
+}
+
+@misc{oldridge2022recommender,
+  author       = {Oldridge, Even and Byleen-Higley, Karl},
+  title        = {Recommender Systems, Not Just Recommender Models},
+  howpublished = {NVIDIA Merlin on Medium},
+  year         = {2022},
+  url          = {https://medium.com/nvidia-merlin/recommender-systems-not-just-recommender-models-485c161c755e},
+  note         = {Published 14 April 2022}
+}
+
+@misc{kaggle2022hm,
+  author       = {{H\&M Group}},
+  title        = {{H\&M} Personalized Fashion Recommendations},
+  howpublished = {Kaggle competition},
+  year         = {2022},
+  url          = {https://www.kaggle.com/competitions/h-and-m-personalized-fashion-recommendations}
+}
+
+@misc{hopsworks2023talk,
+  author       = {Dowling, Jim},
+  title        = {Personalized Recommendations and Search with Retrieval and Ranking at Scale on {Hopsworks}},
+  howpublished = {Workshop, Toronto Machine Learning Society (TMLS); video on YouTube},
+  year         = {2023},
+  url          = {https://www.youtube.com/watch?v=TiYIPmzb0z8},
+  note         = {Published 17 August 2023}
+}
+
+@misc{hopsworks2023tutorial,
+  author       = {{Hopsworks}},
+  title        = {Recommender and Personalized Search Retrieval and Ranking System},
+  howpublished = {Tutorial in the GitHub repository logicalclocks/hopsworks-tutorials, directory llm-ai-systems/recommender-system, first published as advanced\_tutorials/recommender-system in September 2023; AGPL-3.0 license},
+  year         = {2023},
+  url          = {https://github.com/logicalclocks/hopsworks-tutorials/tree/master/llm-ai-systems/recommender-system},
+  note         = {Accessed 3 November 2026}
+}
+
+@misc{wojcicki2020youtube,
+  author       = {Wojcicki, Susan},
+  title        = {{YouTube} at 15: My Personal Journey and the Road Ahead},
+  howpublished = {YouTube Official Blog},
+  year         = {2020},
+  url          = {https://blog.youtube/news-and-events/youtube-at-15-my-personal-journey/},
+  note         = {Published 14 February 2020}
+}
+
+@misc{youtube2026press,
+  author       = {{YouTube}},
+  title        = {{YouTube} for Press},
+  howpublished = {YouTube Official Blog},
+  year         = {2026},
+  url          = {https://blog.youtube/press/},
+  note         = {Accessed 3 November 2026}
 }
 
 % ---------------------------------------------------------------- data systems and MLOps
