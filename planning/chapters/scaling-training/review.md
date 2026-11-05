@@ -95,3 +95,7 @@ The brief: check every claim, number and figure against primary sources, and run
 - **PDF pages.** I looked at all 88. The overfull lines in the chapter went from five to none: the `GradScaler` bullet, whose `scaler.scale(loss).backward()` ran 73 pt into the margin, is now a three-item list; the `MixedPrecisionPolicy` bullet and the fragmentation item no longer put long code in one span; the Llama 3 table has short headers ("Seq. length", "Batch", "TFLOP/s"), with the abbreviations spelled out in its caption, so nothing hyphenates. On the way I also fixed Q9's answer, which still called the loss scale $S$ (now $\lambda$, as everywhere else), and the code section's "0.001%", now printed like the figure's "0.0015%".
 - **Seed sweep after both reviews:** 12 shifts of every NumPy and torch seed, no failing check; the three `eval: false` Python listings error in the harness only.
 - **Unrelated, for another chapter:** the PDF log reports three missing glyphs, ᵀ (U+1D40), which come from `chapters/linalg-mvn.qmd`.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 5 Nov 2026, together with chapters 34–36. The missing glyphs this chapter's PDF build reported came from a Unicode superscript T in the `linalg-mvn` stub. It's now LaTeX, and `tools/sync_book.py` converts that symbol in new stubs. The questions above are still open.

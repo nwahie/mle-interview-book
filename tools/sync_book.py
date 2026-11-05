@@ -23,7 +23,8 @@ NOTEBOOKS = {"c": "classical notebook", "x": "classical notebook", "d": "deep-le
              "r": "Raschka notebook", "s": "ML-system-design notebook", "n": "char-RNN/transformer notebook"}
 # Unicode symbols in planning notes → LaTeX, so stubs render in every format (PDF fonts lack many glyphs).
 TO_LATEX = {"→": r"$\to$", "≪": r"$\ll$", "≥": r"$\geq$", "≤": r"$\leq$", "×": r"$\times$",
-            "Σ": r"$\Sigma$", "χ²": r"$\chi^2$", "α": r"$\alpha$", "β": r"$\beta$", "λ": r"$\lambda$"}
+            "Σ": r"$\Sigma$", "χ²": r"$\chi^2$", "α": r"$\alpha$", "β": r"$\beta$", "λ": r"$\lambda$",
+            "ᵀ": r"$^\top$"}
 
 
 def read_tsv(path: Path) -> list[dict]:

@@ -44,6 +44,7 @@ python3 tools/check_markdown.py chapters/<id>.qmd     # no line that Pandoc woul
 # ~/Library/TinyTeX/bin/universal-darwin/lualatex -interaction=batchmode -output-directory=<dir> index.tex
 # A render for one format (--to pdf, --to epub) empties _book/ first.
 swift tools/chapter_pdf.swift _book/The-MLE-Interview-Handbook.pdf "<title start>" out.pdf   # one chapter's PDF pages, for review
+swift tools/book_pages.swift _book/The-MLE-Interview-Handbook.pdf   # every part's and chapter's page count
 python3 tools/merge_chapters.py --dry-run <branch>...   # merge approved chapter branches; drop --dry-run to merge
 gh workflow run build.yml -f run-all-chapters=true      # CI run of every chapter's code; pushes run only changed chapters
 ```

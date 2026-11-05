@@ -124,3 +124,7 @@ On the `nan` they added a precision: it appears only on PyTorch's fast path, in 
 3. **Length.** About 2,060 lines (34,000 words, code included) and 82 printed pages. The brief's four listings (Bloom, hashing, SASRec, IPS) are joined by three more: the feedback loop, D2Q and MMR, under 0.1 s of run time together, but a few pages. They're the evidence for three interview claims ("IPS can't find unshown items", "duration bias", "diversity costs little relevance"). For a compact edition, they and the ItemSage specifications are the first candidates to cut.
 4. **An author name in `chen2018fast`.** The paper's PDF gives the third author as Hanning Zhou, while some NeurIPS metadata says Eric Zhou. I used the PDF.
 5. **The bib header's "Still to add" list.** I added the YouTube Music transformer post as `subbiah2024transformers`, so the main session can remove it from the list after merging. Vinija Jain's notes, NVIDIA Merlin's docs and Eugene Yan aren't cited: no claim in the chapter needed them.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 5 Nov 2026, together with chapters 34, 35 and 37. Two of the questions above were settled at the merge. The uncited `bloom1970` was deleted, since it duplicates `bloom1970space`, which has the DOI. The YouTube Music post (`subbiah2024transformers`) came off the header's "Still to add" list. The other questions are still open.

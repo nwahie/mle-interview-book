@@ -124,3 +124,7 @@ Re-derived every equation and hand calculation, ran every cell and the hidden as
 3. **The ritvikmath videos.** The $\varepsilon$-greedy result (2,907) is marked "A[vg]" on the board, so the text calls it an average; the Thompson example (means 5 and 6, σ = 1) couldn't be checked against a transcript. Could you confirm both from the videos?
 4. **Data-generation code.** The test reader found it hard going. It's shown, commented, because the text quotes its output; `code-fold` would hide it in HTML only. Your call.
 5. **Bibliography header.** This chapter adds four items from the header's "Still to add" list (the Hopsworks tutorial and talk, Eugene Yan's post, an NVIDIA Merlin post); the header was left as it is for the main session to update after merging.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 5 Nov 2026, together with chapters 35–37. After the merge, the Hopsworks tutorial, Eugene Yan's post and the NVIDIA Merlin post, which this chapter now cites, were taken off the "Still to add" list in the `references.bib` header. The questions above are still open.

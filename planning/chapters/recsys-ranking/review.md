@@ -120,3 +120,7 @@ A fresh subagent checked every claim without the notes. It read the reader copy 
 3. **Figure 6 of the YouTube paper** is about the candidate-generation network, which is ch34's ground. The notes put it here, so it sits in a collapsed box under labels. Move it to ch34 at merge?
 4. **Length.** The chapter is 80 printed pages under the "full depth first" decision. A compact edition could drop the eight Going deeper boxes (the library details among them) and the FM derivation box.
 5. **Bibliography at merge.** ch35's `krichene2020sampled` and `liu2022monolith` match ch34's byte for byte. ch34's and ch36's versions differ, and `tools/merge_chapters.py` unions same-key entries. I didn't add anything from the header's "Still to add" list; its Eugene Yan and Vinija Jain items are still open.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 5 Nov 2026, together with chapters 34, 36 and 37. The questions above are still open, including whether Figure 6 should move to chapter 34.

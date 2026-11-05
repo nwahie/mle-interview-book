@@ -1,7 +1,7 @@
 # Linear algebra & the multivariate Gaussian {#sec-linalg-mvn}
 
 ::: {.callout-note title="Not written yet"}
-**Planned content:** covariance vs correlation, covariance matrix, multivariate Gaussian; determinant, eigenvectors/eigenvalues, diagonalization; spectral theorem, quadratic forms, max xᵀAx.
+**Planned content:** covariance vs correlation, covariance matrix, multivariate Gaussian; determinant, eigenvectors/eigenvalues, diagonalization; spectral theorem, quadratic forms, max $\mathbf{x}^\top \mathbf{A} \mathbf{x}$.
 
 **Source notes:** c080–c082, c131–c134, c142–c144 (classical notebook).
 
