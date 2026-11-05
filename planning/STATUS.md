@@ -40,10 +40,10 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 31 | Data validation, monitoring & MLOps (`monitoring-mlops`) | 12 | 9 | Claude | 2026-11-01 | approved and merged 1 Nov 2026; 102 printed pages; open questions in review.md |
 | 32 | Online experimentation & A/B testing (`ab-testing`) | 3 | 9 | Claude | 2026-11-01 | approved and merged 1 Nov 2026; 74 printed pages; open questions in review.md |
 | 33 | Embeddings, vector search & retrieval (incl. RAG) (`vector-search`) | 15 | 9 | Claude | 2026-11-01 | approved and merged 1 Nov 2026; 98 printed pages; open questions in review.md |
-| 34 | Recommender systems I: funnel architecture, retrieval & two-tower models (`recsys-retrieval`) | 19 | 8 | Claude | 2026-11-04 | ready for author review: verified, test-read and technically reviewed; 82 printed pages; open questions in review.md |
-| 35 | Recommender systems II: ranking, CTR models & learning to rank (`recsys-ranking`) | 14 | 8 | Claude | 2026-11-04 | verified, test-read and technically reviewed, fixes applied; 80 printed pages; open questions in review.md; awaiting your review |
-| 36 | Recommender systems III: sequence models, filtering, biases & case studies (`recsys-advanced`) | 17 | 8 | Claude | 2026-11-05 | written, verified, test-read and technically reviewed; 82 printed pages; awaiting your review; open questions in review.md |
-| 37 | Training LLMs at scale: parallelism, DDP/FSDP & mixed precision (`scaling-training`) | 7 | 8 | Claude | 2026-11-05 | ready for author review; 88 printed pages; open questions in review.md |
+| 34 | Recommender systems I: funnel architecture, retrieval & two-tower models (`recsys-retrieval`) | 19 | 9 | Claude | 2026-11-05 | approved and merged 5 Nov 2026; 82 printed pages; open questions in review.md |
+| 35 | Recommender systems II: ranking, CTR models & learning to rank (`recsys-ranking`) | 14 | 9 | Claude | 2026-11-05 | approved and merged 5 Nov 2026; 80 printed pages; open questions in review.md |
+| 36 | Recommender systems III: sequence models, filtering, biases & case studies (`recsys-advanced`) | 17 | 9 | Claude | 2026-11-05 | approved and merged 5 Nov 2026; 82 printed pages; open questions in review.md |
+| 37 | Training LLMs at scale: parallelism, DDP/FSDP & mixed precision (`scaling-training`) | 7 | 9 | Claude | 2026-11-05 | approved and merged 5 Nov 2026; 88 printed pages; open questions in review.md |
 | 38 | Serving LLMs efficiently: quantization, KV cache, FlashAttention, PagedAttention & speculative decoding (`efficient-inference`) | 13 | 0 |  | 2026-10-24 |  |
 | 39 | Probability & sampling puzzles for coding rounds (`puzzles-sampling`) | 10 | 0 |  | 2026-10-24 |  |
 | A | Notation · Question bank · Cheat sheets · Glossary · References · Index (`appendices`) | 0 | — |  | 2026-10-24 | new content |
