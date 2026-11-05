@@ -1448,6 +1448,20 @@
   isbn      = {9781118302798}
 }
 
+% Horvitz-Thompson estimator, behind inverse propensity scoring (chapter recsys-advanced); checked
+% 2026-11-03 against Crossref.
+
+@article{horvitz1952generalization,
+  author  = {Horvitz, D. G. and Thompson, D. J.},
+  title   = {A Generalization of Sampling Without Replacement from a Finite Universe},
+  journal = {Journal of the American Statistical Association},
+  volume  = {47},
+  number  = {260},
+  pages   = {663--685},
+  year    = {1952},
+  doi     = {10.1080/01621459.1952.10483446}
+}
+
 % ---------------------------------------------------------------- classical ML
 
 @article{dempster1977em,
@@ -6639,6 +6653,20 @@
   archivePrefix = {arXiv}
 }
 
+% Model-agnostic meta-learning, used for cold-start recommendation (chapter recsys-advanced); checked
+% 2026-11-03 against the PMLR proceedings page.
+
+@inproceedings{finn2017model,
+  author    = {Finn, Chelsea and Abbeel, Pieter and Levine, Sergey},
+  title     = {Model-Agnostic Meta-Learning for Fast Adaptation of Deep Networks},
+  booktitle = {Proceedings of the 34th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {70},
+  pages     = {1126--1135},
+  year      = {2017},
+  url       = {https://proceedings.mlr.press/v70/finn17a.html}
+}
+
 % ---------------------------------------------------------------- transformers and LLMs
 
 % Vision transformers cited by chapter autoencoders-vae; checked 2026-10-30 against PMLR, iclr.cc
@@ -8011,8 +8039,10 @@
 @inproceedings{baltescu2022itemsage,
   author    = {Baltescu, Paul and Chen, Haoyu and Pancha, Nikil and Zhai, Andrew and Leskovec, Jure and Rosenberg, Charles},
   title     = {{ItemSage}: Learning Product Embeddings for Shopping Recommendations at {Pinterest}},
-  booktitle = {Proceedings of the ACM SIGKDD Conference on Knowledge Discovery and Data Mining},
-  year      = {2022}
+  booktitle = {Proceedings of the 28th ACM SIGKDD Conference on Knowledge Discovery and Data Mining (KDD)},
+  pages     = {2703--2711},
+  year      = {2022},
+  doi       = {10.1145/3534678.3539170}
 }
 
 @techreport{burges2010lambdamart,
@@ -8660,6 +8690,556 @@
   howpublished = {Netflix Technology Blog},
   year         = {2017},
   url          = {https://netflixtechblog.com/interleaving-in-online-experiments-at-netflix-a04ee392ec55}
+}
+
+% Recommender systems: sequence models, hashed embeddings, biases and debiasing, cold start, beyond-accuracy
+% objectives and the YouTube Music and Pinterest case studies (chapter recsys-advanced); checked 2026-11-03
+% against Crossref, the publishers' and proceedings pages (ACM, IEEE, PMLR, NeurIPS, AAAI, PNAS, ICLR,
+% CEUR-WS, UAI), arXiv, and the blog posts and talk themselves. baltescu2022itemsage above was completed at
+% the same time.
+
+@inproceedings{hidasi2016session,
+  author    = {Hidasi, Bal{\'a}zs and Karatzoglou, Alexandros and Baltrunas, Linas and Tikk, Domonkos},
+  title     = {Session-based Recommendations with Recurrent Neural Networks},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2016},
+  url       = {https://arxiv.org/abs/1511.06939}
+}
+
+@inproceedings{hidasi2018recurrent,
+  author    = {Hidasi, Bal{\'a}zs and Karatzoglou, Alexandros},
+  title     = {Recurrent Neural Networks with Top-{k} Gains for Session-based Recommendations},
+  booktitle = {Proceedings of the 27th ACM International Conference on Information and Knowledge Management (CIKM)},
+  pages     = {843--852},
+  year      = {2018},
+  doi       = {10.1145/3269206.3271761}
+}
+
+@inproceedings{kang2018self,
+  author    = {Kang, Wang-Cheng and McAuley, Julian},
+  title     = {Self-Attentive Sequential Recommendation},
+  booktitle = {Proceedings of the 2018 IEEE International Conference on Data Mining (ICDM)},
+  pages     = {197--206},
+  year      = {2018},
+  doi       = {10.1109/ICDM.2018.00035}
+}
+
+@inproceedings{sun2019bert4rec,
+  author    = {Sun, Fei and Liu, Jun and Wu, Jian and Pei, Changhua and Lin, Xiao and Ou, Wenwu and Jiang, Peng},
+  title     = {{BERT4Rec}: Sequential Recommendation with Bidirectional Encoder Representations from Transformer},
+  booktitle = {Proceedings of the 28th ACM International Conference on Information and Knowledge Management (CIKM)},
+  pages     = {1441--1450},
+  year      = {2019},
+  doi       = {10.1145/3357384.3357895}
+}
+
+@inproceedings{petrov2022systematic,
+  author    = {Petrov, Aleksandr and Macdonald, Craig},
+  title     = {A Systematic Review and Replicability Study of {BERT4Rec} for Sequential Recommendation},
+  booktitle = {Proceedings of the 16th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {436--447},
+  year      = {2022},
+  doi       = {10.1145/3523227.3548487}
+}
+
+@inproceedings{klenitskiy2023turning,
+  author    = {Klenitskiy, Anton and Vasilev, Alexey},
+  title     = {Turning Dross Into Gold Loss: is {BERT4Rec} really better than {SASRec}?},
+  booktitle = {Proceedings of the 17th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {1120--1125},
+  year      = {2023},
+  doi       = {10.1145/3604915.3610644}
+}
+
+@inproceedings{petrov2023gsasrec,
+  author    = {Petrov, Aleksandr and Macdonald, Craig},
+  title     = {{gSASRec}: Reducing Overconfidence in Sequential Recommendation Trained with Negative Sampling},
+  booktitle = {Proceedings of the 17th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {116--128},
+  year      = {2023},
+  doi       = {10.1145/3604915.3608783}
+}
+
+@inproceedings{krichene2020sampled,
+  author    = {Krichene, Walid and Rendle, Steffen},
+  title     = {On Sampled Metrics for Item Recommendation},
+  booktitle = {Proceedings of the 26th ACM SIGKDD International Conference on Knowledge Discovery \& Data Mining (KDD)},
+  pages     = {1748--1757},
+  year      = {2020},
+  doi       = {10.1145/3394486.3403226}
+}
+
+@inproceedings{chen2019behavior,
+  author    = {Chen, Qiwei and Zhao, Huan and Li, Wei and Huang, Pipei and Ou, Wenwu},
+  title     = {Behavior Sequence Transformer for E-commerce Recommendation in {Alibaba}},
+  booktitle = {Proceedings of the 1st International Workshop on Deep Learning Practice for High-Dimensional Sparse Data (DLP-KDD)},
+  pages     = {1--4},
+  year      = {2019},
+  doi       = {10.1145/3326937.3341261}
+}
+
+@inproceedings{zhou2018deep,
+  author    = {Zhou, Guorui and Zhu, Xiaoqiang and Song, Chenru and Fan, Ying and Zhu, Han and Ma, Xiao and Yan, Yanghui and Jin, Junqi and Li, Han and Gai, Kun},
+  title     = {Deep Interest Network for Click-Through Rate Prediction},
+  booktitle = {Proceedings of the 24th ACM SIGKDD International Conference on Knowledge Discovery \& Data Mining (KDD)},
+  pages     = {1059--1068},
+  year      = {2018},
+  doi       = {10.1145/3219819.3219823}
+}
+
+@inproceedings{moreira2021transformers4rec,
+  author    = {de Souza Pereira Moreira, Gabriel and Rabhi, Sara and Lee, Jeong Min and Ak, Ronay and Oldridge, Even},
+  title     = {{Transformers4Rec}: Bridging the Gap between {NLP} and Sequential / Session-Based Recommendation},
+  booktitle = {Proceedings of the 15th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {143--153},
+  year      = {2021},
+  doi       = {10.1145/3460231.3474255}
+}
+
+@inproceedings{pancha2022pinnerformer,
+  author    = {Pancha, Nikil and Zhai, Andrew and Leskovec, Jure and Rosenberg, Charles},
+  title     = {{PinnerFormer}: Sequence Modeling for User Representation at {Pinterest}},
+  booktitle = {Proceedings of the 28th ACM SIGKDD Conference on Knowledge Discovery and Data Mining (KDD)},
+  pages     = {3702--3712},
+  year      = {2022},
+  doi       = {10.1145/3534678.3539156}
+}
+
+@inproceedings{xia2023transact,
+  author    = {Xia, Xue and Eksombatchai, Pong and Pancha, Nikil and Badani, Dhruvil Deven and Wang, Po-Wei and Gu, Neng and Joshi, Saurabh Vishwas and Farahpour, Nazanin and Zhang, Zhiyuan and Zhai, Andrew},
+  title     = {{TransAct}: Transformer-based Realtime User Action Model for Recommendation at {Pinterest}},
+  booktitle = {Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining (KDD)},
+  pages     = {5249--5259},
+  year      = {2023},
+  doi       = {10.1145/3580305.3599918}
+}
+
+@inproceedings{zhai2024actions,
+  author    = {Zhai, Jiaqi and Liao, Lucy and Liu, Xing and Wang, Yueming and Li, Rui and Cao, Xuan and Gao, Leon and Gong, Zhaojie and Gu, Fangda and He, Jiayuan and Lu, Yinghai and Shi, Yu},
+  title     = {Actions Speak Louder than Words: Trillion-Parameter Sequential Transducers for Generative Recommendations},
+  booktitle = {Proceedings of the 41st International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {235},
+  pages     = {58484--58509},
+  year      = {2024},
+  url       = {https://proceedings.mlr.press/v235/zhai24a.html}
+}
+
+@inproceedings{rajput2023recommender,
+  author    = {Rajput, Shashank and Mehta, Nikhil and Singh, Anima and Hulikal Keshavan, Raghunandan and Vu, Trung and Heldt, Lukasz and Hong, Lichan and Tay, Yi and Tran, Vinh and Samost, Jonah and Kula, Maciej and Chi, Ed and Sathiamoorthy, Maheswaran},
+  title     = {Recommender Systems with Generative Retrieval},
+  booktitle = {Advances in Neural Information Processing Systems 36 (NeurIPS)},
+  pages     = {10299--10315},
+  year      = {2023},
+  doi       = {10.52202/075280-0452}
+}
+
+@article{harper2015movielens,
+  author  = {Harper, F. Maxwell and Konstan, Joseph A.},
+  title   = {The {MovieLens} Datasets: History and Context},
+  journal = {ACM Transactions on Interactive Intelligent Systems},
+  volume  = {5},
+  number  = {4},
+  pages   = {19:1--19:19},
+  year    = {2015},
+  doi     = {10.1145/2827872}
+}
+
+@inproceedings{rendle2009bpr,
+  author    = {Rendle, Steffen and Freudenthaler, Christoph and Gantner, Zeno and Schmidt-Thieme, Lars},
+  title     = {{BPR}: {Bayesian} Personalized Ranking from Implicit Feedback},
+  booktitle = {Proceedings of the 25th Conference on Uncertainty in Artificial Intelligence (UAI)},
+  pages     = {452--461},
+  year      = {2009},
+  url       = {https://www.auai.org/uai2009/papers/UAI2009_0139_48141db02b9f0b02bc7158819ebfa2c7.pdf}
+}
+
+@misc{subbiah2024transformers,
+  author       = {Subbiah, Anushya and Aggarwal, Vikram},
+  title        = {Transformers in Music Recommendation},
+  howpublished = {Google Research Blog},
+  year         = {2024},
+  url          = {https://research.google/blog/transformers-in-music-recommendation/}
+}
+
+@inproceedings{ying2018graph,
+  author    = {Ying, Rex and He, Ruining and Chen, Kaifeng and Eksombatchai, Pong and Hamilton, William L. and Leskovec, Jure},
+  title     = {Graph Convolutional Neural Networks for Web-Scale Recommender Systems},
+  booktitle = {Proceedings of the 24th ACM SIGKDD International Conference on Knowledge Discovery \& Data Mining (KDD)},
+  pages     = {974--983},
+  year      = {2018},
+  doi       = {10.1145/3219819.3219890}
+}
+
+@misc{pancha2021searchsage,
+  author       = {Pancha, Nikil and Zhai, Andrew and Rosenberg, Chuck and Leskovec, Jure},
+  title        = {{SearchSage}: Learning Search Query Representations at {Pinterest}},
+  howpublished = {Pinterest Engineering Blog},
+  year         = {2021},
+  url          = {https://medium.com/pinterest-engineering/searchsage-learning-search-query-representations-at-pinterest-654f2bb887fc}
+}
+
+@misc{banerjee2021optimizing,
+  author       = {Banerjee, Somnath},
+  title        = {Optimizing {Pinterest} Shopping Recommendations for Purchases},
+  howpublished = {Talk at the Toronto Machine Learning Summit (TMLS)},
+  year         = {2021},
+  url          = {https://www.youtube.com/watch?v=9QuGdNTZOfQ}
+}
+
+@misc{chen2020multitask,
+  author       = {Chen, Haoyu and Silva, Pedro and Banerjee, Somnath},
+  title        = {Multi-task Learning for Related Products Recommendations at {Pinterest}},
+  howpublished = {Pinterest Engineering Blog},
+  year         = {2020},
+  url          = {https://medium.com/pinterest-engineering/multi-task-learning-for-related-products-recommendations-at-pinterest-62684f631c12}
+}
+
+@misc{kocaguneli2020multitask,
+  author       = {Kocaguneli, Ekrem and Badani, Dhruvil Deven and Shin, Sangmin},
+  title        = {Multi-task Learning and Calibration for Utility-based Home Feed Ranking},
+  howpublished = {Pinterest Engineering Blog},
+  year         = {2020},
+  url          = {https://medium.com/pinterest-engineering/multi-task-learning-and-calibration-for-utility-based-home-feed-ranking-64087a7bcbad}
+}
+
+@inproceedings{ma2018entire,
+  author    = {Ma, Xiao and Zhao, Liqin and Huang, Guan and Wang, Zhi and Hu, Zelin and Zhu, Xiaoqiang and Gai, Kun},
+  title     = {Entire Space Multi-Task Model: An Effective Approach for Estimating Post-Click Conversion Rate},
+  booktitle = {Proceedings of the 41st International ACM SIGIR Conference on Research \& Development in Information Retrieval (SIGIR)},
+  pages     = {1137--1140},
+  year      = {2018},
+  doi       = {10.1145/3209978.3210104}
+}
+
+@inproceedings{svenstrup2017hash,
+  author    = {Svenstrup, Dan and Hansen, Jonas Meinertz and Winther, Ole},
+  title     = {Hash Embeddings for Efficient Word Representations},
+  booktitle = {Advances in Neural Information Processing Systems 30 (NIPS 2017)},
+  pages     = {4928--4936},
+  year      = {2017},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2017/hash/f0f6ba4b5e0000340312d33c212c3ae8-Abstract.html}
+}
+
+@inproceedings{shi2020compositional,
+  author    = {Shi, Hao-Jun Michael and Mudigere, Dheevatsa and Naumov, Maxim and Yang, Jiyan},
+  title     = {Compositional Embeddings Using Complementary Partitions for Memory-Efficient Recommendation Systems},
+  booktitle = {Proceedings of the 26th ACM SIGKDD International Conference on Knowledge Discovery \& Data Mining (KDD)},
+  pages     = {165--175},
+  year      = {2020},
+  doi       = {10.1145/3394486.3403059}
+}
+
+@inproceedings{serra2017getting,
+  author    = {Serr{\`a}, Joan and Karatzoglou, Alexandros},
+  title     = {Getting Deep Recommenders Fit: {Bloom} Embeddings for Sparse Binary Input/Output Networks},
+  booktitle = {Proceedings of the Eleventh ACM Conference on Recommender Systems (RecSys)},
+  pages     = {279--287},
+  year      = {2017},
+  doi       = {10.1145/3109859.3109876}
+}
+
+@inproceedings{liu2022monolith,
+  author    = {Liu, Zhuoran and Zou, Leqi and Zou, Xuan and Wang, Caihua and Zhang, Biao and Tang, Da and Zhu, Bolin and Zhu, Yijie and Wu, Peng and Wang, Ke and Cheng, Youlong},
+  title     = {Monolith: Real Time Recommendation System with Collisionless Embedding Table},
+  booktitle = {Proceedings of the 5th Workshop on Online Recommender Systems and User Modeling (ORSUM), co-located with the 16th ACM Conference on Recommender Systems},
+  series    = {CEUR Workshop Proceedings},
+  volume    = {3303},
+  year      = {2022},
+  url       = {https://ceur-ws.org/Vol-3303/paper8.pdf}
+}
+
+@inproceedings{zhang2020model,
+  author    = {Zhang, Caojin and Liu, Yicun and Xie, Yuanpu and Ktena, Sofia Ira and Tejani, Alykhan and Gupta, Akshay and Myana, Pranay Kumar and Dilipkumar, Deepak and Paul, Suvadip and Ihara, Ikuhiro and Upadhyaya, Prasang and Huszar, Ferenc and Shi, Wenzhe},
+  title     = {Model Size Reduction Using Frequency Based Double Hashing for Recommender Systems},
+  booktitle = {Proceedings of the Fourteenth ACM Conference on Recommender Systems (RecSys)},
+  pages     = {521--526},
+  year      = {2020},
+  doi       = {10.1145/3383313.3412227}
+}
+
+@inproceedings{zhao2019recommending,
+  author    = {Zhao, Zhe and Hong, Lichan and Wei, Li and Chen, Jilin and Nath, Aniruddh and Andrews, Shawn and Kumthekar, Aditee and Sathiamoorthy, Maheswaran and Yi, Xinyang and Chi, Ed},
+  title     = {Recommending What Video to Watch Next: A Multitask Ranking System},
+  booktitle = {Proceedings of the 13th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {43--51},
+  year      = {2019},
+  doi       = {10.1145/3298689.3346997}
+}
+
+@inproceedings{craswell2008experimental,
+  author    = {Craswell, Nick and Zoeter, Onno and Taylor, Michael and Ramsey, Bill},
+  title     = {An Experimental Comparison of Click Position-Bias Models},
+  booktitle = {Proceedings of the International Conference on Web Search and Web Data Mining (WSDM)},
+  pages     = {87--94},
+  year      = {2008},
+  doi       = {10.1145/1341531.1341545}
+}
+
+@inproceedings{joachims2017unbiased,
+  author    = {Joachims, Thorsten and Swaminathan, Adith and Schnabel, Tobias},
+  title     = {Unbiased Learning-to-Rank with Biased Feedback},
+  booktitle = {Proceedings of the Tenth ACM International Conference on Web Search and Data Mining (WSDM)},
+  pages     = {781--789},
+  year      = {2017},
+  doi       = {10.1145/3018661.3018699}
+}
+
+@inproceedings{wang2018position,
+  author    = {Wang, Xuanhui and Golbandi, Nadav and Bendersky, Michael and Metzler, Donald and Najork, Marc},
+  title     = {Position Bias Estimation for Unbiased Learning to Rank in Personal Search},
+  booktitle = {Proceedings of the Eleventh ACM International Conference on Web Search and Data Mining (WSDM)},
+  pages     = {610--618},
+  year      = {2018},
+  doi       = {10.1145/3159652.3159732}
+}
+
+@inproceedings{agarwal2019estimating,
+  author    = {Agarwal, Aman and Zaitsev, Ivan and Wang, Xuanhui and Li, Cheng and Najork, Marc and Joachims, Thorsten},
+  title     = {Estimating Position Bias without Intrusive Interventions},
+  booktitle = {Proceedings of the Twelfth ACM International Conference on Web Search and Data Mining (WSDM)},
+  pages     = {474--482},
+  year      = {2019},
+  doi       = {10.1145/3289600.3291017}
+}
+
+@inproceedings{schnabel2016recommendations,
+  author    = {Schnabel, Tobias and Swaminathan, Adith and Singh, Ashudeep and Chandak, Navin and Joachims, Thorsten},
+  title     = {Recommendations as Treatments: Debiasing Learning and Evaluation},
+  booktitle = {Proceedings of the 33rd International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {48},
+  pages     = {1670--1679},
+  year      = {2016},
+  url       = {https://proceedings.mlr.press/v48/schnabel16.html}
+}
+
+@inproceedings{marlin2009collaborative,
+  author    = {Marlin, Benjamin M. and Zemel, Richard S.},
+  title     = {Collaborative Prediction and Ranking with Non-Random Missing Data},
+  booktitle = {Proceedings of the Third ACM Conference on Recommender Systems (RecSys)},
+  pages     = {5--12},
+  year      = {2009},
+  doi       = {10.1145/1639714.1639717}
+}
+
+@inproceedings{swaminathan2015self,
+  author    = {Swaminathan, Adith and Joachims, Thorsten},
+  title     = {The Self-Normalized Estimator for Counterfactual Learning},
+  booktitle = {Advances in Neural Information Processing Systems 28 (NIPS 2015)},
+  year      = {2015},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2015/hash/39027dfad5138c9ca0c474d71db915c3-Abstract.html}
+}
+
+@inproceedings{saito2020unbiased,
+  author    = {Saito, Yuta and Yaginuma, Suguru and Nishino, Yuta and Sakata, Hayato and Nakata, Kazuhide},
+  title     = {Unbiased Recommender Learning from Missing-Not-At-Random Implicit Feedback},
+  booktitle = {Proceedings of the 13th International Conference on Web Search and Data Mining (WSDM)},
+  pages     = {501--509},
+  year      = {2020},
+  doi       = {10.1145/3336191.3371783}
+}
+
+@article{chen2023bias,
+  author  = {Chen, Jiawei and Dong, Hande and Wang, Xiang and Feng, Fuli and Wang, Meng and He, Xiangnan},
+  title   = {Bias and Debias in Recommender System: A Survey and Future Directions},
+  journal = {ACM Transactions on Information Systems},
+  volume  = {41},
+  number  = {3},
+  pages   = {67:1--67:39},
+  year    = {2023},
+  doi     = {10.1145/3564284}
+}
+
+@inproceedings{jiang2019degenerate,
+  author    = {Jiang, Ray and Chiappa, Silvia and Lattimore, Tor and Gy{\"o}rgy, Andr{\'a}s and Kohli, Pushmeet},
+  title     = {Degenerate Feedback Loops in Recommender Systems},
+  booktitle = {Proceedings of the 2019 AAAI/ACM Conference on AI, Ethics, and Society (AIES)},
+  pages     = {383--390},
+  year      = {2019},
+  doi       = {10.1145/3306618.3314288}
+}
+
+@inproceedings{chaney2018algorithmic,
+  author    = {Chaney, Allison J. B. and Stewart, Brandon M. and Engelhardt, Barbara E.},
+  title     = {How Algorithmic Confounding in Recommendation Systems Increases Homogeneity and Decreases Utility},
+  booktitle = {Proceedings of the 12th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {224--232},
+  year      = {2018},
+  doi       = {10.1145/3240323.3240370}
+}
+
+@inproceedings{mansoury2020feedback,
+  author    = {Mansoury, Masoud and Abdollahpouri, Himan and Pechenizkiy, Mykola and Mobasher, Bamshad and Burke, Robin},
+  title     = {Feedback Loop and Bias Amplification in Recommender Systems},
+  booktitle = {Proceedings of the 29th ACM International Conference on Information \& Knowledge Management (CIKM)},
+  pages     = {2145--2148},
+  year      = {2020},
+  doi       = {10.1145/3340531.3412152}
+}
+
+@inproceedings{abdollahpouri2019managing,
+  author    = {Abdollahpouri, Himan and Burke, Robin and Mobasher, Bamshad},
+  title     = {Managing Popularity Bias in Recommender Systems with Personalized Re-Ranking},
+  booktitle = {Proceedings of the Thirty-Second International Florida Artificial Intelligence Research Society Conference (FLAIRS)},
+  pages     = {413--418},
+  publisher = {AAAI Press},
+  year      = {2019},
+  url       = {https://aaai.org/papers/413-flairs-2019-18199/}
+}
+
+@inproceedings{steck2018calibrated,
+  author    = {Steck, Harald},
+  title     = {Calibrated Recommendations},
+  booktitle = {Proceedings of the 12th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {154--162},
+  year      = {2018},
+  doi       = {10.1145/3240323.3240372}
+}
+
+@inproceedings{zhan2022deconfounding,
+  author    = {Zhan, Ruohan and Pei, Changhua and Su, Qiang and Wen, Jianfeng and Wang, Xueliang and Mu, Guanyu and Zheng, Dong and Jiang, Peng and Gai, Kun},
+  title     = {Deconfounding Duration Bias in Watch-Time Prediction for Video Recommendation},
+  booktitle = {Proceedings of the 28th ACM SIGKDD Conference on Knowledge Discovery and Data Mining (KDD)},
+  pages     = {4472--4481},
+  year      = {2022},
+  doi       = {10.1145/3534678.3539092}
+}
+
+@inproceedings{li2019multi,
+  author    = {Li, Chao and Liu, Zhiyuan and Wu, Mengmeng and Xu, Yuchi and Zhao, Huan and Huang, Pipei and Kang, Guoliang and Chen, Qiwei and Li, Wei and Lee, Dik Lun},
+  title     = {Multi-Interest Network with Dynamic Routing for Recommendation at {Tmall}},
+  booktitle = {Proceedings of the 28th ACM International Conference on Information and Knowledge Management (CIKM)},
+  pages     = {2615--2623},
+  year      = {2019},
+  doi       = {10.1145/3357384.3357814}
+}
+
+@inproceedings{cen2020controllable,
+  author    = {Cen, Yukuo and Zhang, Jianwei and Zou, Xu and Zhou, Chang and Yang, Hongxia and Tang, Jie},
+  title     = {Controllable Multi-Interest Framework for Recommendation},
+  booktitle = {Proceedings of the 26th ACM SIGKDD International Conference on Knowledge Discovery \& Data Mining (KDD)},
+  pages     = {2942--2951},
+  year      = {2020},
+  doi       = {10.1145/3394486.3403344}
+}
+
+@inproceedings{schein2002methods,
+  author    = {Schein, Andrew I. and Popescul, Alexandrin and Ungar, Lyle H. and Pennock, David M.},
+  title     = {Methods and Metrics for Cold-Start Recommendations},
+  booktitle = {Proceedings of the 25th Annual International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR)},
+  pages     = {253--260},
+  year      = {2002},
+  doi       = {10.1145/564376.564421}
+}
+
+@inproceedings{volkovs2017dropoutnet,
+  author    = {Volkovs, Maksims and Yu, Guangwei and Poutanen, Tomi},
+  title     = {{DropoutNet}: Addressing Cold Start in Recommender Systems},
+  booktitle = {Advances in Neural Information Processing Systems 30 (NIPS 2017)},
+  year      = {2017},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2017/hash/dbd22ba3bd0df8f385bdac3e9f8be207-Abstract.html}
+}
+
+@inproceedings{vartak2017meta,
+  author    = {Vartak, Manasi and Thiagarajan, Arvind and Miranda, Conrado and Bratman, Jeshua and Larochelle, Hugo},
+  title     = {A Meta-Learning Perspective on Cold-Start Recommendations for Items},
+  booktitle = {Advances in Neural Information Processing Systems 30 (NIPS 2017)},
+  year      = {2017},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2017/hash/51e6d6e679953c6311757004d8cbbba9-Abstract.html}
+}
+
+@inproceedings{lee2019melu,
+  author    = {Lee, Hoyeop and Im, Jinbae and Jang, Seongwon and Cho, Hyunsouk and Chung, Sehee},
+  title     = {{MeLU}: Meta-Learned User Preference Estimator for Cold-Start Recommendation},
+  booktitle = {Proceedings of the 25th ACM SIGKDD International Conference on Knowledge Discovery \& Data Mining (KDD)},
+  pages     = {1073--1082},
+  year      = {2019},
+  doi       = {10.1145/3292500.3330859}
+}
+
+@inproceedings{rashid2002getting,
+  author    = {Rashid, Al Mamunur and Albert, Istvan and Cosley, Dan and Lam, Shyong K. and McNee, Sean M. and Konstan, Joseph A. and Riedl, John},
+  title     = {Getting to Know You: Learning New User Preferences in Recommender Systems},
+  booktitle = {Proceedings of the 7th International Conference on Intelligent User Interfaces (IUI)},
+  pages     = {127--134},
+  year      = {2002},
+  doi       = {10.1145/502716.502737}
+}
+
+@inproceedings{ziegler2005improving,
+  author    = {Ziegler, Cai-Nicolas and McNee, Sean M. and Konstan, Joseph A. and Lausen, Georg},
+  title     = {Improving Recommendation Lists Through Topic Diversification},
+  booktitle = {Proceedings of the 14th International Conference on World Wide Web (WWW)},
+  pages     = {22--32},
+  year      = {2005},
+  doi       = {10.1145/1060745.1060754}
+}
+
+@article{zhou2010solving,
+  author  = {Zhou, Tao and Kuscsik, Zolt{\'a}n and Liu, Jian-Guo and Medo, Mat{\'u}{\v{s}} and Wakeling, Joseph Rushton and Zhang, Yi-Cheng},
+  title   = {Solving the Apparent Diversity-Accuracy Dilemma of Recommender Systems},
+  journal = {Proceedings of the National Academy of Sciences},
+  volume  = {107},
+  number  = {10},
+  pages   = {4511--4515},
+  year    = {2010},
+  doi     = {10.1073/pnas.1000488107}
+}
+
+@inproceedings{vargas2011rank,
+  author    = {Vargas, Sa{\'u}l and Castells, Pablo},
+  title     = {Rank and Relevance in Novelty and Diversity Metrics for Recommender Systems},
+  booktitle = {Proceedings of the Fifth ACM Conference on Recommender Systems (RecSys)},
+  pages     = {109--116},
+  year      = {2011},
+  doi       = {10.1145/2043932.2043955}
+}
+
+@inproceedings{ge2010beyond,
+  author    = {Ge, Mouzhi and Delgado-Battenfeld, Carla and Jannach, Dietmar},
+  title     = {Beyond Accuracy: Evaluating Recommender Systems by Coverage and Serendipity},
+  booktitle = {Proceedings of the Fourth ACM Conference on Recommender Systems (RecSys)},
+  pages     = {257--260},
+  year      = {2010},
+  doi       = {10.1145/1864708.1864761}
+}
+
+@article{kaminskas2016diversity,
+  author  = {Kaminskas, Marius and Bridge, Derek},
+  title   = {Diversity, Serendipity, Novelty, and Coverage: A Survey and Empirical Analysis of Beyond-Accuracy Objectives in Recommender Systems},
+  journal = {ACM Transactions on Interactive Intelligent Systems},
+  volume  = {7},
+  number  = {1},
+  pages   = {2:1--2:42},
+  year    = {2016},
+  doi     = {10.1145/2926720}
+}
+
+@inproceedings{mcnee2006being,
+  author    = {McNee, Sean M. and Riedl, John and Konstan, Joseph A.},
+  title     = {Being Accurate is Not Enough: How Accuracy Metrics Have Hurt Recommender Systems},
+  booktitle = {CHI '06 Extended Abstracts on Human Factors in Computing Systems (CHI EA)},
+  pages     = {1097--1101},
+  year      = {2006},
+  doi       = {10.1145/1125451.1125659}
+}
+
+@inproceedings{chen2018fast,
+  author    = {Chen, Laming and Zhang, Guoxin and Zhou, Hanning},
+  title     = {Fast Greedy {MAP} Inference for Determinantal Point Process to Improve Recommendation Diversity},
+  booktitle = {Advances in Neural Information Processing Systems 31 (NeurIPS)},
+  year      = {2018},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2018/hash/dbbf603ff0e99629dda5d75b6f75f966-Abstract.html}
+}
+
+@inproceedings{wilhelm2018practical,
+  author    = {Wilhelm, Mark and Ramanathan, Ajith and Bonomo, Alexander and Jain, Sagar and Chi, Ed H. and Gillenwater, Jennifer},
+  title     = {Practical Diversified Recommendations on {YouTube} with Determinantal Point Processes},
+  booktitle = {Proceedings of the 27th ACM International Conference on Information and Knowledge Management (CIKM)},
+  pages     = {2165--2173},
+  year      = {2018},
+  doi       = {10.1145/3269206.3272018}
 }
 
 % ---------------------------------------------------------------- data systems and MLOps
@@ -10102,4 +10682,144 @@
   howpublished = {KEDA documentation},
   url          = {https://keda.sh/docs/latest/concepts/},
   note         = {Accessed 1 November 2026}
+}
+
+% Bloom filters and their variants, a count-min sketch, feature-hashing documentation, and Medium's use and later
+% removal of Bloom filters (chapter recsys-advanced); checked 2026-11-03 against Crossref, the publishers' pages,
+% the authors' copies, the official documentation (Redis 8, PySpark 4.3.0, scikit-learn 1.9.1) and the pages
+% themselves. The Bloom (1970) paper itself is bloom1970space above.
+
+@article{broder2004network,
+  author  = {Broder, Andrei and Mitzenmacher, Michael},
+  title   = {Network Applications of {Bloom} Filters: A Survey},
+  journal = {Internet Mathematics},
+  volume  = {1},
+  number  = {4},
+  pages   = {485--509},
+  year    = {2004},
+  doi     = {10.1080/15427951.2004.10129096}
+}
+
+@article{fan2000summary,
+  author  = {Fan, Li and Cao, Pei and Almeida, Jussara and Broder, Andrei Z.},
+  title   = {Summary Cache: A Scalable Wide-Area {Web} Cache Sharing Protocol},
+  journal = {IEEE/ACM Transactions on Networking},
+  volume  = {8},
+  number  = {3},
+  pages   = {281--293},
+  year    = {2000},
+  doi     = {10.1109/90.851975}
+}
+
+@article{kirsch2008less,
+  author  = {Kirsch, Adam and Mitzenmacher, Michael},
+  title   = {Less Hashing, Same Performance: Building a Better {Bloom} Filter},
+  journal = {Random Structures \& Algorithms},
+  volume  = {33},
+  number  = {2},
+  pages   = {187--218},
+  year    = {2008},
+  doi     = {10.1002/rsa.20208}
+}
+
+@article{bose2008false,
+  author  = {Bose, Prosenjit and Guo, Hua and Kranakis, Evangelos and Maheshwari, Anil and Morin, Pat and Morrison, Jason and Smid, Michiel and Tang, Yihui},
+  title   = {On the False-Positive Rate of {Bloom} Filters},
+  journal = {Information Processing Letters},
+  volume  = {108},
+  number  = {4},
+  pages   = {210--213},
+  year    = {2008},
+  doi     = {10.1016/j.ipl.2008.05.018}
+}
+
+@article{christensen2010new,
+  author  = {Christensen, Ken and Roginsky, Allen and Jimeno, Miguel},
+  title   = {A New Analysis of the False Positive Rate of a {Bloom} Filter},
+  journal = {Information Processing Letters},
+  volume  = {110},
+  number  = {21},
+  pages   = {944--949},
+  year    = {2010},
+  doi     = {10.1016/j.ipl.2010.07.024}
+}
+
+@article{almeida2007scalable,
+  author  = {Almeida, Paulo S{\'e}rgio and Baquero, Carlos and Pregui{\c{c}}a, Nuno and Hutchison, David},
+  title   = {Scalable {Bloom} Filters},
+  journal = {Information Processing Letters},
+  volume  = {101},
+  number  = {6},
+  pages   = {255--261},
+  year    = {2007},
+  doi     = {10.1016/j.ipl.2006.10.007}
+}
+
+@inproceedings{fan2014cuckoo,
+  author    = {Fan, Bin and Andersen, David G. and Kaminsky, Michael and Mitzenmacher, Michael D.},
+  title     = {Cuckoo Filter: Practically Better Than {Bloom}},
+  booktitle = {Proceedings of the 10th ACM International Conference on Emerging Networking Experiments and Technologies (CoNEXT)},
+  pages     = {75--88},
+  year      = {2014},
+  doi       = {10.1145/2674005.2674994}
+}
+
+@article{cormode2005improved,
+  author  = {Cormode, Graham and Muthukrishnan, S.},
+  title   = {An Improved Data Stream Summary: The Count-Min Sketch and Its Applications},
+  journal = {Journal of Algorithms},
+  volume  = {55},
+  number  = {1},
+  pages   = {58--75},
+  year    = {2005},
+  doi     = {10.1016/j.jalgor.2003.12.001}
+}
+
+@misc{talbot2015bloom,
+  author       = {Talbot, Jamie},
+  title        = {What Are {Bloom} Filters?},
+  howpublished = {The Medium Blog},
+  year         = {2015},
+  url          = {https://medium.com/blog/what-are-bloom-filters-1ec2a50c68ff}
+}
+
+@misc{montaud2025engineering,
+  author       = {Montaud, Raphael},
+  title        = {Engineering Stories behind the {Medium} Daily Digest Algorithm: Part 2},
+  howpublished = {Medium Engineering},
+  year         = {2025},
+  url          = {https://medium.engineering/engineering-stories-behind-the-medium-daily-digest-algorithm-part-2-c977ad0b134f}
+}
+
+@misc{hurst2023bloom,
+  author       = {Hurst, Thomas},
+  title        = {{Bloom} Filter Calculator},
+  howpublished = {hur.st},
+  year         = {2023},
+  url          = {https://hur.st/bloomfilter/}
+}
+
+@misc{redis2026bloom,
+  author       = {{Redis}},
+  title        = {{Bloom} Filter},
+  howpublished = {Redis Docs},
+  year         = {2026},
+  url          = {https://redis.io/docs/latest/develop/data-types/probabilistic/bloom-filter/},
+  note         = {Accessed 3 November 2026}
+}
+
+@misc{spark2026hashingtf,
+  author       = {{Apache Software Foundation}},
+  title        = {{HashingTF}},
+  howpublished = {PySpark 4.3.0 Documentation},
+  year         = {2026},
+  url          = {https://spark.apache.org/docs/4.3.0/api/python/reference/api/pyspark.ml.feature.HashingTF.html}
+}
+
+@misc{sklearn2026featurehasher,
+  author       = {{scikit-learn developers}},
+  title        = {{FeatureHasher}},
+  howpublished = {scikit-learn 1.9.1 Documentation},
+  year         = {2026},
+  url          = {https://scikit-learn.org/1.9/modules/generated/sklearn.feature_extraction.FeatureHasher.html}
 }
