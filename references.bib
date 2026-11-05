@@ -8034,31 +8034,37 @@
 }
 
 @inproceedings{cheng2016widedeep,
-  author    = {Cheng, Heng-Tze and others},
+  author    = {Cheng, Heng-Tze and Koc, Levent and Harmsen, Jeremiah and Shaked, Tal and Chandra, Tushar and Aradhye, Hrishi and Anderson, Glen and Corrado, Greg and Chai, Wei and Ispir, Mustafa and Anil, Rohan and Haque, Zakaria and Hong, Lichan and Jain, Vihan and Liu, Xiaobing and Shah, Hemal},
   title     = {Wide \& Deep Learning for Recommender Systems},
-  booktitle = {Proceedings of the Workshop on Deep Learning for Recommender Systems (DLRS)},
-  year      = {2016}
+  booktitle = {Proceedings of the 1st Workshop on Deep Learning for Recommender Systems (DLRS)},
+  pages     = {7--10},
+  year      = {2016},
+  doi       = {10.1145/2988450.2988454}
 }
 
 @inproceedings{wang2017dcn,
   author    = {Wang, Ruoxi and Fu, Bin and Fu, Gang and Wang, Mingliang},
   title     = {Deep \& Cross Network for Ad Click Predictions},
-  booktitle = {Proceedings of the ADKDD Workshop},
-  year      = {2017}
+  booktitle = {Proceedings of the ADKDD'17},
+  pages     = {1--7},
+  year      = {2017},
+  doi       = {10.1145/3124749.3124754}
 }
 
 @inproceedings{wang2021dcnv2,
   author    = {Wang, Ruoxi and Shivanna, Rakesh and Cheng, Derek and Jain, Sagar and Lin, Dong and Hong, Lichan and Chi, Ed},
   title     = {{DCN V2}: Improved Deep \& Cross Network and Practical Lessons for Web-scale Learning to Rank Systems},
-  booktitle = {Proceedings of the Web Conference (WWW)},
-  year      = {2021}
+  booktitle = {Proceedings of the Web Conference 2021 (WWW)},
+  pages     = {1785--1797},
+  year      = {2021},
+  doi       = {10.1145/3442381.3450078}
 }
 
 @misc{naumov2019dlrm,
-  author = {Naumov, Maxim and others},
-  title  = {Deep Learning Recommendation Model for Personalization and Recommendation Systems},
-  year   = {2019},
-  eprint = {1906.00091},
+  author        = {Naumov, Maxim and Mudigere, Dheevatsa and Shi, Hao-Jun Michael and Huang, Jianyu and Sundaraman, Narayanan and Park, Jongsoo and Wang, Xiaodong and Gupta, Udit and Wu, Carole-Jean and Azzolini, Alisson G. and Dzhulgakov, Dmytro and Mallevich, Andrey and Cherniavskii, Ilia and Lu, Yinghai and Krishnamoorthi, Raghuraman and Yu, Ansha and Kondratenko, Volodymyr and Pereira, Stephanie and Chen, Xianjie and Chen, Wenlin and Rao, Vijay and Jia, Bill and Xiong, Liang and Smelyanskiy, Misha},
+  title         = {Deep Learning Recommendation Model for Personalization and Recommendation Systems},
+  year          = {2019},
+  eprint        = {1906.00091},
   archivePrefix = {arXiv}
 }
 
@@ -8074,14 +8080,17 @@
   title       = {From {RankNet} to {LambdaRank} to {LambdaMART}: An Overview},
   institution = {Microsoft Research},
   number      = {MSR-TR-2010-82},
-  year        = {2010}
+  year        = {2010},
+  url         = {https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/MSR-TR-2010-82.pdf}
 }
 
 @inproceedings{cao2007listnet,
   author    = {Cao, Zhe and Qin, Tao and Liu, Tie-Yan and Tsai, Ming-Feng and Li, Hang},
   title     = {Learning to Rank: From Pairwise Approach to Listwise Approach},
-  booktitle = {Proceedings of ICML},
-  year      = {2007}
+  booktitle = {Proceedings of the 24th International Conference on Machine Learning (ICML)},
+  pages     = {129--136},
+  year      = {2007},
+  doi       = {10.1145/1273496.1273513}
 }
 
 @article{jarvelin2002ndcg,
@@ -8124,6 +8133,137 @@
   pages     = {1097--1105},
   year      = {2014},
   doi       = {10.1145/2623330.2623634}
+}
+
+% Ranking, CTR models and learning to rank (chapter recsys-ranking); checked 2026-11-03 against
+% Crossref, the papers themselves (author, arXiv, Microsoft Research, NeurIPS, PMLR, ICML, IJCAI
+% and Google Research copies), OpenAlex where Crossref had gaps, and the official documentation,
+% repositories and blog cited. wang2013theoretical follows the printed PDF's six authors and the
+% PMLR title; burges2006learning is dated by its MIT Press proceedings. covington2016youtube,
+% cheng2016widedeep, wang2017dcn, wang2021dcnv2, naumov2019dlrm, burges2010lambdamart and
+% cao2007listnet above were completed at the same time.
+
+@inproceedings{rendle2010factorization,
+  author    = {Rendle, Steffen},
+  title     = {Factorization Machines},
+  booktitle = {Proceedings of the 10th IEEE International Conference on Data Mining (ICDM)},
+  pages     = {995--1000},
+  year      = {2010},
+  doi       = {10.1109/ICDM.2010.127}
+}
+
+@inproceedings{juan2016field,
+  author    = {Juan, Yuchin and Zhuang, Yong and Chin, Wei-Sheng and Lin, Chih-Jen},
+  title     = {Field-aware Factorization Machines for {CTR} Prediction},
+  booktitle = {Proceedings of the 10th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {43--50},
+  year      = {2016},
+  doi       = {10.1145/2959100.2959134}
+}
+
+@inproceedings{guo2017deepfm,
+  author    = {Guo, Huifeng and Tang, Ruiming and Ye, Yunming and Li, Zhenguo and He, Xiuqiang},
+  title     = {{DeepFM}: A Factorization-Machine based Neural Network for {CTR} Prediction},
+  booktitle = {Proceedings of the Twenty-Sixth International Joint Conference on Artificial Intelligence (IJCAI)},
+  pages     = {1725--1731},
+  year      = {2017},
+  doi       = {10.24963/ijcai.2017/239}
+}
+
+@inproceedings{zhou2018deep,
+  author    = {Zhou, Guorui and Zhu, Xiaoqiang and Song, Chenru and Fan, Ying and Zhu, Han and Ma, Xiao and Yan, Yanghui and Jin, Junqi and Li, Han and Gai, Kun},
+  title     = {Deep Interest Network for Click-Through Rate Prediction},
+  booktitle = {Proceedings of the 24th ACM SIGKDD International Conference on Knowledge Discovery \& Data Mining (KDD)},
+  pages     = {1059--1068},
+  year      = {2018},
+  doi       = {10.1145/3219819.3219823}
+}
+
+@inproceedings{zhao2019recommending,
+  author    = {Zhao, Zhe and Hong, Lichan and Wei, Li and Chen, Jilin and Nath, Aniruddh and Andrews, Shawn and Kumthekar, Aditee and Sathiamoorthy, Maheswaran and Yi, Xinyang and Chi, Ed},
+  title     = {Recommending What Video to Watch Next: A Multitask Ranking System},
+  booktitle = {Proceedings of the 13th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {43--51},
+  year      = {2019},
+  doi       = {10.1145/3298689.3346997}
+}
+
+@article{caruana1997multitask,
+  author  = {Caruana, Rich},
+  title   = {Multitask Learning},
+  journal = {Machine Learning},
+  volume  = {28},
+  number  = {1},
+  pages   = {41--75},
+  year    = {1997},
+  doi     = {10.1023/A:1007379606734}
+}
+
+@inproceedings{ma2018modeling,
+  author    = {Ma, Jiaqi and Zhao, Zhe and Yi, Xinyang and Chen, Jilin and Hong, Lichan and Chi, Ed H.},
+  title     = {Modeling Task Relationships in Multi-task Learning with Multi-gate Mixture-of-Experts},
+  booktitle = {Proceedings of the 24th ACM SIGKDD International Conference on Knowledge Discovery \& Data Mining (KDD)},
+  pages     = {1930--1939},
+  year      = {2018},
+  doi       = {10.1145/3219819.3220007}
+}
+
+@inproceedings{tang2020progressive,
+  author    = {Tang, Hongyan and Liu, Junning and Zhao, Ming and Gong, Xudong},
+  title     = {Progressive Layered Extraction ({PLE}): A Novel Multi-Task Learning ({MTL}) Model for Personalized Recommendations},
+  booktitle = {Proceedings of the 14th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {269--278},
+  year      = {2020},
+  doi       = {10.1145/3383313.3412236}
+}
+
+@inproceedings{joachims2017unbiased,
+  author    = {Joachims, Thorsten and Swaminathan, Adith and Schnabel, Tobias},
+  title     = {Unbiased Learning-to-Rank with Biased Feedback},
+  booktitle = {Proceedings of the Tenth ACM International Conference on Web Search and Data Mining (WSDM)},
+  pages     = {781--789},
+  year      = {2017},
+  doi       = {10.1145/3018661.3018699}
+}
+
+@inproceedings{guo2019pal,
+  author    = {Guo, Huifeng and Yu, Jinkai and Liu, Qing and Tang, Ruiming and Zhang, Yuzhou},
+  title     = {{PAL}: A Position-bias Aware Learning Framework for {CTR} Prediction in Live Recommender Systems},
+  booktitle = {Proceedings of the 13th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {452--456},
+  year      = {2019},
+  doi       = {10.1145/3298689.3347033}
+}
+
+@inproceedings{ktena2019addressing,
+  author    = {Ktena, Sofia Ira and Tejani, Alykhan and Theis, Lucas and Myana, Pranay Kumar and Dilipkumar, Deepak and Husz{\'a}r, Ferenc and Yoo, Steven and Shi, Wenzhe},
+  title     = {Addressing Delayed Feedback for Continuous Training with Neural Networks in {CTR} Prediction},
+  booktitle = {Proceedings of the 13th ACM Conference on Recommender Systems (RecSys)},
+  pages     = {187--195},
+  year      = {2019},
+  doi       = {10.1145/3298689.3347002}
+}
+
+@article{edelman2007internet,
+  author    = {Edelman, Benjamin and Ostrovsky, Michael and Schwarz, Michael},
+  title     = {Internet Advertising and the Generalized Second-Price Auction: Selling Billions of Dollars Worth of Keywords},
+  journal   = {American Economic Review},
+  volume    = {97},
+  number    = {1},
+  pages     = {242--259},
+  year      = {2007},
+  doi       = {10.1257/aer.97.1.242}
+}
+
+@article{varian2007position,
+  author    = {Varian, Hal R.},
+  title     = {Position Auctions},
+  journal   = {International Journal of Industrial Organization},
+  volume    = {25},
+  number    = {6},
+  pages     = {1163--1178},
+  year      = {2007},
+  doi       = {10.1016/j.ijindorg.2006.10.002}
 }
 
 % Latent semantic analysis (chapter dim-reduction); checked 2026-10-28 against Crossref. The DOI's
@@ -8872,6 +9012,181 @@
   volume    = {3303},
   year      = {2022},
   url       = {https://ceur-ws.org/Vol-3303/paper8.pdf}
+}
+
+@misc{vorotilov2023scaling,
+  author       = {Vorotilov, Vladislav and Shugaepov, Ilnur},
+  title        = {Scaling the {Instagram} Explore Recommendations System},
+  howpublished = {Engineering at Meta blog},
+  year         = {2023},
+  url          = {https://engineering.fb.com/2023/08/09/ml-applications/scaling-instagram-explore-recommendations-system/}
+}
+
+@inproceedings{burges2005learning,
+  author    = {Burges, Chris and Shaked, Tal and Renshaw, Erin and Lazier, Ari and Deeds, Matt and Hamilton, Nicole and Hullender, Greg},
+  title     = {Learning to Rank using Gradient Descent},
+  booktitle = {Proceedings of the 22nd International Conference on Machine Learning (ICML)},
+  pages     = {89--96},
+  year      = {2005},
+  doi       = {10.1145/1102351.1102363}
+}
+
+@inproceedings{burges2006learning,
+  author    = {Burges, Christopher J. C. and Ragno, Robert and Le, Quoc Viet},
+  title     = {Learning to Rank with Nonsmooth Cost Functions},
+  booktitle = {Advances in Neural Information Processing Systems 19 (NIPS 2006)},
+  publisher = {MIT Press},
+  pages     = {193--200},
+  year      = {2007},
+  doi       = {10.7551/mitpress/7503.003.0029}
+}
+
+@article{wu2010adapting,
+  author  = {Wu, Qiang and Burges, Christopher J. C. and Svore, Krysta M. and Gao, Jianfeng},
+  title   = {Adapting Boosting for Information Retrieval Measures},
+  journal = {Information Retrieval},
+  volume  = {13},
+  number  = {3},
+  pages   = {254--270},
+  year    = {2010},
+  doi     = {10.1007/s10791-009-9112-1}
+}
+
+@inproceedings{donmez2009local,
+  author    = {Donmez, Pinar and Svore, Krysta M. and Burges, Christopher J. C.},
+  title     = {On the Local Optimality of {LambdaRank}},
+  booktitle = {Proceedings of the 32nd International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR)},
+  pages     = {460--467},
+  year      = {2009},
+  doi       = {10.1145/1571941.1572021}
+}
+
+@inproceedings{wang2018lambdaloss,
+  author    = {Wang, Xuanhui and Li, Cheng and Golbandi, Nadav and Bendersky, Michael and Najork, Marc},
+  title     = {The {LambdaLoss} Framework for Ranking Metric Optimization},
+  booktitle = {Proceedings of the 27th ACM International Conference on Information and Knowledge Management (CIKM)},
+  pages     = {1313--1322},
+  year      = {2018},
+  doi       = {10.1145/3269206.3271784}
+}
+
+@inproceedings{xia2008listwise,
+  author    = {Xia, Fen and Liu, Tie-Yan and Wang, Jue and Zhang, Wensheng and Li, Hang},
+  title     = {Listwise Approach to Learning to Rank: Theory and Algorithm},
+  booktitle = {Proceedings of the 25th International Conference on Machine Learning (ICML)},
+  pages     = {1192--1199},
+  year      = {2008},
+  doi       = {10.1145/1390156.1390306}
+}
+
+@article{liu2009learning,
+  author  = {Liu, Tie-Yan},
+  title   = {Learning to Rank for Information Retrieval},
+  journal = {Foundations and Trends in Information Retrieval},
+  volume  = {3},
+  number  = {3},
+  pages   = {225--331},
+  year    = {2009},
+  doi     = {10.1561/1500000016}
+}
+
+@inproceedings{joachims2002optimizing,
+  author    = {Joachims, Thorsten},
+  title     = {Optimizing Search Engines Using Clickthrough Data},
+  booktitle = {Proceedings of the Eighth ACM SIGKDD International Conference on Knowledge Discovery and Data Mining (KDD)},
+  pages     = {133--142},
+  year      = {2002},
+  doi       = {10.1145/775047.775067}
+}
+
+@article{freund2003efficient,
+  author  = {Freund, Yoav and Iyer, Raj and Schapire, Robert E. and Singer, Yoram},
+  title   = {An Efficient Boosting Algorithm for Combining Preferences},
+  journal = {Journal of Machine Learning Research},
+  volume  = {4},
+  pages   = {933--969},
+  year    = {2003},
+  url     = {https://www.jmlr.org/papers/v4/freund03a.html}
+}
+
+@inproceedings{taylor2008softrank,
+  author    = {Taylor, Michael and Guiver, John and Robertson, Stephen and Minka, Tom},
+  title     = {{SoftRank}: Optimizing Non-Smooth Rank Metrics},
+  booktitle = {Proceedings of the International Conference on Web Search and Web Data Mining (WSDM)},
+  pages     = {77--86},
+  year      = {2008},
+  doi       = {10.1145/1341531.1341544}
+}
+
+@inproceedings{xu2007adarank,
+  author    = {Xu, Jun and Li, Hang},
+  title     = {{AdaRank}: A Boosting Algorithm for Information Retrieval},
+  booktitle = {Proceedings of the 30th Annual International ACM SIGIR Conference on Research and Development in Information Retrieval (SIGIR)},
+  pages     = {391--398},
+  year      = {2007},
+  doi       = {10.1145/1277741.1277809}
+}
+
+@inproceedings{chapelle2011yahoo,
+  author    = {Chapelle, Olivier and Chang, Yi},
+  title     = {Yahoo! Learning to Rank Challenge Overview},
+  booktitle = {Proceedings of the Learning to Rank Challenge},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {14},
+  pages     = {1--24},
+  year      = {2011},
+  url       = {https://proceedings.mlr.press/v14/chapelle11a.html}
+}
+
+@inproceedings{qin2021neural,
+  author    = {Qin, Zhen and Yan, Le and Zhuang, Honglei and Tay, Yi and Pasumarthi, Rama Kumar and Wang, Xuanhui and Bendersky, Michael and Najork, Marc},
+  title     = {Are Neural Rankers still Outperformed by Gradient Boosted Decision Trees?},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2021},
+  url       = {https://openreview.net/forum?id=Ut1vF_q_vC}
+}
+
+@inproceedings{wang2013theoretical,
+  author    = {Wang, Yining and Wang, Liwei and Li, Yuanzhi and He, Di and Chen, Wei and Liu, Tie-Yan},
+  title     = {A Theoretical Analysis of {NDCG} Type Ranking Measures},
+  booktitle = {Proceedings of the 26th Annual Conference on Learning Theory (COLT)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {30},
+  pages     = {25--54},
+  year      = {2013},
+  url       = {https://proceedings.mlr.press/v30/Wang13.html}
+}
+
+@misc{lightgbm2026docs,
+  author       = {{LightGBM developers}},
+  title        = {Parameters and the {LGBMRanker} {API}},
+  howpublished = {LightGBM 4.7.0 documentation},
+  url          = {https://lightgbm.readthedocs.io/en/stable/Parameters.html},
+  note         = {Accessed 3 November 2026}
+}
+
+@misc{xgboost2026docs,
+  author       = {{XGBoost developers}},
+  title        = {Learning to Rank},
+  howpublished = {XGBoost 3.4.1 documentation},
+  url          = {https://xgboost.readthedocs.io/en/stable/tutorials/learning_to_rank.html},
+  note         = {Accessed 3 November 2026}
+}
+
+@misc{catboost2026docs,
+  author       = {{CatBoost developers}},
+  title        = {Ranking: Objectives and Metrics},
+  howpublished = {CatBoost 1.2.10 documentation},
+  url          = {https://catboost.ai/docs/en/concepts/loss-functions-ranking},
+  note         = {Accessed 3 November 2026}
+}
+
+@misc{torchrec2026,
+  author       = {{TorchRec developers}},
+  title        = {{TorchRec} 1.9.2: Modules {crossnet} and Models {dlrm}},
+  howpublished = {GitHub repository meta-pytorch/torchrec},
+  url          = {https://github.com/meta-pytorch/torchrec},
+  note         = {Source files torchrec/modules/crossnet.py and torchrec/models/dlrm.py; accessed 3 November 2026}
 }
 
 @inproceedings{wang2011cascade,

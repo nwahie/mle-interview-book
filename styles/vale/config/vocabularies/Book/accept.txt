@@ -626,3 +626,16 @@ Hu
 Koren
 Volinsky
 nnz
+CTRs
+[Uu]nclicked
+Criteo
+[Mm]isordered
+FFMs
+[Mm]ispredicted
+Tencent('s)?
+Rendle
+Hadamard
+Avazu
+Notepad
+[Dd]ebiasing
+[Uu]ndiscounted
