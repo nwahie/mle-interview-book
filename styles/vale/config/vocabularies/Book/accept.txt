@@ -690,3 +690,17 @@ Madhavan
 Chellapilla
 Patarasuk
 Taha
+Chebyshev('s)?
+Moivre
+Lindeberg
+lognormal
+CLT's
+Esseen
+Fieller('s)?
+Gosset('s)?
+Jerzy
+frequentist
+BCa
+Slutsky('s)?
+Hesterberg
+intraclass
