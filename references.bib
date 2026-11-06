@@ -7506,11 +7506,12 @@
 }
 
 @misc{chen2023speculative,
-  author = {Chen, Charlie and Borgeaud, Sebastian and Irving, Geoffrey and Lespiau, Jean-Baptiste and Sifre, Laurent and Jumper, John},
-  title  = {Accelerating Large Language Model Decoding with Speculative Sampling},
-  year   = {2023},
-  eprint = {2302.01318},
-  archivePrefix = {arXiv}
+  author        = {Chen, Charlie and Borgeaud, Sebastian and Irving, Geoffrey and Lespiau, Jean-Baptiste and Sifre, Laurent and Jumper, John},
+  title         = {Accelerating Large Language Model Decoding with Speculative Sampling},
+  year          = {2023},
+  eprint        = {2302.01318},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2302.01318}
 }
 
 @inproceedings{rajbhandari2020zero,
@@ -8409,6 +8410,489 @@
   booktitle = {International Conference on Learning Representations (ICLR)},
   year      = {2020},
   url       = {https://openreview.net/forum?id=r1xMH1BtvB}
+}
+
+% Serving LLMs: FlashAttention and its successors, continuous batching, chunked prefill, disaggregation,
+% prefix caching, speculative decoding, quantization (LLM.int8(), SmoothQuant, GPTQ/OPTQ, AWQ, KIVI, rotations),
+% pruning, distillation, mixture of experts, and the engines and formats of 2026 (chapter efficient-inference);
+% checked 2026-11-05 against Crossref, the proceedings pages (NeurIPS, PMLR, ICLR, MLSys, USENIX, ACL Anthology,
+% IEEE via Crossref), arXiv, the papers themselves in their published versions, the talks' and posts' own pages
+% (the Internet Archive for one post whose domain no longer resolves), and the projects' official documentation,
+% repositories and release notes (accessed 5 November 2026). GPTQ appears at ICLR 2023 under the title OPTQ;
+% EAGLE-3's pages follow the NeurIPS proceedings site (Crossref gives others for the same DOI); FlashAttention-4's
+% MLSys byline omits one arXiv author; jiang2024mixtral's compound surnames follow the paper's byline order.
+% chen2023speculative above was completed (its arXiv URL) at the same time.
+
+@inproceedings{dao2024flashattention2,
+  author    = {Dao, Tri},
+  title     = {{FlashAttention-2}: Faster Attention with Better Parallelism and Work Partitioning},
+  booktitle = {The Twelfth International Conference on Learning Representations (ICLR 2024)},
+  pages     = {35549--35562},
+  year      = {2024},
+  url       = {https://proceedings.iclr.cc/paper_files/paper/2024/hash/98ed250b203d1ac6b24bbcf263e3d4a7-Abstract-Conference.html}
+}
+
+@inproceedings{shah2024flashattention3,
+  author    = {Shah, Jay and Bikshandi, Ganesh and Zhang, Ying and Thakkar, Vijay and Ramani, Pradeep and Dao, Tri},
+  title     = {{FlashAttention-3}: Fast and Accurate Attention with Asynchrony and Low-precision},
+  booktitle = {Advances in Neural Information Processing Systems 37 (NeurIPS 2024)},
+  pages     = {68658--68685},
+  year      = {2024},
+  doi       = {10.52202/079017-2193}
+}
+
+@inproceedings{zadouri2026flashattention4,
+  author    = {Zadouri, Ted and Hoehnerbach, Markus and Shah, Jay and Thakkar, Vijay and Dao, Tri},
+  title     = {{FlashAttention-4}: Algorithm and Kernel Pipelining Co-Design for Asymmetric Hardware Scaling},
+  booktitle = {Proceedings of Machine Learning and Systems 8 (MLSys 2026)},
+  pages     = {912--926},
+  year      = {2026},
+  url       = {https://proceedings.mlsys.org/paper_files/paper/2026/hash/ae8b0b5838ba510daff1198474e7b984-Abstract-Conference.html}
+}
+
+@misc{dao2023flashdecoding,
+  author       = {Dao, Tri and Haziza, Daniel and Massa, Francisco and Sizov, Grigory},
+  title        = {{Flash-Decoding} for Long-Context Inference},
+  howpublished = {Stanford CRFM blog},
+  year         = {2023},
+  url          = {https://crfm.stanford.edu/2023/10/12/flashdecoding.html},
+  note         = {Posted 12 October 2023. Accessed 5 November 2026}
+}
+
+@misc{milakov2018online,
+  author        = {Milakov, Maxim and Gimelshein, Natalia},
+  title         = {Online Normalizer Calculation for Softmax},
+  year          = {2018},
+  eprint        = {1805.02867},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1805.02867}
+}
+
+@inproceedings{yu2022orca,
+  author    = {Yu, Gyeong-In and Jeong, Joo Seong and Kim, Geon-Woo and Kim, Soojeong and Chun, Byung-Gon},
+  title     = {{Orca}: A Distributed Serving System for {Transformer-Based} Generative Models},
+  booktitle = {16th USENIX Symposium on Operating Systems Design and Implementation (OSDI 22)},
+  pages     = {521--538},
+  year      = {2022},
+  url       = {https://www.usenix.org/conference/osdi22/presentation/yu}
+}
+
+@inproceedings{agrawal2024sarathiserve,
+  author    = {Agrawal, Amey and Kedia, Nitin and Panwar, Ashish and Mohan, Jayashree and Kwatra, Nipun and Gulavani, Bhargav and Tumanov, Alexey and Ramjee, Ramachandran},
+  title     = {Taming Throughput-Latency Tradeoff in {LLM} Inference with {Sarathi-Serve}},
+  booktitle = {18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24)},
+  pages     = {117--134},
+  year      = {2024},
+  url       = {https://www.usenix.org/conference/osdi24/presentation/agrawal}
+}
+
+@inproceedings{zhong2024distserve,
+  author    = {Zhong, Yinmin and Liu, Shengyu and Chen, Junda and Hu, Jianbo and Zhu, Yibo and Liu, Xuanzhe and Jin, Xin and Zhang, Hao},
+  title     = {{DistServe}: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving},
+  booktitle = {18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24)},
+  pages     = {193--210},
+  year      = {2024},
+  url       = {https://www.usenix.org/conference/osdi24/presentation/zhong-yinmin}
+}
+
+@inproceedings{patel2024splitwise,
+  author    = {Patel, Pratyush and Choukse, Esha and Zhang, Chaojie and Shah, Aashaka and Goiri, {\'I}{\~n}igo and Maleki, Saeed and Bianchini, Ricardo},
+  title     = {{Splitwise}: Efficient Generative {LLM} Inference Using Phase Splitting},
+  booktitle = {2024 ACM/IEEE 51st Annual International Symposium on Computer Architecture (ISCA)},
+  pages     = {118--132},
+  year      = {2024},
+  doi       = {10.1109/ISCA59077.2024.00019}
+}
+
+@inproceedings{zheng2024sglang,
+  author    = {Zheng, Lianmin and Yin, Liangsheng and Xie, Zhiqiang and Sun, Chuyue and Huang, Jeff and Yu, Cody Hao and Cao, Shiyi and Kozyrakis, Christos and Stoica, Ion and Gonzalez, Joseph E. and Barrett, Clark and Sheng, Ying},
+  title     = {{SGLang}: Efficient Execution of Structured Language Model Programs},
+  booktitle = {Advances in Neural Information Processing Systems 37 (NeurIPS 2024)},
+  pages     = {62557--62583},
+  year      = {2024},
+  doi       = {10.52202/079017-2000}
+}
+
+@inproceedings{stern2018blockwise,
+  author    = {Stern, Mitchell and Shazeer, Noam and Uszkoreit, Jakob},
+  title     = {Blockwise Parallel Decoding for Deep Autoregressive Models},
+  booktitle = {Advances in Neural Information Processing Systems 31 (NeurIPS 2018)},
+  year      = {2018},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2018/hash/c4127b9194fe8562c64dc0f5bf2c93bc-Abstract.html}
+}
+
+@inproceedings{cai2024medusa,
+  author    = {Cai, Tianle and Li, Yuhong and Geng, Zhengyang and Peng, Hongwu and Lee, Jason D. and Chen, Deming and Dao, Tri},
+  title     = {{Medusa}: Simple {LLM} Inference Acceleration Framework with Multiple Decoding Heads},
+  booktitle = {Proceedings of the 41st International Conference on Machine Learning (ICML 2024)},
+  pages     = {5209--5235},
+  year      = {2024},
+  url       = {https://proceedings.mlr.press/v235/cai24b.html}
+}
+
+@inproceedings{li2024eagle,
+  author    = {Li, Yuhui and Wei, Fangyun and Zhang, Chao and Zhang, Hongyang},
+  title     = {{EAGLE}: Speculative Sampling Requires Rethinking Feature Uncertainty},
+  booktitle = {Proceedings of the 41st International Conference on Machine Learning (ICML 2024)},
+  pages     = {28935--28948},
+  year      = {2024},
+  url       = {https://proceedings.mlr.press/v235/li24bt.html}
+}
+
+@inproceedings{li2024eagle2,
+  author    = {Li, Yuhui and Wei, Fangyun and Zhang, Chao and Zhang, Hongyang},
+  title     = {{EAGLE-2}: Faster Inference of Language Models with Dynamic Draft Trees},
+  booktitle = {Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing (EMNLP 2024)},
+  pages     = {7421--7432},
+  year      = {2024},
+  doi       = {10.18653/v1/2024.emnlp-main.422}
+}
+
+@inproceedings{li2025eagle3,
+  author    = {Li, Yuhui and Wei, Fangyun and Zhang, Chao and Zhang, Hongyang},
+  title     = {{EAGLE-3}: Scaling up Inference Acceleration of Large Language Models via Training-Time Test},
+  booktitle = {Advances in Neural Information Processing Systems 38 (NeurIPS 2025)},
+  pages     = {136737--136756},
+  year      = {2025},
+  doi       = {10.52202/085713-4562}
+}
+
+@misc{he2025nondeterminism,
+  author       = {He, Horace and {Thinking Machines Lab}},
+  title        = {Defeating Nondeterminism in {LLM} Inference},
+  howpublished = {Thinking Machines Lab: Connectionism},
+  year         = {2025},
+  doi          = {10.64434/tml.20250910},
+  url          = {https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/},
+  note         = {Published 10 September 2025. Accessed 5 November 2026}
+}
+
+@inproceedings{dettmers2022llmint8,
+  author    = {Dettmers, Tim and Lewis, Mike and Belkada, Younes and Zettlemoyer, Luke},
+  title     = {{LLM.int8()}: 8-bit Matrix Multiplication for Transformers at Scale},
+  booktitle = {Advances in Neural Information Processing Systems 35 (NeurIPS 2022)},
+  pages     = {30318--30332},
+  year      = {2022},
+  doi       = {10.52202/068431-2198}
+}
+
+@inproceedings{xiao2023smoothquant,
+  author    = {Xiao, Guangxuan and Lin, Ji and Seznec, Mickael and Wu, Hao and Demouth, Julien and Han, Song},
+  title     = {{SmoothQuant}: Accurate and Efficient Post-Training Quantization for Large Language Models},
+  booktitle = {Proceedings of the 40th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {202},
+  pages     = {38087--38099},
+  year      = {2023},
+  url       = {https://proceedings.mlr.press/v202/xiao23c.html}
+}
+
+@inproceedings{frantar2023gptq,
+  author    = {Frantar, Elias and Ashkboos, Saleh and Hoefler, Torsten and Alistarh, Dan},
+  title     = {{OPTQ}: Accurate Quantization for Generative Pre-trained Transformers},
+  booktitle = {The Eleventh International Conference on Learning Representations (ICLR 2023)},
+  year      = {2023},
+  url       = {https://openreview.net/forum?id=tcbBPnfwxS}
+}
+
+@inproceedings{lin2024awq,
+  author    = {Lin, Ji and Tang, Jiaming and Tang, Haotian and Yang, Shang and Chen, Wei-Ming and Wang, Wei-Chen and Xiao, Guangxuan and Dang, Xingyu and Gan, Chuang and Han, Song},
+  title     = {{AWQ}: Activation-aware Weight Quantization for On-Device {LLM} Compression and Acceleration},
+  booktitle = {Proceedings of Machine Learning and Systems 6 (MLSys 2024)},
+  pages     = {87--100},
+  year      = {2024},
+  url       = {https://proceedings.mlsys.org/paper_files/paper/2024/hash/42a452cbafa9dd64e9ba4aa95cc1ef21-Abstract-Conference.html}
+}
+
+@inproceedings{liu2024kivi,
+  author    = {Liu, Zirui and Yuan, Jiayi and Jin, Hongye and Zhong, Shaochen and Xu, Zhaozhuo and Braverman, Vladimir and Chen, Beidi and Hu, Xia},
+  title     = {{KIVI}: A Tuning-Free Asymmetric 2bit Quantization for {KV} Cache},
+  booktitle = {Proceedings of the 41st International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {235},
+  pages     = {32332--32344},
+  year      = {2024},
+  url       = {https://proceedings.mlr.press/v235/liu24bz.html}
+}
+
+@inproceedings{dettmers2023kbit,
+  author    = {Dettmers, Tim and Zettlemoyer, Luke},
+  title     = {The case for 4-bit precision: {k}-bit Inference Scaling Laws},
+  booktitle = {Proceedings of the 40th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {202},
+  pages     = {7750--7774},
+  year      = {2023},
+  url       = {https://proceedings.mlr.press/v202/dettmers23a.html}
+}
+
+@misc{nagel2021whitepaper,
+  author        = {Nagel, Markus and Fournarakis, Marios and Amjad, Rana Ali and Bondarenko, Yelysei and van Baalen, Mart and Blankevoort, Tijmen},
+  title         = {A White Paper on Neural Network Quantization},
+  year          = {2021},
+  eprint        = {2106.08295},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2106.08295}
+}
+
+@misc{krishnamoorthi2018quantizing,
+  author        = {Krishnamoorthi, Raghuraman},
+  title         = {Quantizing deep convolutional networks for efficient inference: A whitepaper},
+  year          = {2018},
+  eprint        = {1806.08342},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/1806.08342}
+}
+
+@inproceedings{ashkboos2024quarot,
+  author    = {Ashkboos, Saleh and Mohtashami, Amirkeivan and Croci, Maximilian L. and Li, Bo and Cameron, Pashmina and Jaggi, Martin and Alistarh, Dan and Hoefler, Torsten and Hensman, James},
+  title     = {{QuaRot}: Outlier-Free 4-Bit Inference in Rotated {LLMs}},
+  booktitle = {Advances in Neural Information Processing Systems 37 (NeurIPS 2024)},
+  pages     = {100213--100240},
+  year      = {2024},
+  doi       = {10.52202/079017-3180}
+}
+
+@inproceedings{liu2025spinquant,
+  author    = {Liu, Zechun and Zhao, Changsheng and Fedorov, Igor and Soran, Bilge and Choudhary, Dhruv and Krishnamoorthi, Raghuraman and Chandra, Vikas and Tian, Yuandong and Blankevoort, Tijmen},
+  title     = {{SpinQuant}: {LLM} Quantization with Learned Rotations},
+  booktitle = {The Thirteenth International Conference on Learning Representations (ICLR 2025)},
+  pages     = {92009--92032},
+  year      = {2025},
+  url       = {https://proceedings.iclr.cc/paper_files/paper/2025/hash/e5b1c0d4866f72393c522c8a00eed4eb-Abstract-Conference.html}
+}
+
+@misc{mishra2021accelerating,
+  author        = {Mishra, Asit and Albericio Latorre, Jorge and Pool, Jeff and Stosic, Darko and Stosic, Dusan and Venkatesh, Ganesh and Yu, Chong and Micikevicius, Paulius},
+  title         = {Accelerating Sparse Deep Neural Networks},
+  year          = {2021},
+  eprint        = {2104.08378},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2104.08378}
+}
+
+@inproceedings{frantar2023sparsegpt,
+  author    = {Frantar, Elias and Alistarh, Dan},
+  title     = {{SparseGPT}: Massive Language Models Can be Accurately Pruned in One-Shot},
+  booktitle = {Proceedings of the 40th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {202},
+  pages     = {10323--10337},
+  year      = {2023},
+  url       = {https://proceedings.mlr.press/v202/frantar23a.html}
+}
+
+@inproceedings{sun2024wanda,
+  author    = {Sun, Mingjie and Liu, Zhuang and Bair, Anna and Kolter, J. Zico},
+  title     = {A Simple and Effective Pruning Approach for Large Language Models},
+  booktitle = {The Twelfth International Conference on Learning Representations (ICLR 2024)},
+  pages     = {4942--4964},
+  year      = {2024},
+  url       = {https://proceedings.iclr.cc/paper_files/paper/2024/hash/14c856c7a41297804de4c4890e846b25-Abstract-Conference.html}
+}
+
+@inproceedings{muralidharan2024minitron,
+  author    = {Muralidharan, Saurav and Turuvekere Sreenivas, Sharath and Joshi, Raviraj and Chochowski, Marcin and Patwary, Mostofa and Shoeybi, Mohammad and Catanzaro, Bryan and Kautz, Jan and Molchanov, Pavlo},
+  title     = {Compact Language Models via Pruning and Knowledge Distillation},
+  booktitle = {Advances in Neural Information Processing Systems 37 (NeurIPS 2024)},
+  pages     = {41076--41102},
+  year      = {2024},
+  doi       = {10.52202/079017-1299}
+}
+
+@misc{meta2024llama32,
+  author       = {{Meta}},
+  title        = {{Llama 3.2}: Revolutionizing edge {AI} and vision with open, customizable models},
+  howpublished = {Meta AI blog},
+  year         = {2024},
+  month        = sep,
+  note         = {Published 25 September 2024},
+  url          = {https://ai.meta.com/blog/llama-3-2-connect-2024-vision-edge-mobile-devices/}
+}
+
+@misc{jiang2024mixtral,
+  author        = {Jiang, Albert Q. and Sablayrolles, Alexandre and Roux, Antoine and Mensch, Arthur and Savary, Blanche and Bamford, Chris and Chaplot, Devendra Singh and de las Casas, Diego and Bou Hanna, Emma and Bressand, Florian and Lengyel, Gianna and Bour, Guillaume and Lample, Guillaume and Renard Lavaud, L{\'e}lio and Saulnier, Lucile and Lachaux, Marie-Anne and Stock, Pierre and Subramanian, Sandeep and Yang, Sophia and Antoniak, Szymon and Le Scao, Teven and Gervet, Th{\'e}ophile and Lavril, Thibaut and Wang, Thomas and Lacroix, Timoth{\'e}e and El Sayed, William},
+  title         = {{Mixtral} of Experts},
+  year          = {2024},
+  eprint        = {2401.04088},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2401.04088}
+}
+
+@misc{jamil2023quantization,
+  author       = {Jamil, Umar},
+  title        = {Quantization explained with {PyTorch} - Post-Training Quantization, Quantization-Aware Training},
+  howpublished = {YouTube},
+  year         = {2023},
+  url          = {https://www.youtube.com/watch?v=0VdNflU08yA},
+  note         = {Uploaded 11 December 2023. Accessed 5 November 2026}
+}
+
+@misc{dao2023flashattentiontalk,
+  author       = {Dao, Tri},
+  title        = {{FlashAttention} ({Stanford MLSys} Seminar, Episode 67)},
+  howpublished = {Stanford MLSys Seminars, YouTube},
+  year         = {2023},
+  url          = {https://www.youtube.com/watch?v=gMOAud7hZg4},
+  note         = {Foundation Models Limited Series; streamed live 11 January 2023. Accessed 5 November 2026}
+}
+
+@misc{nvidia2024onnxruntime,
+  author       = {{NVIDIA Developer}},
+  title        = {Introduction to {ONNX} Runtime},
+  howpublished = {YouTube},
+  year         = {2024},
+  url          = {https://www.youtube.com/watch?v=Wp5PaRpudlk},
+  note         = {Uploaded 16 October 2024. Accessed 5 November 2026}
+}
+
+@misc{mody2023speculative,
+  author       = {Mody, Jay},
+  title        = {Speculative Sampling},
+  howpublished = {Blog post, jaykmody.com},
+  year         = {2023},
+  url          = {https://web.archive.org/web/20231204052240/https://jaykmody.com/blog/speculative-sampling/},
+  note         = {Posted 8 February 2023; archived copy, since the original domain no longer resolves. Accessed 5 November 2026}
+}
+
+@misc{vllm2026docs,
+  author       = {{vLLM Project}},
+  title        = {{vLLM} Documentation},
+  howpublished = {Online documentation (latest, v0.33.0)},
+  url          = {https://docs.vllm.ai/en/latest/},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{sglang2026docs,
+  author       = {{SGLang Project}},
+  title        = {{SGLang} Documentation},
+  howpublished = {Online documentation},
+  url          = {https://docs.sglang.io/},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{tensorrtllm2026docs,
+  author       = {{NVIDIA}},
+  title        = {{TensorRT LLM} Documentation},
+  howpublished = {Online documentation (main branch, 1.4 development)},
+  url          = {https://nvidia.github.io/TensorRT-LLM/},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{tensorrtllm2026backendremoval,
+  author       = {{NVIDIA}},
+  title        = {Migration Guide: {TensorRT} Backend Removed},
+  howpublished = {TensorRT LLM documentation},
+  url          = {https://nvidia.github.io/TensorRT-LLM/legacy/tensorrt-backend-removal.html},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{dynamo2026repo,
+  author       = {{NVIDIA}},
+  title        = {{NVIDIA Dynamo}},
+  howpublished = {GitHub repository ai-dynamo/dynamo, release v1.6.2 (5 November 2026)},
+  url          = {https://github.com/ai-dynamo/dynamo},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{deepspeedmii2025repo,
+  author       = {{Microsoft DeepSpeed}},
+  title        = {{DeepSpeed-MII}},
+  howpublished = {GitHub repository deepspeedai/DeepSpeed-MII, last release v0.3.3 (25 March 2025)},
+  url          = {https://github.com/deepspeedai/DeepSpeed-MII},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{llamacpp2026repo,
+  author       = {{ggml-org}},
+  title        = {{llama.cpp}: {LLM} Inference in {C/C++}},
+  howpublished = {GitHub repository ggml-org/llama.cpp, release v0.9.0 (4 November 2026)},
+  url          = {https://github.com/ggml-org/llama.cpp},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{gguf2026spec,
+  author       = {{ggml-org}},
+  title        = {{GGUF}},
+  howpublished = {File-format specification, docs/gguf.md in GitHub repository ggml-org/ggml},
+  url          = {https://github.com/ggml-org/ggml/blob/master/docs/gguf.md},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{onnx2026repo,
+  author       = {{ONNX Project}},
+  title        = {{Open Neural Network Exchange (ONNX)}},
+  howpublished = {GitHub repository onnx/onnx, release v1.23.2 (6 October 2026)},
+  url          = {https://github.com/onnx/onnx},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{lfaidata2026onnx,
+  author       = {{LF AI \& Data Foundation}},
+  title        = {{ONNX}},
+  howpublished = {LF AI \& Data project page},
+  url          = {https://lfaidata.foundation/projects/onnx/},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{onnxruntime2026eps,
+  author       = {{Microsoft}},
+  title        = {{ONNX Runtime} Execution Providers},
+  howpublished = {ONNX Runtime documentation},
+  url          = {https://onnxruntime.ai/docs/execution-providers/},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{onnxruntimegenai2026repo,
+  author       = {{Microsoft}},
+  title        = {{ONNX Runtime GenAI}},
+  howpublished = {GitHub repository microsoft/onnxruntime-genai, release 0.19.0 (3 November 2026)},
+  url          = {https://github.com/microsoft/onnxruntime-genai},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{torchao2026repo,
+  author       = {{PyTorch Team}},
+  title        = {{TorchAO}: {PyTorch}-Native Training-to-Serving Model Optimization},
+  howpublished = {GitHub repository pytorch/ao, release v0.18.0 (3 August 2026)},
+  url          = {https://github.com/pytorch/ao},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{noune2022eight,
+  author        = {Noune, Badreddine and Jones, Philip and Justus, Daniel and Masters, Dominic and Luschi, Carlo},
+  title         = {8-bit Numerical Formats for Deep Neural Networks},
+  year          = {2022},
+  eprint        = {2206.02915},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2206.02915}
+}
+
+@misc{amd2026hipfp8,
+  author       = {{AMD}},
+  title        = {{FP8} Numbers},
+  howpublished = {HIP documentation, ROCm},
+  url          = {https://rocm.docs.amd.com/projects/HIP/en/latest/reference/fp8_numbers.html},
+  note         = {Accessed 5 November 2026}
+}
+
+@misc{zhang2022opt,
+  author        = {Zhang, Susan and Roller, Stephen and Goyal, Naman and Artetxe, Mikel and Chen, Moya and Chen, Shuohui and Dewan, Christopher and Diab, Mona and Li, Xian and Lin, Xi Victoria and Mihaylov, Todor and Ott, Myle and Shleifer, Sam and Shuster, Kurt and Simig, Daniel and Koura, Punit Singh and Sridhar, Anjali and Wang, Tianlu and Zettlemoyer, Luke},
+  title         = {{OPT}: Open Pre-trained Transformer Language Models},
+  year          = {2022},
+  eprint        = {2205.01068},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2205.01068}
+}
+
+@article{brysbaert2019reading,
+  author  = {Brysbaert, Marc},
+  title   = {How Many Words Do We Read per Minute? {A} Review and Meta-Analysis of Reading Rate},
+  journal = {Journal of Memory and Language},
+  volume  = {109},
+  pages   = {104047},
+  year    = {2019},
+  doi     = {10.1016/j.jml.2019.104047}
 }
 
 % ---------------------------------------------------------------- retrieval, search, recommender systems
