@@ -122,10 +122,14 @@
 
 @book{robert2004monte,
   author    = {Robert, Christian P. and Casella, George},
-  title     = {Monte Carlo Statistical Methods},
+  title     = {{Monte Carlo} Statistical Methods},
   edition   = {2},
+  series    = {Springer Texts in Statistics},
   publisher = {Springer},
-  year      = {2004}
+  address   = {New York},
+  year      = {2004},
+  isbn      = {0-387-21239-6},
+  doi       = {10.1007/978-1-4757-4145-2}
 }
 
 @book{kohavi2020trustworthy,
@@ -349,11 +353,12 @@
 @article{vitter1985reservoir,
   author  = {Vitter, Jeffrey S.},
   title   = {Random Sampling with a Reservoir},
-  journal = {ACM Transactions on Mathematical Software},
+  journal = {{ACM} Transactions on Mathematical Software},
   volume  = {11},
   number  = {1},
   pages   = {37--57},
-  year    = {1985}
+  year    = {1985},
+  doi     = {10.1145/3147.3165}
 }
 
 @article{dietterich1998tests,
@@ -1458,6 +1463,345 @@
   pages   = {663--685},
   year    = {1952},
   doi     = {10.1080/01621459.1952.10483446}
+}
+
+% Sampling algorithms and probability puzzles (chapter puzzles-sampling); checked 2026-11-05
+% against Crossref, the publishers' and library catalog records (Library of Congress, Open
+% Library, HathiTrust, Wellcome Collection), PMLR, arXiv and the authors' pages. Notes:
+% vonneumann1951various was read in the Collected Works reprint; penney1969penney is checked
+% only against MathWorld and Wikipedia, not a scan of the original; the two Selvin letters have
+% no DOIs of their own, so their DOIs are those of the journal's "Letters to the Editor" sections;
+% weir2010microsoft is a blog post, corroborated by Computerworld (1 March 2010).
+
+@book{knuth1997taocp2,
+  author    = {Knuth, Donald E.},
+  title     = {The Art of Computer Programming, Volume 2: Seminumerical Algorithms},
+  edition   = {3},
+  publisher = {Addison-Wesley},
+  address   = {Reading, MA},
+  year      = {1997},
+  isbn      = {0-201-89684-2}
+}
+
+@book{fisher1938statistical,
+  author    = {Fisher, Ronald A. and Yates, Frank},
+  title     = {Statistical Tables for Biological, Agricultural and Medical Research},
+  publisher = {Oliver and Boyd},
+  address   = {London},
+  year      = {1938}
+}
+
+@article{durstenfeld1964algorithm,
+  author  = {Durstenfeld, Richard},
+  title   = {Algorithm 235: Random Permutation},
+  journal = {Communications of the {ACM}},
+  volume  = {7},
+  number  = {7},
+  pages   = {420},
+  year    = {1964},
+  doi     = {10.1145/364520.364540}
+}
+
+@article{sattolo1986algorithm,
+  author  = {Sattolo, Sandra},
+  title   = {An Algorithm to Generate a Random Cyclic Permutation},
+  journal = {Information Processing Letters},
+  volume  = {22},
+  number  = {6},
+  pages   = {315--317},
+  year    = {1986},
+  doi     = {10.1016/0020-0190(86)90073-6}
+}
+
+@article{bentley1987sample,
+  author  = {Bentley, Jon and Floyd, Bob},
+  title   = {Programming Pearls: A Sample of Brilliance},
+  journal = {Communications of the {ACM}},
+  volume  = {30},
+  number  = {9},
+  pages   = {754--757},
+  year    = {1987},
+  doi     = {10.1145/30401.315746}
+}
+
+@article{li1994reservoir,
+  author  = {Li, Kim-Hung},
+  title   = {Reservoir-Sampling Algorithms of Time Complexity {$O(n(1 + \log(N/n)))$}},
+  journal = {{ACM} Transactions on Mathematical Software},
+  volume  = {20},
+  number  = {4},
+  pages   = {481--493},
+  year    = {1994},
+  doi     = {10.1145/198429.198435}
+}
+
+@article{efraimidis2006weighted,
+  author  = {Efraimidis, Pavlos S. and Spirakis, Paul G.},
+  title   = {Weighted Random Sampling with a Reservoir},
+  journal = {Information Processing Letters},
+  volume  = {97},
+  number  = {5},
+  pages   = {181--185},
+  year    = {2006},
+  doi     = {10.1016/j.ipl.2005.11.003}
+}
+
+@article{chao1982general,
+  author  = {Chao, M. T.},
+  title   = {A General Purpose Unequal Probability Sampling Plan},
+  journal = {Biometrika},
+  volume  = {69},
+  number  = {3},
+  pages   = {653--656},
+  year    = {1982},
+  doi     = {10.1093/biomet/69.3.653}
+}
+
+@inproceedings{kool2019stochastic,
+  author    = {Kool, Wouter and van Hoof, Herke and Welling, Max},
+  title     = {Stochastic Beams and Where to Find Them: The {Gumbel-Top-k} Trick for Sampling Sequences Without Replacement},
+  booktitle = {Proceedings of the 36th International Conference on Machine Learning (ICML)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {97},
+  pages     = {3499--3508},
+  year      = {2019},
+  url       = {https://proceedings.mlr.press/v97/kool19a.html}
+}
+
+@incollection{vonneumann1951various,
+  author    = {von Neumann, John},
+  title     = {Various Techniques Used in Connection with Random Digits},
+  booktitle = {{Monte Carlo} Method},
+  series    = {National Bureau of Standards Applied Mathematics Series},
+  number    = {12},
+  pages     = {36--38},
+  publisher = {U.S. Government Printing Office},
+  address   = {Washington, DC},
+  year      = {1951}
+}
+
+@article{peres1992iterating,
+  author  = {Peres, Yuval},
+  title   = {Iterating {von Neumann's} Procedure for Extracting Random Bits},
+  journal = {The Annals of Statistics},
+  volume  = {20},
+  number  = {1},
+  pages   = {590--597},
+  year    = {1992},
+  doi     = {10.1214/aos/1176348543}
+}
+
+@incollection{knuth1976complexity,
+  author    = {Knuth, Donald E. and Yao, Andrew C.},
+  title     = {The Complexity of Nonuniform Random Number Generation},
+  booktitle = {Algorithms and Complexity: New Directions and Recent Results},
+  editor    = {Traub, J. F.},
+  pages     = {357--428},
+  publisher = {Academic Press},
+  address   = {New York},
+  year      = {1976}
+}
+
+@article{lemire2019fast,
+  author  = {Lemire, Daniel},
+  title   = {Fast Random Integer Generation in an Interval},
+  journal = {{ACM} Transactions on Modeling and Computer Simulation},
+  volume  = {29},
+  number  = {1},
+  pages   = {1--12},
+  year    = {2019},
+  doi     = {10.1145/3230636}
+}
+
+@book{devroye1986nonuniform,
+  author    = {Devroye, Luc},
+  title     = {Non-Uniform Random Variate Generation},
+  publisher = {Springer-Verlag},
+  address   = {New York},
+  year      = {1986},
+  isbn      = {0-387-96305-7},
+  doi       = {10.1007/978-1-4613-8643-8}
+}
+
+@article{walker1974new,
+  author  = {Walker, A. J.},
+  title   = {New Fast Method for Generating Discrete Random Numbers with Arbitrary Frequency Distributions},
+  journal = {Electronics Letters},
+  volume  = {10},
+  number  = {8},
+  pages   = {127--128},
+  year    = {1974},
+  doi     = {10.1049/el:19740097}
+}
+
+@article{walker1977efficient,
+  author  = {Walker, Alastair J.},
+  title   = {An Efficient Method for Generating Discrete Random Variables with General Distributions},
+  journal = {{ACM} Transactions on Mathematical Software},
+  volume  = {3},
+  number  = {3},
+  pages   = {253--256},
+  year    = {1977},
+  doi     = {10.1145/355744.355749}
+}
+
+@article{vose1991linear,
+  author  = {Vose, Michael D.},
+  title   = {A Linear Algorithm for Generating Random Numbers with a Given Distribution},
+  journal = {{IEEE} Transactions on Software Engineering},
+  volume  = {17},
+  number  = {9},
+  pages   = {972--975},
+  year    = {1991},
+  doi     = {10.1109/32.92917}
+}
+
+@inproceedings{schaul2016prioritized,
+  author    = {Schaul, Tom and Quan, John and Antonoglou, Ioannis and Silver, David},
+  title     = {Prioritized Experience Replay},
+  booktitle = {International Conference on Learning Representations ({ICLR})},
+  year      = {2016},
+  url       = {https://arxiv.org/abs/1511.05952}
+}
+
+@article{muller1959note,
+  author  = {Muller, Mervin E.},
+  title   = {A Note on a Method for Generating Points Uniformly on {$n$}-Dimensional Spheres},
+  journal = {Communications of the {ACM}},
+  volume  = {2},
+  number  = {4},
+  pages   = {19--20},
+  year    = {1959},
+  doi     = {10.1145/377939.377946}
+}
+
+@article{metropolis1949monte,
+  author  = {Metropolis, Nicholas and Ulam, S.},
+  title   = {The {Monte Carlo} Method},
+  journal = {Journal of the American Statistical Association},
+  volume  = {44},
+  number  = {247},
+  pages   = {335--341},
+  year    = {1949},
+  doi     = {10.1080/01621459.1949.10483310}
+}
+
+@book{robert2010introducing,
+  author    = {Robert, Christian P. and Casella, George},
+  title     = {Introducing {Monte Carlo} Methods with {R}},
+  series    = {Use R!},
+  publisher = {Springer},
+  address   = {New York},
+  year      = {2010},
+  isbn      = {978-1-4419-1575-7},
+  doi       = {10.1007/978-1-4419-1576-4}
+}
+
+@article{li1980martingale,
+  author  = {Li, Shuo-Yen Robert},
+  title   = {A Martingale Approach to the Study of Occurrence of Sequence Patterns in Repeated Experiments},
+  journal = {The Annals of Probability},
+  volume  = {8},
+  number  = {6},
+  pages   = {1171--1176},
+  year    = {1980},
+  doi     = {10.1214/aop/1176994578}
+}
+
+@article{penney1969penney,
+  author  = {Penney, Walter},
+  title   = {Problem 95: {Penney-Ante}},
+  journal = {Journal of Recreational Mathematics},
+  volume  = {2},
+  pages   = {241},
+  year    = {1969}
+}
+
+@article{gardner1960,
+  author  = {Gardner, Martin},
+  title   = {Mathematical Games},
+  journal = {Scientific American},
+  volume  = {202},
+  number  = {2},
+  pages   = {150--154},
+  year    = {1960},
+  doi     = {10.1038/scientificamerican0260-150}
+}
+
+@article{ferguson1989who,
+  author  = {Ferguson, Thomas S.},
+  title   = {Who Solved the Secretary Problem?},
+  journal = {Statistical Science},
+  volume  = {4},
+  number  = {3},
+  pages   = {282--289},
+  year    = {1989},
+  doi     = {10.1214/ss/1177012493}
+}
+
+@article{selvin1975problem,
+  author  = {Selvin, Steve},
+  title   = {A Problem in Probability},
+  journal = {The American Statistician},
+  volume  = {29},
+  number  = {1},
+  pages   = {67},
+  year    = {1975},
+  note    = {Letter to the editor},
+  doi     = {10.1080/00031305.1975.10479121}
+}
+
+@article{selvin1975monty,
+  author  = {Selvin, Steve},
+  title   = {On the {Monty Hall} Problem},
+  journal = {The American Statistician},
+  volume  = {29},
+  number  = {3},
+  pages   = {134},
+  year    = {1975},
+  note    = {Letter to the editor},
+  doi     = {10.1080/00031305.1975.10477398}
+}
+
+@article{morgan1991lets,
+  author  = {Morgan, J. P. and Chaganty, N. R. and Dahiya, R. C. and Doviak, M. J.},
+  title   = {Let's Make a Deal: The Player's Dilemma},
+  journal = {The American Statistician},
+  volume  = {45},
+  number  = {4},
+  pages   = {284--287},
+  year    = {1991},
+  doi     = {10.1080/00031305.1991.10475821}
+}
+
+@book{mitzenmacher2017probability,
+  author    = {Mitzenmacher, Michael and Upfal, Eli},
+  title     = {Probability and Computing: Randomization and Probabilistic Techniques in Algorithms and Data Analysis},
+  edition   = {2},
+  publisher = {Cambridge University Press},
+  year      = {2017},
+  isbn      = {978-1-107-15488-9}
+}
+
+@book{blitzstein2019introduction,
+  author    = {Blitzstein, Joseph K. and Hwang, Jessica},
+  title     = {Introduction to Probability},
+  edition   = {2},
+  series    = {Chapman \& Hall/{CRC} Texts in Statistical Science},
+  publisher = {CRC Press},
+  address   = {Boca Raton, FL},
+  year      = {2019},
+  isbn      = {978-1-138-36991-7},
+  doi       = {10.1201/9780429428357}
+}
+
+@misc{weir2010microsoft,
+  author       = {Weir, Rob},
+  title        = {Doing the {Microsoft} Shuffle: Algorithm Fail in Browser Ballot},
+  howpublished = {An Antic Disposition (blog)},
+  year         = {2010},
+  month        = feb,
+  url          = {http://www.robweir.com/blog/2010/02/microsoft-random-browser-ballot.html}
 }
 
 % ---------------------------------------------------------------- classical ML

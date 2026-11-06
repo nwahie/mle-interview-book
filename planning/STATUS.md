@@ -45,5 +45,5 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 36 | Recommender systems III: sequence models, filtering, biases & case studies (`recsys-advanced`) | 17 | 8 | Claude | 2026-11-05 | written, verified, test-read and technically reviewed; 82 printed pages; awaiting your review; open questions in review.md |
 | 37 | Training LLMs at scale: parallelism, DDP/FSDP & mixed precision (`scaling-training`) | 7 | 8 | Claude | 2026-11-05 | ready for author review; 88 printed pages; open questions in review.md |
 | 38 | Serving LLMs efficiently: quantization, KV cache, FlashAttention, PagedAttention & speculative decoding (`efficient-inference`) | 13 | 0 |  | 2026-10-24 |  |
-| 39 | Probability & sampling puzzles for coding rounds (`puzzles-sampling`) | 10 | 0 |  | 2026-10-24 |  |
+| 39 | Probability & sampling puzzles for coding rounds (`puzzles-sampling`) | 10 | 8 | Claude | 2026-11-05 | written, verified, test-read and technically reviewed; 72 printed pages; awaiting your review; open questions in review.md |
 | A | Notation · Question bank · Cheat sheets · Glossary · References · Index (`appendices`) | 0 | — |  | 2026-10-24 | new content |
