@@ -753,3 +753,17 @@ Tri
 Dao('s)?
 Mody('s)?
 [Pp]reprints?
+memoryless
+Neumann('s)?
+[Vv]on
+Peres('s)?
+Casella
+Vitter('s)?
+Chao('s)?
+Kool
+Durstenfeld
+Sattolo('s)?
+Vose('s)?
+Selvin
+Lemire('s)?
+Yao
