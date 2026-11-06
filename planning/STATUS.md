@@ -10,7 +10,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 1 | Probability, Bayes' theorem & distributions (`prob-bayes`) | 10 | 0 |  | 2026-10-24 |  |
 | 2 | Linear algebra & the multivariate Gaussian (`linalg-mvn`) | 10 | 0 |  | 2026-10-24 |  |
 | 3 | Estimation & optimization: MLE, convexity, Jensen, gradient descent, Lagrange (`estimation-optim`) | 1 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
-| 4 | Sampling distributions, the CLT & confidence intervals (`clt-ci`) | 9 | 0 |  | 2026-10-24 |  |
+| 4 | Sampling distributions, the CLT & confidence intervals (`clt-ci`) | 9 | 8 | Claude | 2026-11-05 | ready for author review: verified, test-read and technically reviewed, fixes applied; 74 printed pages; open questions in review.md |
 | 5 | Hypothesis testing: t, chi-square, ANOVA, KS & multiple testing (`hypothesis-tests`) | 13 | 0 |  | 2026-10-24 |  |
 | 6 | Regression analysis: inference, diagnostics & model building (`regression-analysis`) | 24 | 0 |  | 2026-10-24 |  |
 | 7 | Generalization: bias–variance, double descent & regularization (`generalization`) | 11 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 54 printed pages |
