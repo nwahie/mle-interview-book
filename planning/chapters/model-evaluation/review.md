@@ -104,3 +104,7 @@ Tested by rerunning every cell 97 times with ties disturbed (multiplicative 1e-9
 | One-SE rule, alt text | "near 0.93 from about 0.18 to 30", best "about 18", chosen "about 0.18" | a plateau "just above 0.9" spanning more than two powers of ten; best near its right end, chosen at its left edge |
 | .632 tree, repeated holdout | "within two points"; 90/10 dots at "0.80, 0.87, 0.93 and 1.0" | "within about two points"; "a few levels from about 0.8 to 1.0" |
 | CI section | "Now try our iris tree, with 22 right out of 23" | "Now try a test set as small as our tree's: 22 right out of 23" (the hand calculation no longer depends on the fit) |
+
+## Change after approval, 6 Nov 2026
+
+The full title overflowed the running head of even pages in the PDF, by about 30 pt, as chapter 38's session found. The running head now reads "Model evaluation & selection", set with `\markboth` right after the heading as chapter 38 does. The chapter's text is unchanged.

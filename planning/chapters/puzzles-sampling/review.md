@@ -99,3 +99,7 @@ Reran every listing in document order (each reproduced its printed output) and r
 2. **Penney (1969)** is cited from MathWorld's and Wikipedia's references (J. Recreational Math. 2, 241); no scan of the original was found. Keep, or cite only Li (1980) for the pattern races?
 3. **Additions beyond the notes and the brief.** After the test read I added `@sec-puzzles-sampling-changing` (a set with $O(1)$ random picks, a lazy Fisher–Yates, the blacklist trick) because the test reader rated LeetCode 380 the most common "random" coding question. I also added a dated list of LeetCode problem numbers to Further reading. Both are easy to cut if you'd rather not name LeetCode.
 4. **"How often it comes up"** is my judgment ("a classic coding-round question, especially for ML and data roles"). Your own interview experience may say otherwise.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 6 Nov 2026, together with chapters 4, 5 and 38. The questions above are still open.

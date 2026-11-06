@@ -1,5 +1,10 @@
 # Model evaluation & selection: holdout, bootstrap, cross-validation, tuning, comparing models {#sec-model-evaluation}
 
+```{=latex}
+% The full title is too wide for the running head of even pages
+\markboth{\chaptermarkformat Model evaluation \& selection}{}
+```
+
 ```{python}
 #| include: false
 import numpy as np

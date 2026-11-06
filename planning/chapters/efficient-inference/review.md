@@ -91,3 +91,7 @@ The brief: check every claim, number, derivation, code cell and citation against
 3. **A price in the worked example.** Step 6 assumes \$3 per H100-hour to show the cost method. Keep a dollar figure, or describe the method without one?
 4. **Overlap with chapter 30.** "Operating a deployment" (cold starts, load balancing, admission control, streaming, multi-LoRA) covers, for LLMs, ground that chapter 30 covers for classic models, and links to it. Fine here?
 5. **Table widths in the PDF.** Like every chapter, the tables give their columns equal widths, so the five-column number-formats table runs long, with a narrow last column. Pandoc takes the widths from the dashes in the separator line; since that's a book-wide choice, I didn't change it.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 6 Nov 2026, together with chapters 4, 5 and 39. After the merge, Umar Jamil's quantization video (`jamil2023quantization`) came off the "Still to add" list in the `references.bib` header. Chapter 8 got a short running head, set the same way as this chapter's, because its full title overflowed the header of even pages, as noted here. The other questions are still open.

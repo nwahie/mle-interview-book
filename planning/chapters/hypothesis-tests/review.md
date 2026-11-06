@@ -88,3 +88,7 @@ After the fixes: Vale 0 errors and 0 warnings, both checks pass, every inline va
 3. **Bayesian A/B testing.** The A/B testing chapter's review asked where it should live. It's here, as a Going deeper box under `@sec-hypothesis-tests-bayes`, with the main-path rule of thumb ("P(B beats A) is about 1 minus the one-sided p-value") pulled out for interviews. If you'd like `@sec-ab-testing-pvalues` to point to it, that's a one-line edit in that chapter, which I didn't make.
 4. **Tukey against Holm.** On the ad data, Tukey's HSD separates one pair of ads and Holm's procedure separates all three. The chapter now says so (it's true, and a good lesson about choosing the procedure in advance), but it makes the post-hoc story less tidy. Keep it, or switch to data where the two agree?
 5. **Citations.** The chapter cites about 65 works, most of them the original papers for named methods, as STYLE.md asks. The test reader found the second half eponym-heavy; I moved most of the lists into boxes. Is that the right balance for a Part I reference chapter?
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 6 Nov 2026, together with chapters 4, 38 and 39. The merge kept one copy each of `student1908probable` and `wasserman2004all`, which chapter 4 also added. The questions above are still open, including whether `@sec-ab-testing` should link to the Bayesian box.

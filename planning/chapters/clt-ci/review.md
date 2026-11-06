@@ -99,3 +99,7 @@ Three new bibliography entries came with the omissions, checked the same way as 
 3. **Bayesian intervals.** Credible intervals get one collapsed box (they coincide with the t interval under a flat prior). Should `@sec-prob-bayes`, written later, take them further?
 4. **The Berry–Esseen constant.** The text says it's below 0.48 and the table uses Shevtsova's 2011 value, 0.4748. Her 2013 note proves 0.4690 for identically distributed summands; I didn't add it, because the chapter only needs the idea.
 5. **The notes' "$X \sim N$ if $n < 30$".** The chapter keeps the idea (small samples need near-normal data for the t interval) but replaces 30 with a skewness-based rule (Cochran's $n > 25\gamma^2$). Is that the reading you intended?
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 6 Nov 2026, together with chapters 5, 38 and 39. Question 2 was checked at the merge: this chapter owns the t-distribution (`@sec-clt-ci-t`), chapter 5 applies it in its t-tests, and the two chapters link to each other. The other questions are still open.
