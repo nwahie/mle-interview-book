@@ -324,6 +324,95 @@
   url          = {https://www.youtube.com/watch?v=NbeHZp23ubs}
 }
 
+% Linear algebra, matrix computations and Gaussian processes (chapter linalg-mvn); checked
+% 2026-11-16 against Crossref (DOIs), Open Library and the books' own pages (Strang: the 6th
+% edition's page at math.mit.edu and its copyright page; Golub and Van Loan: the ISBN record),
+% the DTU record and title page of the Matrix Cookbook (version 15 November 2012), and the
+% title pages of the two CS229 section notes.
+
+@book{strang2023introduction,
+  author    = {Strang, Gilbert},
+  title     = {Introduction to Linear Algebra},
+  edition   = {6},
+  publisher = {Wellesley-Cambridge Press},
+  year      = {2023},
+  isbn      = {9781733146678},
+  url       = {https://math.mit.edu/linearalgebra/}
+}
+
+@book{deisenroth2020mml,
+  author    = {Deisenroth, Marc Peter and Faisal, A. Aldo and Ong, Cheng Soon},
+  title     = {Mathematics for Machine Learning},
+  publisher = {Cambridge University Press},
+  year      = {2020},
+  isbn      = {9781108455145},
+  doi       = {10.1017/9781108679930},
+  url       = {https://mml-book.github.io}
+}
+
+@book{golub2013matrix,
+  author    = {Golub, Gene H. and Van Loan, Charles F.},
+  title     = {Matrix Computations},
+  edition   = {4},
+  publisher = {Johns Hopkins University Press},
+  year      = {2013},
+  isbn      = {9781421407944}
+}
+
+@book{trefethen1997numerical,
+  author    = {Trefethen, Lloyd N. and Bau, III, David},
+  title     = {Numerical Linear Algebra},
+  publisher = {Society for Industrial and Applied Mathematics},
+  year      = {1997},
+  isbn      = {9780898713619},
+  doi       = {10.1137/1.9780898719574}
+}
+
+@book{higham2002accuracy,
+  author    = {Higham, Nicholas J.},
+  title     = {Accuracy and Stability of Numerical Algorithms},
+  edition   = {2},
+  publisher = {Society for Industrial and Applied Mathematics},
+  year      = {2002},
+  isbn      = {9780898715217},
+  doi       = {10.1137/1.9780898718027}
+}
+
+@misc{petersen2012matrix,
+  author       = {Petersen, Kaare Brandt and Pedersen, Michael Syskind},
+  title        = {The Matrix Cookbook},
+  howpublished = {Technical University of Denmark},
+  note         = {Version of 15 November 2012},
+  year         = {2012},
+  url          = {http://www2.compute.dtu.dk/pubdb/pubs/3274-full.html}
+}
+
+@book{rasmussen2006gaussian,
+  author    = {Rasmussen, Carl Edward and Williams, Christopher K. I.},
+  title     = {Gaussian Processes for Machine Learning},
+  publisher = {MIT Press},
+  year      = {2006},
+  doi       = {10.7551/mitpress/3206.001.0001}
+}
+
+@misc{kolter2015linear,
+  author       = {Kolter, Zico and Do, Chuong},
+  title        = {Linear Algebra Review and Reference},
+  howpublished = {{CS229} section notes, Stanford University},
+  note         = {Version of 30 September 2015},
+  year         = {2015},
+  url          = {https://cs229.stanford.edu/section/cs229-linalg.pdf}
+}
+
+@misc{do2008more,
+  author       = {Do, Chuong B.},
+  title        = {More on Multivariate {Gaussians}},
+  howpublished = {{CS229} section notes, Stanford University},
+  note         = {Version of 21 November 2008},
+  year         = {2008},
+  url          = {https://cs229.stanford.edu/section/more_on_gaussians.pdf}
+}
+
 % ---------------------------------------------------------------- probability, statistics, sampling
 
 @article{tversky1974judgment,
@@ -2647,6 +2736,135 @@
   pages   = {494--591},
   year    = {2023},
   doi     = {10.1561/2200000101}
+}
+
+% Linear algebra and the multivariate Gaussian (chapter linalg-mvn); checked 2026-11-16 against
+% Crossref, the scanned article (Galton 1886, pages 246-263), and the ISI Digital Library record
+% and the Encyclopedia of Mathematics (Mahalanobis 1936, which has no DOI of its own; the DOI is
+% that of the 2018 reprint in Sankhya A). Benoit (1924) published Cholesky's method after
+% Cholesky's death.
+
+@article{galton1886regression,
+  author  = {Galton, Francis},
+  title   = {Regression Towards Mediocrity in Hereditary Stature},
+  journal = {The Journal of the Anthropological Institute of Great Britain and Ireland},
+  volume  = {15},
+  pages   = {246--263},
+  year    = {1886},
+  doi     = {10.2307/2841583}
+}
+
+@article{benoit1924note,
+  author  = {Beno{\^{\i}}t, Commandant},
+  title   = {{Note sur une m{\'e}thode de r{\'e}solution des {\'e}quations normales provenant de l'application de la m{\'e}thode des moindres carr{\'e}s {\`a} un syst{\`e}me d'{\'e}quations lin{\'e}aires en nombre inf{\'e}rieur {\`a} celui des inconnues. Application de la m{\'e}thode {\`a} la r{\'e}solution d'un syst{\`e}me d{\'e}fini d'{\'e}quations lin{\'e}aires}},
+  journal = {Bulletin G{\'e}od{\'e}sique},
+  volume  = {2},
+  number  = {1},
+  pages   = {67--77},
+  year    = {1924},
+  langid  = {french},
+  doi     = {10.1007/BF03031308}
+}
+
+@article{vonmises1929praktische,
+  author  = {von Mises, Richard and Pollaczek-Geiringer, Hilda},
+  title   = {{Praktische Verfahren der Gleichungsaufl{\"o}sung}},
+  journal = {ZAMM -- Zeitschrift f{\"u}r Angewandte Mathematik und Mechanik},
+  volume  = {9},
+  number  = {1},
+  pages   = {58--77},
+  year    = {1929},
+  langid  = {german},
+  doi     = {10.1002/zamm.19290090105}
+}
+
+@article{mahalanobis1936generalized,
+  author  = {Mahalanobis, Prasanta Chandra},
+  title   = {On the Generalized Distance in Statistics},
+  journal = {Proceedings of the National Institute of Sciences of India},
+  volume  = {2},
+  number  = {1},
+  pages   = {49--55},
+  year    = {1936},
+  note    = {Reprinted in Sankhy{\={a}} A, 80(Suppl. 1):1--7, 2018},
+  doi     = {10.1007/s13171-019-00164-5}
+}
+
+@article{turing1948rounding,
+  author  = {Turing, Alan M.},
+  title   = {Rounding-Off Errors in Matrix Processes},
+  journal = {The Quarterly Journal of Mechanics and Applied Mathematics},
+  volume  = {1},
+  number  = {1},
+  pages   = {287--308},
+  year    = {1948},
+  doi     = {10.1093/qjmam/1.1.287}
+}
+
+@article{mirsky1960symmetric,
+  author  = {Mirsky, Leon},
+  title   = {Symmetric Gauge Functions and Unitarily Invariant Norms},
+  journal = {The Quarterly Journal of Mathematics},
+  volume  = {11},
+  number  = {1},
+  pages   = {50--59},
+  year    = {1960},
+  doi     = {10.1093/qmath/11.1.50}
+}
+
+@article{haynsworth1968determination,
+  author  = {Haynsworth, Emilie V.},
+  title   = {Determination of the Inertia of a Partitioned {Hermitian} Matrix},
+  journal = {Linear Algebra and its Applications},
+  volume  = {1},
+  number  = {1},
+  pages   = {73--81},
+  year    = {1968},
+  doi     = {10.1016/0024-3795(68)90050-5}
+}
+
+@article{hager1989updating,
+  author  = {Hager, William W.},
+  title   = {Updating the Inverse of a Matrix},
+  journal = {SIAM Review},
+  volume  = {31},
+  number  = {2},
+  pages   = {221--239},
+  year    = {1989},
+  doi     = {10.1137/1031049}
+}
+
+@article{strang1993fundamental,
+  author  = {Strang, Gilbert},
+  title   = {The Fundamental Theorem of Linear Algebra},
+  journal = {The American Mathematical Monthly},
+  volume  = {100},
+  number  = {9},
+  pages   = {848--855},
+  year    = {1993},
+  doi     = {10.1080/00029890.1993.11990500}
+}
+
+@article{stewart1993early,
+  author  = {Stewart, G. W.},
+  title   = {On the Early History of the Singular Value Decomposition},
+  journal = {SIAM Review},
+  volume  = {35},
+  number  = {4},
+  pages   = {551--566},
+  year    = {1993},
+  doi     = {10.1137/1035134}
+}
+
+@article{friedman2008sparse,
+  author  = {Friedman, Jerome and Hastie, Trevor and Tibshirani, Robert},
+  title   = {Sparse Inverse Covariance Estimation with the Graphical Lasso},
+  journal = {Biostatistics},
+  volume  = {9},
+  number  = {3},
+  pages   = {432--441},
+  year    = {2008},
+  doi     = {10.1093/biostatistics/kxm045}
 }
 
 % ---------------------------------------------------------------- classical ML
