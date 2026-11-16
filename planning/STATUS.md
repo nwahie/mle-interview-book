@@ -12,7 +12,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 3 | Estimation & optimization: MLE, convexity, Jensen, gradient descent, Lagrange (`estimation-optim`) | 1 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
 | 4 | Sampling distributions, the CLT & confidence intervals (`clt-ci`) | 9 | 9 | Claude | 2026-11-06 | approved and merged 6 Nov 2026; 74 printed pages; open questions in review.md |
 | 5 | Hypothesis testing: t, chi-square, ANOVA, KS & multiple testing (`hypothesis-tests`) | 13 | 9 | Claude | 2026-11-06 | approved and merged 6 Nov 2026; 80 printed pages; open questions in review.md |
-| 6 | Regression analysis: inference, diagnostics & model building (`regression-analysis`) | 24 | 0 |  | 2026-10-24 |  |
+| 6 | Regression analysis: inference, diagnostics & model building (`regression-analysis`) | 24 | 8 | Claude | 2026-11-16 | drafted, verified, test-read and technically reviewed; 82 printed pages; awaiting your review; open questions in review.md |
 | 7 | Generalization: bias–variance, double descent & regularization (`generalization`) | 11 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 54 printed pages |
 | 8 | Model evaluation & selection: holdout, bootstrap, cross-validation, tuning, comparing models (`model-evaluation`) | 19 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 65 printed pages |
 | 9 | Metrics & imbalanced data (`metrics-imbalance`) | 7 | 9 | Claude | 2026-10-28 | approved and merged 28 Oct 2026; 80 printed pages; regression metrics and the calibration-slope box added as asked, verified and technically reviewed |
