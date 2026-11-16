@@ -767,3 +767,13 @@ Vose('s)?
 Selvin
 Lemire('s)?
 Yao
+[Uu]nbiasedness
+Mises
+[Mm]inimizers?
+[Mm]aximizers?
+Armijo
+Broyden
+Goldfarb
+Shanno
+[Ss]uperlinear(ly)?
+glmnet
