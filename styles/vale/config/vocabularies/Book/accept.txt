@@ -806,3 +806,11 @@ Lanczos
 [Ee]igenspaces?
 [Dd]enoises?
 [Oo]rthogonalization
+[Uu]nbiasedness
+[Mm]aximizers?
+Armijo
+Broyden
+Goldfarb
+Shanno
+[Ss]uperlinear(ly)?
+glmnet
