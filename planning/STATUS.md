@@ -8,7 +8,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | F2 | How to use this book (chapter anatomy, 2/6/12-week study plans) (`how-to-use`) | 0 | — |  | 2026-10-24 | new content |
 | F3 | The MLE interview loop: rounds, signals, and how to prepare (`interview-loop`) | 0 | — |  | 2026-10-24 | new content |
 | 1 | Probability, Bayes' theorem & distributions (`prob-bayes`) | 10 | 8 | Claude | 2026-11-16 | verified, test-read and technically reviewed; 85 printed pages; 6 open questions in review.md; awaiting your review |
-| 2 | Linear algebra & the multivariate Gaussian (`linalg-mvn`) | 10 | 0 |  | 2026-10-24 |  |
+| 2 | Linear algebra & the multivariate Gaussian (`linalg-mvn`) | 10 | 8 | Claude | 2026-11-16 | drafted, verified, test-read and technically reviewed; 88 printed pages; open questions in review.md, including whether chapter 17's linear-algebra box should become a pointer here |
 | 3 | Estimation & optimization: MLE, convexity, Jensen, gradient descent, Lagrange (`estimation-optim`) | 1 | 0 |  | 2026-10-24 | thin in notes — needs bridge content |
 | 4 | Sampling distributions, the CLT & confidence intervals (`clt-ci`) | 9 | 9 | Claude | 2026-11-06 | approved and merged 6 Nov 2026; 74 printed pages; open questions in review.md |
 | 5 | Hypothesis testing: t, chi-square, ANOVA, KS & multiple testing (`hypothesis-tests`) | 13 | 9 | Claude | 2026-11-06 | approved and merged 6 Nov 2026; 80 printed pages; open questions in review.md |
