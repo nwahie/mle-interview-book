@@ -5,7 +5,7 @@
 ## 0. Summary
 
 - **Where we are.** The whole CS229 folder is digitized. About 15 GB of photos and PDFs, mostly duplicates, came down to **473 unique handwritten pages**. These are now ~230k words of searchable Markdown in `source-notes/transcripts/`, including 705 display equations in LaTeX, 199 described figures and 163 code blocks. Every page is indexed and assigned to exactly one chapter.
-- **The book.** It has **39 chapters in 7 parts**, plus front matter and appendices (§2). Every chapter uses the same anatomy, from a "60-second answer" to graded interview questions and a cheat sheet (§3).
+- **The book.** It has **40 chapters in 7 parts**, plus front matter and appendices (§2). Every chapter uses the same anatomy, from a "60-second answer" to graded interview questions and a cheat sheet (§3).
 - **The conversion.** Each chapter goes through a 9-step pipeline with two guarantees: a **coverage checklist**, so nothing in your notes is lost, and an **errata trail**, so every error is fixed and traceable (§4–5). Transcription flagged **636 errors (144 high-severity), 310 claims to verify and 199 gaps**, so correcting the notes is a core step, not polish.
 - **Tools.** Quarto Markdown in VS Code, under Git. One source renders a web edition, a print PDF (via LaTeX) and an EPUB (§8; full research in [TOOLING.md](TOOLING.md)).
 - **Timeline.** Claude writes and you review, so the pace is set by your review. At about one chapter a week (2–4 h of your time), v1 is ready in roughly **9–10 months**; at two a week, in 5–6 months (§7). The first milestone is a pilot chapter, Decision trees.
@@ -104,9 +104,10 @@ The working title is a placeholder: *The MLE Interview Handbook* (decision in §
 36. Recommender systems III: sequence models, filtering, biases & case studies [17]
 37. Training LLMs at scale: parallelism, DDP/FSDP & mixed precision [7]
 38. Serving LLMs efficiently: quantization, KV cache, FlashAttention, PagedAttention & speculative decoding [13]
+39. Agentic systems: tool calling, agent loops, memory, evaluation & safety [0; added on 16 Nov 2026 at the author's request, and sourced from fact-checked research instead of the notes (decision 12)]
 
 **Part VII: Interview toolkit**
-39. Probability & sampling puzzles for coding rounds (reservoir sampling, rand7 → rand10, rejection sampling) [10]
+40. Probability & sampling puzzles for coding rounds (reservoir sampling, rand7 → rand10, rejection sampling) [10]
 
 **Appendices:** A Notation · B Question bank (compiled automatically from every chapter, by topic and difficulty) · C Cheat sheets (one per part) · D Glossary · E References · Index.
 
@@ -116,7 +117,7 @@ The working title is a placeholder: *The MLE Interview Handbook* (decision in §
 - System design is self-contained, so someone preparing only for an ML system-design round can start at Part VI.
 - Readers see the foundations first, but **we write them last.** They are partly assembled from detours in later chapters, so writing them last avoids duplication.
 
-**Size.** The first estimate was 500–600 printed pages at 7×10 in. Full depth (decision 10) makes chapters much longer. All 39 chapters, written by 16 Nov 2026, run 40–102 printed pages, 76 on average, and the book PDF has reached 3,144 pages. (The first projection, 1,600–2,000, assumed about 4 printed pages per page of notes, but chapters with few pages of notes still run full length.) A KDP paperback at 7×10 in tops out at 828 pages (black ink, white paper). So the print edition will need either the compact edition or a split into four or more volumes along part boundaries. Decide this together with the publishing route.
+**Size.** The first estimate was 500–600 printed pages at 7×10 in. Full depth (decision 10) makes chapters much longer. The 39 chapters written by 16 Nov 2026 run 40–102 printed pages, 76 on average, and the book PDF has reached 3,144 pages. The 40th, on agentic systems, was added that day. (The first projection, 1,600–2,000, assumed about 4 printed pages per page of notes, but chapters with few pages of notes still run full length.) A KDP paperback at 7×10 in tops out at 828 pages (black ink, white paper). So the print edition will need either the compact edition or a split into four or more volumes along part boundaries. Decide this together with the publishing route.
 
 ## 3. Chapter anatomy and house style
 
@@ -200,7 +201,7 @@ Done 24 Oct 2026, except the remote repository:
 - [x] `CLAUDE.md` with the conventions and the chapter loop, plus `tools/gather_chapter.py` for step 1.
 - [x] `planning/STATUS.md`, the chapter board.
 
-### 4.3 Stage 2: the per-chapter loop (×39)
+### 4.3 Stage 2: the per-chapter loop (×40)
 
 Each chapter `<id>` gets a working folder, `planning/chapters/<id>/`.
 
@@ -252,7 +253,7 @@ Claude writes, so your time per chapter is mostly the review in step 8: roughly 
 2. Parts II–III (core ML, 10 chapters): the highest interview weight and the most notes.
 3. Part IV (deep learning, 8 chapters).
 4. Part V (transformers and LLMs, 2 chapters).
-5. Part VI (system design, 11 chapters, including the two LLM-systems chapters).
+5. Part VI (system design, 12 chapters, including the three LLM-systems chapters).
 6. Part I (foundations, 6 chapters) and Part VII (1 chapter), last, so they contain exactly what the rest needs.
 7. Front matter and appendices.
 
@@ -300,8 +301,8 @@ Assumptions:
 | M2–M3 (Dec–Jan) | **B** Core ML | Ch 7–13, 15–17 (10) | **Beta 1** (11 chapters) on the web and Leanpub |
 | M4–M5 (Feb–Mar) | **C** Deep learning | Ch 18–25 (8) | |
 | M5 (Mar) | **D** Transformers and LLMs | Ch 26–27 (2) | **Beta 2** (21 chapters) |
-| M6–M7 (Apr–May) | **E** ML system design, incl. LLM systems | Ch 28–38 (11) | **Beta 3** (32 chapters) |
-| M8 (Jun) | **F** Foundations and toolkit | Ch 1–6, 39 (7) | All 39 chapters drafted and verified |
+| M6–M7 (Apr–May) | **E** ML system design, incl. LLM systems | Ch 28–39 (12) | **Beta 3** (33 chapters) |
+| M8 (Jun) | **F** Foundations and toolkit | Ch 1–6, 40 (7) | All 40 chapters drafted and verified |
 | M9 (Jul 2027) | **G** Integration, review, production | front matter, appendices, index | **v1.0**: web, PDF/EPUB and paperback |
 
 | Chapters you review per week | Your time per week | v1 ready around |
@@ -363,6 +364,7 @@ The options considered:
 | 9 | Pilot chapter | **Decided: Decision trees.** Drafted on 26 Oct 2026, then rewritten in the voice of decision 11. Awaiting the author's review. |
 | 10 | Depth | **Decided (26 Oct 2026): full depth in v1.** Chapters keep every technical detail, even when that makes them long. A compact edition can come later. Reconfirmed on 27 Oct 2026, after chapters 7 and 8 came in at 54 and 65 pages. |
 | 11 | Voice | **Decided (26 Oct 2026):** easy to follow and clearly written by a person. Concrete examples come before terms, sentences are short, every formula is walked through with numbers, side topics go in collapsed *Going deeper* boxes, and all code is commented. The rules are in `STYLE.md` ("Readers" and "Voice"). |
+| 12 | A chapter on agentic systems | **Decided (16 Nov 2026):** the author asked for a Part VI chapter on building agentic workflows, with a worked example, because so many companies now build agents. It is chapter 39, `agentic-systems`, after Serving LLMs; the puzzles chapter becomes 40. Agents are absent from the notes, so the chapter's sources are a research dossier in `planning/chapters/agentic-systems/research/`: 29 topic files checked against primary sources on 16 Nov 2026, an outline, a draft bibliography and a must-know checklist. |
 
 ## 11. After v1: backlog
 

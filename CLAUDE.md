@@ -10,6 +10,7 @@ This repository is a Quarto book built from the author's handwritten interview-p
 - Code: Python 3.12 with NumPy, SciPy, pandas, scikit-learn, statsmodels, matplotlib and PyTorch.
 - **Full depth first (26 Oct 2026):** chapters keep every technical detail, however long that makes them. A compact edition may come later.
 - **Voice (26 Oct 2026):** the author found the first pilot draft hard to follow. Write so the reader never feels the book is too hard and stays interested: concrete case first, short sentences, every formula walked through, side topics in collapsed *Going deeper* boxes, a human tone, and commented code. Follow the "Readers" and "Voice" sections of `STYLE.md`.
+- **Agentic systems (16 Nov 2026):** chapter 39, `agentic-systems`, was added at the author's request. It isn't in the notes; its sources are the fact-checked research in `planning/chapters/agentic-systems/research/` (see PLAN.md, decision 12).
 - Still open: publishing route, web edition, the author's weekly time budget.
 
 ## Where things are

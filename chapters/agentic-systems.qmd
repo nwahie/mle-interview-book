@@ -1,0 +1,7 @@
+# Agentic systems: tool calling, agent loops, memory, evaluation & safety {#sec-agentic-systems}
+
+::: {.callout-note title="Not written yet"}
+**Not in the notes, to add:** new chapter, not in the notes: sourced from the research in planning/chapters/agentic-systems/research/.
+
+This chapter will follow the standard chapter anatomy (see *How to use this book*).
+:::

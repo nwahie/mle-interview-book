@@ -40,5 +40,6 @@ F3	Front matter	interview-loop	The MLE interview loop: rounds, signals, and how 
 36	VI. ML system design	recsys-advanced	Recommender systems III: sequence models, filtering, biases & case studies	high	-
 37	VI. ML system design	scaling-training	Training LLMs at scale: parallelism, DDP/FSDP & mixed precision	high	ZeRO stages, activation checkpointing
 38	VI. ML system design	efficient-inference	Serving LLMs efficiently: quantization, KV cache, FlashAttention, PagedAttention & speculative decoding	high	-
-39	VII. Interview toolkit	puzzles-sampling	Probability & sampling puzzles for coding rounds	medium	-
+39	VI. ML system design	agentic-systems	Agentic systems: tool calling, agent loops, memory, evaluation & safety	very high	new chapter, not in the notes: sourced from the research in planning/chapters/agentic-systems/research/
+40	VII. Interview toolkit	puzzles-sampling	Probability & sampling puzzles for coding rounds	medium	-
 A	Appendices	appendices	Notation · Question bank · Cheat sheets · Glossary · References · Index	-	new

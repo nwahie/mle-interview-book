@@ -72,6 +72,7 @@ book:
         - chapters/recsys-advanced.qmd
         - chapters/scaling-training.qmd
         - chapters/efficient-inference.qmd
+        - chapters/agentic-systems.qmd
     - part: "Interview toolkit"
       chapters:
         - chapters/puzzles-sampling.qmd
