@@ -85,3 +85,7 @@ After all fixes, every cell and inline value runs in document order, all 24 shif
 3. **Notation for the symmetric example.** To keep $\mathbf{S}$ for the SVD's singular values (as `appendices/notation.qmd` says), the symmetric matrices of the spectral, quadratic-form and PSD sections are $\mathbf{M}$, the MLE's sample covariance is $\mathbf{C}$ and the precision matrix is $\boldsymbol\Omega$. Strang writes symmetric matrices as $\mathbf{S}$; if you'd rather follow him, the SVD would need another letter book-wide, so I'd keep this.
 4. **Length.** The chapter has about 28,000 words of prose, about 18% more than chapters 4 and 5, and "about three hours" of reading. For a compact edition, the natural cuts are the collapsed boxes (Woodbury, the cofactor inverse, non-symmetric positive definiteness, the precision matrix, noisy observations and the Kalman gain, every-matrix-has-an-SVD) and the second half of the practical notes.
 5. **Bishop's section numbers.** "@bishop2006prml, Section 2.3" (the conditional and marginal Gaussians in 2.3.1 and 2.3.2) is confirmed only through secondary sources, because the book's PDF was too large to fetch; the Murphy and Deisenroth section numbers were checked against their own tables of contents.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 16 Nov 2026, together with chapters 1, 3 and 6. The questions above are still open, including question 1, whether chapter 17's box on rank, determinants and inverses should become a pointer here; chapter 17 is unchanged.

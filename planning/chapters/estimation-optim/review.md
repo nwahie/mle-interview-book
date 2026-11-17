@@ -92,3 +92,7 @@ After all fixes: every cell and inline value runs in document order; all 24 shif
 2. **Notation.** The chapter keeps $\lambda$ for the Poisson rate (universal in interviews) alongside $\lambda$ for penalties and multipliers, with a notation box that says so. Renaming the Poisson rate would remove the clash at the cost of a non-standard symbol. Your call.
 3. **Uniform(0, θ).** The MLE-is-the-maximum example is a collapsed box that Q10 relies on. The test reader suggested moving it into the main text; I left it as a box.
 4. **Part I cross-links.** `@sec-prob-bayes`, `@sec-linalg-mvn` and `@sec-regression-analysis` are being written in parallel; this chapter links to them at chapter level only. Once they're merged, a few links could point to sections (Beta and Gamma priors, PSD matrices and eigenvalues, standard errors and sandwich estimators).
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 16 Nov 2026, together with chapters 1, 2 and 6. With those chapters merged, the section-level links of question 4 can now be made; they haven't been yet. The questions above are still open.

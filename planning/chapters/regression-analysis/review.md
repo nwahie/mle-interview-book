@@ -83,3 +83,7 @@ Three things they would have flagged were already fixed in the source by the tim
 3. **Common mistakes** now has 17 boxes (down from 23 after the test read). Four of them quote your notes' numbers (the car printouts, the 10,530 → 10,760 $s$, population density). Keep them, or trim further toward the test reader's suggested ten?
 4. **Assumptions in order of importance.** The chapter follows Gelman, Hill and Vehtari's ranking (linearity first, normality last) rather than the usual textbook order. That's a deliberate choice; say if you'd rather list them the conventional way.
 5. **Depth of the diagnostics.** HC0–HC2, the original Breusch–Pagan statistic and White's test, condition numbers, the generalized VIF and overdispersion are in collapsed boxes; the main text recommends one tool per problem. If interviews you've seen go deeper (e.g. asking for HC1 vs HC3), some of it could move back up.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 16 Nov 2026, together with chapters 1, 2 and 3. The merge kept one copy of `simpson1951interpretation`, which chapter 1 also added, with chapter 1's longer journal name (*Series B (Methodological)*). The questions above are still open.

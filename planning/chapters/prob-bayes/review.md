@@ -76,3 +76,7 @@ After all fixes, the chapter runs in document order with every assert passing, a
 4. **Length.** The chapter is long, like the other Part I chapters: the brief asked for the full foundations, every distribution with its story, and Bayesian updating with credible vs confidence intervals. If you want it shorter, the easiest cuts are the coverage simulations in `credible` (keep the table of five intervals and the two promises in words), the negative binomial's second convention, and some of the Going deeper boxes.
 5. **Two bibliography entries have no page range** (`greenwood1920inquiry`, `berkson1946limitations`): Crossref lists only their first pages, and I didn't want to guess the last ones.
 6. **The waiting-time paradox** is a collapsed Going deeper box, and Q8's follow-up depends on it. The test reader suggested showing it open; I left it collapsed (it's printed in full in the PDF) and pointed to it from the follow-up.
+
+## Author review (step 9)
+
+Approved for merging by the author and merged into main on 16 Nov 2026, together with chapters 2, 3 and 6. The merge kept one copy of `simpson1951interpretation`, which chapter 6 also added, with this chapter's longer journal name (*Series B (Methodological)*). The questions above are still open.
