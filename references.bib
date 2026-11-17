@@ -333,14 +333,16 @@
   volume  = {185},
   number  = {4157},
   pages   = {1124--1131},
-  year    = {1974}
+  year    = {1974},
+  doi     = {10.1126/science.185.4157.1124}
 }
 
 @misc{sanderson2019bayes,
   author       = {Sanderson, Grant},
   title        = {Bayes Theorem, the Geometry of Changing Beliefs},
   howpublished = {3Blue1Brown video},
-  year         = {2019}
+  year         = {2019},
+  url          = {https://www.youtube.com/watch?v=HZGCoVF3YvM}
 }
 
 @misc{sanderson2016eigen,
@@ -2647,6 +2649,135 @@
   pages   = {494--591},
   year    = {2023},
   doi     = {10.1561/2200000101}
+}
+
+% Probability axioms, Bayes' theorem, base rates, count distributions, conjugate priors and
+% empirical Bayes (chapter prob-bayes); checked 2026-11-16 against Crossref (every DOI), the JMLR
+% page (Blei et al.) and library records (Open Library for Poisson 1837 and Bortkiewicz 1898; the
+% Bortkiewicz title page, Leipzig, Teubner, 1898, read in the Internet Archive scan). Crossref lists
+% only the first page of Greenwood and Yule (1920) and of Berkson (1946), so their page ranges are left out. Bayes (1763) was
+% communicated after his death by Richard Price; Crossref lists Bayes as the only author.
+
+@article{bayes1763essay,
+  author  = {Bayes, Thomas},
+  title   = {An Essay towards Solving a Problem in the Doctrine of Chances},
+  journal = {Philosophical Transactions of the Royal Society of London},
+  volume  = {53},
+  pages   = {370--418},
+  year    = {1763},
+  doi     = {10.1098/rstl.1763.0053},
+  note    = {Communicated by Richard Price after Bayes's death}
+}
+
+@book{poisson1837recherches,
+  author    = {Poisson, Sim{\'e}on Denis},
+  title     = {Recherches sur la probabilit{\'e} des jugements en mati{\`e}re criminelle et en mati{\`e}re civile},
+  publisher = {Bachelier},
+  address   = {Paris},
+  year      = {1837},
+  note      = {In French}
+}
+
+@book{bortkiewicz1898gesetz,
+  author    = {von Bortkiewicz, Ladislaus},
+  title     = {Das Gesetz der kleinen Zahlen},
+  publisher = {B. G. Teubner},
+  address   = {Leipzig},
+  year      = {1898},
+  note      = {In German; the title page spells the author's name Bortkewitsch}
+}
+
+@article{greenwood1920inquiry,
+  author  = {Greenwood, Major and Yule, G. Udny},
+  title   = {An Inquiry into the Nature of Frequency Distributions Representative of Multiple Happenings with Particular Reference to the Occurrence of Multiple Attacks of Disease or of Repeated Accidents},
+  journal = {Journal of the Royal Statistical Society},
+  volume  = {83},
+  number  = {2},
+  year    = {1920},
+  doi     = {10.2307/2341080}
+}
+
+@book{kolmogorov1933grundbegriffe,
+  author    = {Kolmogoroff, A.},
+  title     = {Grundbegriffe der Wahrscheinlichkeitsrechnung},
+  publisher = {Springer},
+  address   = {Berlin},
+  year      = {1933},
+  doi       = {10.1007/978-3-642-49888-6},
+  note      = {In German}
+}
+
+@article{jeffreys1946invariant,
+  author  = {Jeffreys, Harold},
+  title   = {An Invariant Form for the Prior Probability in Estimation Problems},
+  journal = {Proceedings of the Royal Society of London. Series A. Mathematical and Physical Sciences},
+  volume  = {186},
+  number  = {1007},
+  pages   = {453--461},
+  year    = {1946},
+  doi     = {10.1098/rspa.1946.0056}
+}
+
+@article{simpson1951interpretation,
+  author  = {Simpson, E. H.},
+  title   = {The Interpretation of Interaction in Contingency Tables},
+  journal = {Journal of the Royal Statistical Society: Series B (Methodological)},
+  volume  = {13},
+  number  = {2},
+  pages   = {238--241},
+  year    = {1951},
+  doi     = {10.1111/j.2517-6161.1951.tb00088.x}
+}
+
+@article{efron1975data,
+  author  = {Efron, Bradley and Morris, Carl},
+  title   = {Data Analysis Using {Stein's} Estimator and Its Generalizations},
+  journal = {Journal of the American Statistical Association},
+  volume  = {70},
+  number  = {350},
+  pages   = {311--319},
+  year    = {1975},
+  doi     = {10.1080/01621459.1975.10479864}
+}
+
+@article{gigerenzer1995improve,
+  author  = {Gigerenzer, Gerd and Hoffrage, Ulrich},
+  title   = {How to Improve {Bayesian} Reasoning without Instruction: Frequency Formats},
+  journal = {Psychological Review},
+  volume  = {102},
+  number  = {4},
+  pages   = {684--704},
+  year    = {1995},
+  doi     = {10.1037/0033-295X.102.4.684}
+}
+
+@article{blei2003latent,
+  author  = {Blei, David M. and Ng, Andrew Y. and Jordan, Michael I.},
+  title   = {Latent {Dirichlet} Allocation},
+  journal = {Journal of Machine Learning Research},
+  volume  = {3},
+  pages   = {993--1022},
+  year    = {2003},
+  url     = {https://www.jmlr.org/papers/v3/blei03a.html}
+}
+
+@article{berkson1946limitations,
+  author  = {Berkson, Joseph},
+  title   = {Limitations of the Application of Fourfold Table Analysis to Hospital Data},
+  journal = {Biometrics Bulletin},
+  volume  = {2},
+  number  = {3},
+  year    = {1946},
+  doi     = {10.2307/3002000}
+}
+
+@book{gelman2013bda,
+  author    = {Gelman, Andrew and Carlin, John B. and Stern, Hal S. and Dunson, David B. and Vehtari, Aki and Rubin, Donald B.},
+  title     = {Bayesian Data Analysis},
+  edition   = {3},
+  publisher = {Chapman and Hall/CRC},
+  year      = {2013},
+  doi       = {10.1201/b16018}
 }
 
 % ---------------------------------------------------------------- classical ML
