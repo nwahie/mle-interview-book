@@ -58,8 +58,8 @@ Checked on 17 November 2026 unless a row says otherwise; "confirmed" means the s
 | Gemini's Interactions API is the default since June 2026 (`function_call` and `function_result` steps); `generateContent` is legacy and rejects a follow-up without the first function call's thought signature | tools, loop | https://aistudio.google.com/docs ; https://aistudio.google.com/docs/function-calling ; https://aistudio.google.com/docs/thought-signatures?generate-content=true | changed since the research: rewritten after the technical review; I read the three pages in a browser |
 | GPT-6.2 requires the Responses API for tool calling; asynchronous tool calls documented for GPT-6 | tools | https://developers.openai.com/api/docs/guides/function-calling | confirmed (the async guide moved) |
 | Loop defaults: OpenAI Agents SDK 10 turns (`MaxTurnsExceeded`); smolagents 20 steps; LangGraph 10,007 since 1.1.4 (25 before 1.0.6); Claude Agent SDK none unless `max_turns` or `max_budget_usd` is set | loop | https://openai.github.io/openai-agents-python/running_agents/ ; https://huggingface.co/docs/smolagents/reference/agents ; https://docs.langchain.com/oss/python/langgraph/graph-api ; https://github.com/anthropics/claude-agent-sdk-python | confirmed |
-| Versions in the opening box: LangGraph 1.2.22, OpenAI Agents SDK 0.25.0, Claude Agent SDK 0.2.184, Google ADK 2.14.1, Microsoft Agent Framework 1.26.0 for Python | opening box | the projects' GitHub release pages (API) | changed on the afternoon of 17 Nov (0.25.0 and 0.2.184 released); updated; `DEFAULT_MAX_TURNS` is still 10 in 0.25.0's source |
-| MCP revision 2026-07-28: stateless, `server/discover`, handles, `input_required`; Roots, Sampling and Logging deprecated; next release due 30 March 2027 | protocols | https://modelcontextprotocol.io/specification/2026-07-28/changelog.md ; https://modelcontextprotocol.io/seps/3398-release-cycle-updates | confirmed; the release date is new (SEP-3398) |
+| Versions in the opening box: LangGraph 1.2.22, OpenAI Agents SDK 0.25.0, Claude Agent SDK 0.2.184, Google ADK 2.14.1, Microsoft Agent Framework 1.26.0 (all Python packages) | opening box | the projects' GitHub release pages (API) | changed on the afternoon of 17 Nov (0.25.0 and 0.2.184 released); updated; `DEFAULT_MAX_TURNS` is still 10 in 0.25.0's source |
+| MCP revision 2026-07-28: stateless, `server/discover`, handles, `input_required`; Roots, Sampling and Logging deprecated; next release due 30 March 2027, subject to confirmation | protocols | https://modelcontextprotocol.io/specification/2026-07-28/changelog.md ; https://modelcontextprotocol.io/seps/3398-release-cycle-updates | confirmed; the release date is new (SEP-3398) |
 | A2A 1.0.0 (12 Mar 2026) and patch release 1.0.1 (28 May 2026) | protocols, opening box | https://github.com/a2aproject/A2A/releases ; https://a2a-protocol.org/latest/specification/ | confirmed; the spec page lists 1.0.0 as the latest version, and a 1.1.0 release candidate is tagged, so the opening box now says "A2A 1.0 (with its patch release 1.0.1)" |
 | OpenTelemetry GenAI conventions still at "Development" stability | ops | https://github.com/open-telemetry/semantic-conventions-genai | confirmed |
 | OpenAI prompt objects shut 30 Nov 2026; no new fine-tuning jobs after 6 Jan 2027 | ops, training | https://developers.openai.com/api/docs/deprecations | confirmed |
@@ -68,7 +68,7 @@ Checked on 17 November 2026 unless a row says otherwise; "confirmed" means the s
 | Amazon Connect Voice ID ended 20 May 2026 | practical | https://docs.aws.amazon.com/connect/latest/adminguide/amazonconnect-voiceid-end-of-support.html | confirmed |
 | NIST SP 800-63B-4 (July 2025): SMS codes "restricted", voice biometrics not allowed | practical | https://pages.nist.gov/800-63-4/sp800-63b.html | confirmed |
 | EU AI Act Article 50 applies from 2 Aug 2026; the Commission's guidelines adopted on 5 Nov 2026 | practical, example | https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32026R1744 ; the Commission's C(2026) 7702 library page | confirmed |
-| τ-bench 2.0.0 not comparable with 1.x; SWE-bench Verified saturated (OpenAI stopped reporting it on 23 Feb 2026); OSWorld versions not comparable | @tbl-agentic-systems-benchmarks | https://github.com/sierra-research/tau2-bench ; https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/ ; https://arxiv.org/abs/2606.29537 | confirmed; Terminal-Bench 4.1's leader changed on 17 Nov, and the chapter quotes no leaderboard numbers |
+| τ-bench 2.0.0 not comparable with 1.x; SWE-bench Verified has flawed tests and is contaminated (OpenAI stopped reporting it on 23 Feb 2026); OSWorld versions not comparable | @tbl-agentic-systems-benchmarks | https://github.com/sierra-research/tau2-bench ; https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/ ; https://arxiv.org/abs/2606.29537 | confirmed; Terminal-Bench 4.1's leader changed on 17 Nov, and the chapter quotes no leaderboard numbers |
 | Personal Agent Protocol 1.0 (Meta and Sierra, 13 Nov 2026); Decagon's PACT (6 Oct 2026, with Instinct) | practical | https://sierra.ai/blog/releasing-poppy ; https://decagon.ai/blog/introducing-the-personal-agent-consent-trust-protocol-pact | confirmed (I read both pages) |
 | Fin counts "confirmed" and "assumed" resolutions; Zendesk's "verified" tier since 18 May 2026 | example | https://www.intercom.com/help/en/articles/8205718-fin-ai-agent-resolutions (23 Sep 2026) ; https://support.zendesk.com/hc/en-us/articles/9570369117338 | confirmed (I read both pages) |
 | WhatsApp's 24-hour window, per-message pricing and business-scoped user ids | practical | https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing ; https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids | confirmed; now cited to the developer docs instead of the Terms |
@@ -79,7 +79,7 @@ Checked on 17 November 2026 unless a row says otherwise; "confirmed" means the s
 
 - **Numbers computed in code differ from the outline's estimates**, and the text uses the computed ones: the eight tool definitions come to about 1,210 tokens, plus Anthropic's 286-token hidden prompt, so about 1,500 tokens a call (the outline said 2,286), which is about 12 billion tokens and \$23,936 a day at the mid tier uncached, or about \$1,200 cached; the raw delivery payload is 536 tokens against 115 for the support view (79% fewer, 2,947 tokens a conversation over seven calls, 4.1% of its input); the lossy-network run gives 129 duplicate refunds without keys (the outline expected 128); the injection run lets 56 injected links through with no gate and with the gate alone (the outline said 53), none with quarantine, which sends 4.7% of conversations to a person; the simulated pass^8 of agent C is 0.28 against the exact 0.33, and the text quotes the exact curve.
 - **Additions beyond the outline:** the four from the coverage audit (above), a `jsonschema` cross-check in listing 2, an exact unbiasedness check for the pass^k estimators, and the Erlang C check against Koole's worked examples.
-- **Left out:** *Moffatt v. Air Canada* (open decision 8): I couldn't read the tribunal's decision, so the rules table uses the verified incidents (Cursor's support bot, New York City's MyCity bot, the dealer bot that "agreed" to sell a car for \$1) instead, the alternative the outline offered.
+- **Left out, then added:** *Moffatt v. Air Canada* (open decision 8): at first I couldn't read the tribunal's decision, so the rules table used the verified incidents (Cursor's support bot, New York City's MyCity bot, the dealer bot that "agreed" to sell a car for \$1) instead, the alternative the outline offered. After the independent fact-check (below) I read the decision on the tribunal's site, and it now anchors that row, with the incidents kept as illustrations.
 
 ## Test reader (fresh subagent), 17 Nov 2026
 
@@ -136,6 +136,93 @@ The brief: check every claim, re-derive every formula, rerun the code, and check
 
 **What the reviewer didn't check itself**, and where it stands: Artificial Analysis's latency ranges, Instacart's LACE, Swiggy's 13 times, Stripe Radar's 0% allocation, the Agentless cost comparison, the CFPB's "doom loops", the NHS page, Decagon's resolution definition, Anthropic's "dreams" and Brooker's wording all rest on the research claims that the seven fact-check agents re-checked against their sources on 16 and 17 November; Airbnb's friction model and the FCA guidance I read myself on 17 November.
 
+## Independent fact-check, 17 Nov 2026
+
+An independent check of every factual claim, in four parts by line range. The reports are in `factcheck/` (`part1-lines-1-766.md` to `part4-lines-1713-3394.md`); their line numbers refer to commit `e2f0638`. **523 claims checked: 479 confirmed, 36 wrong, outdated or cited to a source that doesn't say them, and 8 not verifiable.** The reports also list source mismatches among the confirmed claims and bibliography fixes. I checked each fix against its evidence page before applying it and applied all but one, two of them in a different form than proposed (marked *different form*). No code cell or inline value changed (all 183 inline values and 66 cells are identical to `e2f0638`), so the printed numbers and the shifted-seed checks stand.
+
+**Part 1 (lines 1–766): 87 claims, 82 confirmed, 1 wrong, 4 unverifiable.**
+
+1. *Forced tool use* (655): now "most of Anthropic's newest models (Opus 5.5, Sonnet 5.5, and the Fable and Mythos 5.1 and 5.2 models)", adding that Haiku 5.5 and Opus 5 still accept it; cited to the Define tools page (new entry).
+2. *Gemini `generateContent` details* (649, 651, 657): the API table's caption adds Google's Gemini docs home and thought-signature page; line 657 now says the request fails "on Gemini 3 with the older `generateContent` API" and cites the thought-signature page. `google2026functioncalling` now points at its new address on aistudio.google.com, which still says to keep 10 to 20 tools active (line 912).
+3. *BFCL counts* (656): cited to the BFCL team's "BFCL V2 Live Dataset" post (new entry `mao2024bfclv2`), which gives 1,053 multiple and 16 parallel; the ICML paper stays for irrelevance detection.
+4. *OpenAI facts* (640, 647, 705): the invalid-JSON warning cites the Create chat completion reference (new entry), which says the model "does not always generate valid JSON". "Stateless" now names Chat Completions and Anthropic's Messages API and carries no citation, because, as the report notes, OpenAI's Responses API can keep state on the server; the same at 3253.
+5. *SDK versions* (390): "the Python packages of LangGraph 1.2.22, …".
+6. *`vllm2026docs`*: this entry is shared with `efficient-inference`, which was checked against v0.33.0 on 5 November. So I only added the year and a note recording both readings (v0.33.0 on 5 November, v0.34.0 on 17 November); the printed reference no longer names a version, and nothing in the other chapter's citation changes meaning.
+7. *Agent Script* (763, 1370): `salesforce2026agentscript` now points at "Get Started with Agent Script" in the Agentforce Developer Guide (read in a browser), instead of the recipes repository.
+8. *Bibliography metadata:* `grab2025sop` lists its seven authors; `uber2026agentic` its byline (Uday Kiran Medisetty, read in a browser); `swiggy2026dedost` both authors (Rishabh Patil and Aishwary Yadav, read on the page); `ramp2026inspect` its byline (Karim Atiyeh), with the page's headline in the note. The five undated entries the report named got a year, and so did the 22 other undated entries in the block (27 in all, plus `vllm2026docs`), because the book's author-date style printed them as "n.d.": the chapter's rendered reference list had 107 "n.d." before and none now.
+- *Could not verify, interview trends* (386, 389, 499): now cited to the Aced guide, which is built from candidates' reports. It says loops test "inference batching, RAG, agent design, cost and token budgets, and evaluation" and that agent design "is now a standard prompt"; its only agent coding prompt is Sierra's async retry wrapper with timeouts and backoff; two of its five agent-design prompts are customer-support agents. Line 386 now says what the guide says (agent design next to retrieval and inference serving), and line 389 names only the retry wrapper.
+- *Could not verify, support vendors* (571): Sierra dropped (not checked); Fin, Decagon and Salesforce's help site now cite `sher2026finoutcomes`, `decagon2026fcr` and `salesforce2025when`.
+- *Could not verify, stable claims from memory* (707, 711, 747, 749, 756): not re-checked here; unchanged.
+
+**Part 2 (lines 766–1166): 150 claims, 146 confirmed, 4 wrong, 0 unverifiable.**
+
+1. *DeepSeek* (884): rewritten from DeepSeek's Thinking Mode page (new entry): reasoning comes back in a separate `reasoning_content` field, and in a conversation with tools all earlier reasoning must be sent back on every request, or the API returns an error.
+2. *Tool risk* (922): OpenAI's guide is cited only for rating tools by write access, reversibility, permissions and financial impact; the read/write split and the kill switch are now the book's own advice ("Two habits I'd add"), uncited.
+3. *OpenAI's customer-service demo* (1094): described as it is, a triage agent handing off to specialists for flight information, booking and cancellation, seats, FAQs and refunds; it has no account agent.
+4. *AgentX* (1068): the 96% is now the prefix-cache hit rate of SemiAnalysis's AgentX benchmark, built from real coding-agent traces.
+5. *smolagents' 20 steps* (836): cited to the API reference page (new entry `smolagents2026reference`). `smolagents2026agents` stays for the conceptual guide at line 509, which supports it, so I added an entry instead of repointing.
+6. *10,000 tools* (916): adds the tool-search page (new entry), which states the limit; the post still supports the 85%.
+7. *Anthropic facts cited to the overview page:* 30 to 50 tools (912) now cites the tool-search page; forced tool choice (884) the Define tools page; prefill (884) the prompting best-practices page; the advisory task budget (844) the Task budgets page (new entry), alongside the effort page.
+8. *DoorDash's 409* (934): adds the Drive API reference (new entry, version 2.1.59), whose Cancel Delivery operation lists "409 Cancel is not allowed".
+9. *Supervisor library* (1112): cites the archived `langgraph-supervisor-py` repository (new entry), whose README recommends building the pattern "directly via tools".
+10. *OpenAI prices and cache lifetimes* (967, 978–980): "(prompts up to 272K tokens)" on the two flagship rows, and the 12-hour cache marked "Responses API" in the text and the table.
+11. *HAL* (844): "21 of 36 combinations of model, scaffold and benchmark".
+12. *Prefill/decode splitting* (1068): it helps long cold prompts, and for agent loops over a growing context it pays off only when the cache can move back to the prefill machines.
+13. *MCP's next release* (1141): "subject to confirmation".
+14. *Interactions API* (884): keeps thought signatures "in its stateful mode".
+15. *Bibliography metadata:* `uber2026mcp` was a duplicate of `uber2026agentic` (the same post), so it is merged into it, with Medisetty's byline. **Declined:** the report's "`srivastava2026gateway`: exactly three authors". The byline shows three names and "5+", and the author notes at the foot of the post list eight, so the entry now lists all eight instead of three and "others". The harness post's title is left as it is (the report says either form is right). The SDK entries name v0.25.0 and v0.2.184 (uploaded to PyPI on 18 November, UTC).
+- *Could not verify:* the ICLR venues of `kapoor2026hal`, `laban2026lost` and `sinha2026illusion` (OpenReview blocks scripted access; the arXiv records match): unchanged and still unverified. `agentskills2026spec`'s "last modified 4 August 2026": I read the date in the page's data on 17 November, so it stays.
+
+**Part 3 (lines 1166–1713): 166 claims, 152 confirmed, 12 wrong, 2 unverifiable.**
+
+1. *VitaBench* (1209): the best cross-scenario pass@4 is 61.0% (o3 at high reasoning effort), with pass^4 6.0%; the paper's Table 3 has Claude-4.1-Opus at 56.0%, the figure the technical review had moved the text to.
+2. *RouteLLM* (1662): "about 3.7-fold on MT Bench", the paper's figure, instead of the launch post's "over 85%".
+3. *The four incidents* (1376): two were vulnerabilities in shipped products that the vendors patched (EchoLeak, ForcedLeak), two were researchers' demonstrations of risky setups rather than code flaws (GitHub MCP, Supabase MCP).
+4. *Cursor* (1667): the order of events is now the vendor's exposed access key, the copied bucket of coding-agent traces, then unredacted credentials in some traces opening internal tools.
+5. *llm-d* (1665): the interactive tenant's median time to first token stayed "within about 1.5 to 7 times its idle value", not "close to idle".
+6. *Small fact-checkers* (1429): compared with "large LLMs on public fact-checking benchmarks (2024 models such as GPT-4o and Claude 3.5 Sonnet)", not "frontier LLMs".
+7. *SWE-bench Verified* (1291): "has flawed tests and is contaminated", OpenAI's stated reasons, instead of "saturated".
+8. *Shopify* (1711): its activation rate (the share of generated workflows merchants turned on) was 35% lower.
+9. *Cache-write multiplier* (1657): Anthropic's (1.25 and 2) and OpenAI's (1.25 and 2.5) values.
+10. *Approval prompts* (1439): "with sandboxing and with classifiers", so each of the two sources supports its half.
+11. *`retry-after`* (1461): adds the Anthropic rate-limits page; Brooker stays for the backoff.
+12. *Renderers* (1706): mismatches "change the token stream the trainer sees, so it no longer matches what the sampler generated", instead of "break on-policy training".
+- *Bibliography metadata:* `anthropic2026incidents` now has the page's title ("three real-world incidents") and dates (published 30 July 2026, corrected 3 August; the old "updated 13 November" is gone); `temporal2026integrations` its three authors; `anthropic2025emergent` its full title ("From shortcuts to sabotage: …"); `llmd2026multitenant` its byline (Shimi Bandiel and Jacob Murry).
+- *Could not verify, output speeds* (1638): softened. The time-to-first-token range stays cited; the 150 tokens a second used in the latency budget is now called an assumption to replace with your own measurement.
+- *Could not verify, "least agency"* (1325): no longer attributed to OWASP. OWASP is cited for ranking goal hijack first, and the sentence says the principle "is sometimes called" least agency.
+- *Could not verify, venue details* (`kapoor2026hal`, `merrill2026terminalbench`, `barres2026tau2`, `he2026vitabench`): unchanged; the arXiv records are consistent.
+
+**Part 4 (lines 1713–3394): 120 claims, 99 confirmed, 19 wrong, 2 unverifiable.**
+
+1. *In-app calls* (3190): Amazon Connect's StartWebRTCContact reference (new entry) supports starting an in-app or web call from your backend; the short-lived signed token is now the chapter's own advice. `aws2026connect` stays for skills-based routing (1491, 1499), which it supports.
+2. *Voice* (3186): the April figures (67% against about 85% for text) stay as history, "Voice was harder than text", followed by the November $\tau$-bench board's multilingual voice results, about 80% to 86% task completion on a different setup (new entry `taubench2026leaderboard`).
+3. *Coding exercises* (3130–3140): only the retry wrapper is credited to a candidate's report, described as Aced gives it (backoff and timeouts) with jitter and idempotency "added here"; the column header, the sentence before the table and the caption no longer say all five were reported.
+4. *What interviewers reward* (3128): trimmed to what Aced says: the human fallback and guardrails designed in from the start, token and latency costs made explicit, retrieval evaluated separately from decisions.
+5. *Decagon's window* (1851): "usually 24 to 72 hours (Decagon suggests starting with 24 to 48)".
+6. *Masking* (3163): "both cost about half as much as keeping the full history".
+7. *The rules table's "Disclaimers" row* (3213): now "You answer for what your bot says", anchored on *Moffatt v. Air Canada*, 2024 BCCRT 149 (new entry), which I read on the tribunal's decisions site: Tribunal Member Christopher C. Rivers rejected Air Canada's suggestion that the chatbot was a separate legal entity, held that the airline is responsible for all the information on its website, and ordered it to pay \$812.02 in all (\$650.88 damages, \$36.14 interest, \$125 fees). The three incidents stay as illustrations.
+8. *Adaptive attacks* (3303): "broke 12 published defenses, most of them at over 90% success".
+9. *Graders* (3279): "two of three graders accepted fake instructor notes in file names, and one gave full credit".
+10. *Wrongful denials* (1859), *different form*: the text no longer says Stripe uses a randomized holdout. It says a blocked payment has the same problem and that Stripe estimates its rules' false-positive rates from experiments across its network; the holdout stays as the chapter's suggestion. I didn't cite Manapat's 2015 talk, which the checker found through search only and I haven't read.
+11. *Spend cap* (2470, 2562): the prose names the error code `enforced_spend_limit_reached`, and calls the code's missing-header check a stand-in.
+12. *PCI DSS* (1751, 3210), *different form*: the standard itself is downloadable only after accepting the council's license agreement, which I didn't accept. The rules now cite two of the council's public FAQ articles that I read: #1533 (card verification codes and PINs may not be stored after authorization, even encrypted) and #1492 (stored card numbers must be rendered unreadable, Requirement 3.5.1). The announcement post stays for the version number, and "may never" became "may not, even encrypted".
+13. *Uber's refund codes* (1857): nine kinds of issue, each in one version per party at fault, 19 codes counting one for a rejected refund.
+14. *WhatsApp* (3194): "is adding business-scoped user ids, while phone numbers can be missing for customers who adopt usernames"; the advice not to key customers on phone numbers stands.
+15. *ADK's numbers* (3245): "in what Google calls an illustrative run against mocked APIs".
+16. *Klarna* (1755): marked as my own division, like Zomato's.
+17. *Stateless* (3253): names Chat Completions and Anthropic's Messages API.
+18. *AgentCore's session limits* (3238): the frameworks table's caption adds the Runtime lifecycle-settings page (new entry).
+19. *Bibliography metadata:* `sierra2026voice`'s note now says the post credits Karthik Narasimhan (Princeton) as a co-builder (the byline is unchanged); `decagon2026fcr` has its author (Ryan Smith) and date (posted 1 April 2026).
+- *Could not verify, Grubhub's busiest hour* (1767): the chapter's own count, already labeled so; unchanged.
+- *Could not verify, absence claims* (1841, 2646): softened to "I haven't found a food-delivery company that publishes…" and "I found no company that publishes one".
+- *For information only* (EU AI Act Article 50 dates, California SB 690, GPT-5.1-Codex-Max): nothing to change.
+
+**Bibliography.** 15 entries added (`anthropic2026definetools`, `anthropic2026toolsearch`, `anthropic2026taskbudgets`, `mao2024bfclv2`, `openai2026chatcreate`, `deepseek2026thinking`, `doordash2026driveapi`, `langchain2026supervisor`, `smolagents2026reference`, `aws2026startwebrtc`, `aws2026runtimelifecycle`, `taubench2026leaderboard`, `bccrt2024moffatt`, `pcissc2021sadfaq`, `pcissc2024panfaq`), each checked against its page on 17 November; 16 corrected (15 in the block, plus the shared `vllm2026docs`); `uber2026mcp` merged into `uber2026agentic`; 24 more undated entries given the year they were read. The block's header note says so; the file's "Still to add" list is untouched. The block now has 367 entries and the file 1,860; every cited key resolves, no key or URL is duplicated, and no entry in the block is uncited.
+
+**Still unverified:** the ICLR and other venue details above (OpenReview and PMLR block scripted access; the arXiv records match), the PCI DSS standard's own wording (read through the council's FAQs only), Artificial Analysis's output speeds (now presented as an assumption), and Grubhub's peak ratio (the chapter's own count).
+
+**Checks after the fixes:** the chapter's HTML render took 20.3 s, and 11.0 s after the last bibliography fix (budget 30 s); Vale shows 0 errors and 0 warnings (13 suggestions about "just"); the code-width and Markdown checks pass; the bibliography check passes. The shifted-seed asserts weren't re-run, because no code or printed number changed. No full-book PDF this time: the author rebuilds the book after merging.
+
 ## Open decisions from the outline (§17)
 
 1. **Length.** Still open: see the page count below.
@@ -145,7 +232,7 @@ The brief: check every claim, re-derive every formula, rerun the code, and check
 5. **Scale:** 10M orders a day, with "a smaller app scales linearly" in the text. Applied.
 6. **The Common mistakes opener** uses the first-person wording proposed in outline §11. Applied.
 7. **Law and compliance** stays a half-page table in the main text (8.6), marked "not legal advice".
-8. **Air Canada:** left out (see Departures).
+8. **Air Canada:** now cited. The independent fact-check proposed it as the legal anchor for the rules table's chatbot row, and I read the decision itself (see Departures and the fact-check log).
 9. **Placement:** order 39, after `efficient-inference`, as planned; the chapter list wasn't touched in this session.
 10. **People assumptions:** 9-minute handle time, one contact at a time, and the assumed claim mix behind the approval load; both labeled as assumptions in the text. Applied.
 
@@ -156,7 +243,7 @@ The brief: check every claim, re-derive every formula, rerun the code, and check
 3. **Model names in company-reported results (open decision 2).** Results that are about a named model keep the name (METR's o3 runs, Shopify's fine-tuned Qwen3-32B, Anthropic's single-message and multi-turn wellbeing figures are given by tier). Say if you'd rather every model be named by tier only.
 4. **What the test reader asked for that I didn't do:** a glossary box, endnotes for provider and version facts, an OpenAI version of the API sketch, headline-and-bullets answers, and citations moved out of the worked example's dialogue. Each is a style call for the whole book.
 5. **Volatile facts.** Everything in the table above was checked on 17 November 2026, the day OpenAI released GPT-6.2 and two agent SDKs shipped new versions. Re-check the price table, the framework versions and defaults, the protocol versions and the benchmark statuses before publication.
-6. ***Moffatt v. Air Canada* (open decision 8)** is left out; confirm that's what you want.
+6. ***Moffatt v. Air Canada* (open decision 8)** is now in the rules table, as the reason a business answers for what its bot says, read from the decision itself; say if you'd rather leave it out.
 
 ## Author review (step 9)
 
