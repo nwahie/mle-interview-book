@@ -247,4 +247,4 @@ An independent check of every factual claim, in four parts by line range. The re
 
 ## Author review (step 9)
 
-(pending)
+Approved for merging by the author on 21 Nov 2026 ("Merge as is") and merged into main the same day, with the independent fact-check applied. Merged as it is, the chapter keeps its full length (open decision 1: 132 pages in the review PDF, against the outline's 90-page target), and the choices for decisions 2 and 8 stand: company results about a named model keep the model's name, and *Moffatt v. Air Canada* is cited from the decision itself. Decision 4 is still open: the three back-links proposed above, from the framework, vector-search and serving chapters, are not made. The other questions above are still open.

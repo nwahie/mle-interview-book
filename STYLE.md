@@ -31,7 +31,7 @@ Write the way a good senior colleague explains something at a whiteboard: patien
 - Start from `templates/chapter-template.qmd` and keep its section order.
 - Chapter heading: `# Title {#sec-<chapter-id>}`. Section IDs: `{#sec-<chapter-id>-<slug>}`. Chapter IDs never change; refer to chapters as `@sec-<chapter-id>`.
 - Never start a line or list item with `[text]:`. Pandoc reads it as a link definition: the line disappears, and any later `[text]` becomes a broken link. `python3 tools/check_markdown.py chapters/<id>.qmd` checks for it.
-- Length follows from full depth (PLAN.md, decision 10): keep every technical detail, and never cut an explanation to save pages. Chapters so far run 40–102 printed pages. A compact edition may come later.
+- Length follows from full depth (PLAN.md, decision 10): keep every technical detail, and never cut an explanation to save pages. Chapters so far run 40–134 printed pages. A compact edition may come later.
 
 ## Math
 
