@@ -80,12 +80,13 @@ Columns: **Pages** = primary source pages · **Also** = pages shared with anothe
 | 36 | **Recommender systems III: sequence models, filtering, biases & case studies** `recsys-advanced` | s085–s101 | — | 17 | 5/15 | 9 | 9 | high | - |
 | 37 | **Training LLMs at scale: parallelism, DDP/FSDP & mixed precision** `scaling-training` | s107–s112, s119 | — | 7 | 3/7 | 11 | 5 | high | ZeRO stages, activation checkpointing |
 | 38 | **Serving LLMs efficiently: quantization, KV cache, FlashAttention, PagedAttention & speculative decoding** `efficient-inference` | s113–s118, s120–s126 | c004 | 13 | 2/10 | 14 | 4 | high | - |
+| 39 | **Agentic systems: tool calling, agent loops, memory, evaluation & safety** `agentic-systems` | — | — | 0 | 0/0 | 0 | 0 | very high | new chapter, not in the notes: sourced from the research in planning/chapters/agentic-systems/research/ |
 
 ## VII. Interview toolkit
 
 | # | Chapter | Pages | Also | n | Err (H/M) | ❓ | 🕳️ | Weight | Must add (not in notes) |
 |---|---|---|---|---|---|---|---|---|---|
-| 39 | **Probability & sampling puzzles for coding rounds** `puzzles-sampling` | c004–c010, r069–r071 | — | 10 | 3/9 | 2 | 3 | medium | - |
+| 40 | **Probability & sampling puzzles for coding rounds** `puzzles-sampling` | c004–c010, r069–r071 | — | 10 | 3/9 | 2 | 3 | medium | - |
 
 ## Appendices
 

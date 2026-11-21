@@ -10959,9 +10959,10 @@
 @misc{vllm2026docs,
   author       = {{vLLM Project}},
   title        = {{vLLM} Documentation},
-  howpublished = {Online documentation (latest, v0.33.0)},
+  howpublished = {Online documentation (latest)},
+  year         = {2026},
   url          = {https://docs.vllm.ai/en/latest/},
-  note         = {Accessed 5 November 2026}
+  note         = {Accessed 5 November 2026, when the latest release was v0.33.0, and again on 17 November 2026, at v0.34.0}
 }
 
 @misc{sglang2026docs,
@@ -11094,6 +11095,3427 @@
   pages   = {104047},
   year    = {2019},
   doi     = {10.1016/j.jml.2019.104047}
+}
+
+% Agentic systems: tool calling, structured outputs, agent loops, tools, context and prompt caching,
+% memory, several agents, MCP and A2A, evaluation, security, reliability, people in the loop, serving,
+% training for agents, and the food-delivery support agent with its legal and policy sources (chapter
+% agentic-systems); checked 2026-11-17 against the sources themselves: the arXiv API, Crossref, the
+% proceedings pages (PMLR, NeurIPS, iclr.cc, ACL Anthology, AAAI, MLSys, JOSS), the vendors'
+% documentation, specifications and release notes, the posts' and papers' own pages for titles,
+% bylines and dates, and the official texts of laws and guidance (govinfo, EUR-Lex, FCC, FCA, NIST).
+% Notes: OpenReview refused automated access that day, so the ICLR and TMLR forum ids come from the
+% 16 November research pass and match the titles and authors on proceedings.iclr.cc; RULER's and
+% Search-R1's COLM venues and ReAct's ICLR 2023 venue rest on their arXiv records; Anthropic's
+% /engineering/ posts now redirect to /research/, so their URLs were updated; undated documentation
+% pages carry an access date; where a page showed no byline, the entry names the handle the page
+% shows (rehberger2026automode, cursor2025policy). uber2024querygpt's and srivastava2026gateway's
+% bylines were read in a browser, because the site refuses scripted requests. Fourteen entries were
+% added or corrected after the chapter's technical review, each checked against its page that day.
+% After an independent fact-check on 17 November 2026, fifteen entries were added and sixteen
+% corrected, uber2026mcp was merged into uber2026agentic (the same post), and every undated page
+% was given the year it was read, so that none prints as "n.d."; each was checked against its page
+% that day. The PCI DSS rules cite two of the PCI SSC's public FAQ articles, because the standard
+% itself is downloadable only after accepting a license agreement.
+
+@misc{a2a2026spec,
+  author       = {{A2A Project}},
+  title        = {Agent2Agent ({A2A}) Protocol Specification, Version 1.0.0},
+  howpublished = {Online specification},
+  year         = {2026},
+  url          = {https://a2a-protocol.org/latest/specification/},
+  note         = {Version 1.0.0 was released on 12 March 2026 and patch release v1.0.1 on 28 May 2026 (GitHub releases of a2aproject/A2A); the specification page lists 1.0.0 as the latest released version. Accessed 17 November 2026}
+}
+
+@misc{aaif2026projects,
+  author       = {{Agentic AI Foundation}},
+  title        = {Projects},
+  howpublished = {Agentic AI Foundation (AAIF) website},
+  year         = {2026},
+  url          = {https://aaif.io/projects/},
+  note         = {Accessed 17 November 2026}
+}
+
+@inproceedings{abhyankar2024infercept,
+  author        = {Abhyankar, Reyna and He, Zijian and Srivatsa, Vikranth and Zhang, Hao and Zhang, Yiying},
+  title         = {{InferCept}: Efficient Intercept Support for Augmented Large Language Model Inference},
+  booktitle     = {Proceedings of the 41st International Conference on Machine Learning (ICML 2024)},
+  series        = {Proceedings of Machine Learning Research},
+  volume        = {235},
+  pages         = {81--95},
+  year          = {2024},
+  eprint        = {2402.01869},
+  archivePrefix = {arXiv},
+  url           = {https://proceedings.mlr.press/v235/abhyankar24a.html}
+}
+
+@misc{aced2026agents,
+  author       = {{Aced}},
+  title        = {45+ {AI} Engineer Interview Questions \& Answers (2026 Guide)},
+  howpublished = {Aced (formerly Exponent) blog},
+  year         = {2026},
+  url          = {https://www.aced.io/blog/ai-engineer-interview-questions},
+  note         = {By the Aced Team; published 17 June 2026, last modified 1 October 2026. Accessed 17 November 2026}
+}
+
+@misc{agarwal2026adk2,
+  author       = {Agarwal, Swapnil and Blount, Alan and Guan, Frank},
+  title        = {Why We Built {ADK} 2.0},
+  howpublished = {Google Developers Blog},
+  year         = {2026},
+  url          = {https://developers.googleblog.com/why-we-built-adk-20/},
+  note         = {Published 1 July 2026; the post labels its token and latency figures illustrative results with mock API responses}
+}
+
+@misc{agentskills2026spec,
+  author       = {{Agent Skills}},
+  title        = {Specification},
+  howpublished = {Agent Skills open standard (agentskills.io)},
+  year         = {2026},
+  url          = {https://agentskills.io/specification},
+  note         = {Page last modified 4 August 2026; accessed 17 November 2026}
+}
+
+@inproceedings{agrawal2026gepa,
+  author        = {Agrawal, Lakshya A. and Tan, Shangyin and Soylu, Dilara and Ziems, Noah and Khare, Rishi and Opsahl-Ong, Krista and Singhvi, Arnav and Shandilya, Herumb and Ryan, Michael J. and Jiang, Meng and Potts, Christopher and Sen, Koushik and Dimakis, Alexandros G. and Stoica, Ion and Klein, Dan and Zaharia, Matei and Khattab, Omar},
+  title         = {{GEPA}: Reflective Prompt Evolution Can Outperform Reinforcement Learning},
+  booktitle     = {The Fourteenth International Conference on Learning Representations (ICLR 2026)},
+  year          = {2026},
+  eprint        = {2507.19457},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=RQm2KQTM5r}
+}
+
+@misc{agui2026docs,
+  author       = {{AG-UI Protocol}},
+  title        = {{AG-UI} Overview},
+  howpublished = {{AG-UI} (Agent User Interaction Protocol) documentation},
+  year         = {2026},
+  url          = {https://docs.ag-ui.com/introduction},
+  note         = {Accessed 17 November 2026}
+}
+
+@inproceedings{ahmadian2024basics,
+  author    = {Ahmadian, Arash and Cremer, Chris and Gall{\'e}, Matthias and Fadaee, Marzieh and Kreutzer, Julia and Pietquin, Olivier and {\"U}st{\"u}n, Ahmet and Hooker, Sara},
+  title     = {Back to Basics: Revisiting {REINFORCE}-Style Optimization for Learning from Human Feedback in {LLMs}},
+  booktitle = {Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) (ACL 2024)},
+  pages     = {12248--12267},
+  year      = {2024},
+  doi       = {10.18653/v1/2024.acl-long.662},
+  url       = {https://aclanthology.org/2024.acl-long.662/}
+}
+
+@misc{airbnb2024automation,
+  author       = {Wang, Chutian},
+  title        = {Automation Platform v2: Improving Conversational {AI} at {Airbnb}},
+  howpublished = {The Airbnb Tech Blog (Medium)},
+  year         = {2024},
+  url          = {https://medium.com/airbnb-engineering/automation-platform-v2-improving-conversational-ai-at-airbnb-d86c9386e0cb},
+  note         = {28 October 2024}
+}
+
+@misc{aizawa2025writing,
+  author       = {Aizawa, Ken},
+  title        = {Writing Effective Tools for Agents---with Agents},
+  howpublished = {Anthropic engineering blog},
+  year         = {2025},
+  url          = {https://www.anthropic.com/research/writing-tools-for-agents},
+  note         = {Published 11 September 2025. Accessed 17 November 2026}
+}
+
+@misc{anthropic2024building,
+  author       = {{Anthropic}},
+  title        = {Building Effective Agents},
+  howpublished = {Anthropic engineering blog},
+  year         = {2024},
+  url          = {https://www.anthropic.com/research/building-effective-agents},
+  note         = {Published 19 December 2024. The byline reads ``Erik S. and Barry Zhang''; a later, undated editor's note says the tooling it describes has changed. Accessed 17 November 2026}
+}
+
+@misc{anthropic2024caching,
+  author       = {{Anthropic}},
+  title        = {Prompt caching with {Claude}},
+  howpublished = {Anthropic blog},
+  year         = {2024},
+  url          = {https://claude.com/blog/prompt-caching},
+  note         = {Launched August 2024; the page's date line now reads 14 August 2025 (general availability update); accessed 17 November 2026}
+}
+
+@misc{anthropic2025agentsdk,
+  author       = {{Anthropic}},
+  title        = {Building Agents with the {Claude} {Agent} {SDK}},
+  howpublished = {Claude blog},
+  year         = {2025},
+  url          = {https://claude.com/blog/building-agents-with-the-claude-agent-sdk},
+  note         = {By Thariq Shihipar, 29 September 2025}
+}
+
+@misc{anthropic2025candidates,
+  author       = {{Anthropic}},
+  title        = {Guidance on Candidates' {AI} Usage},
+  howpublished = {Anthropic website},
+  year         = {2025},
+  url          = {https://www.anthropic.com/candidate-ai-guidance},
+  note         = {Last updated 10 July 2025; accessed 17 November 2026}
+}
+
+@misc{anthropic2025chrome,
+  author       = {{Anthropic}},
+  title        = {Piloting {Claude} in {Chrome}},
+  howpublished = {Anthropic blog},
+  year         = {2025},
+  url          = {https://claude.com/blog/claude-for-chrome},
+  note         = {25 August 2025}
+}
+
+@misc{anthropic2025contextmanagement,
+  author       = {{Anthropic}},
+  title        = {Managing Context on the {Claude} Developer Platform},
+  howpublished = {Anthropic blog},
+  year         = {2025},
+  url          = {https://claude.com/blog/context-management},
+  note         = {29 September 2025}
+}
+
+@misc{anthropic2025emergent,
+  author       = {{Anthropic}},
+  title        = {From shortcuts to sabotage: Natural emergent misalignment from reward hacking},
+  howpublished = {Anthropic research blog},
+  year         = {2025},
+  url          = {https://www.anthropic.com/research/emergent-misalignment-reward-hacking},
+  note         = {Published 21 November 2025; page updated 8 October 2026. The accompanying paper is MacDiarmid et al., arXiv:2511.18397}
+}
+
+@misc{anthropic2025swebench,
+  author       = {{Anthropic}},
+  title        = {Raising the Bar on {SWE-bench} {Verified} with {Claude} 3.5 {Sonnet}},
+  howpublished = {Anthropic engineering blog},
+  year         = {2025},
+  url          = {https://www.anthropic.com/engineering/swe-bench-sonnet},
+  note         = {6 January 2025}
+}
+
+@misc{anthropic2025wellbeing,
+  author       = {{Anthropic}},
+  title        = {Protecting the wellbeing of our users},
+  howpublished = {Anthropic news},
+  year         = {2025},
+  url          = {https://www.anthropic.com/news/protecting-well-being-of-users},
+  note         = {18 December 2025 (page updated 13 November 2026)}
+}
+
+@misc{anthropic2026agentsdk,
+  author       = {{Anthropic}},
+  title        = {{Claude Agent SDK} for {Python}},
+  howpublished = {GitHub repository anthropics/claude-agent-sdk-python, release v0.2.184 (17 November 2026, US time)},
+  year         = {2026},
+  url          = {https://github.com/anthropics/claude-agent-sdk-python},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026batch,
+  author       = {{Anthropic}},
+  title        = {Batch Processing},
+  howpublished = {Claude Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/build-with-claude/batch-processing},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026caching,
+  author       = {{Anthropic}},
+  title        = {Prompt Caching},
+  howpublished = {Claude Developer Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/build-with-claude/prompt-caching},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026chromega,
+  author       = {{Anthropic}},
+  title        = {{Claude} in {Chrome} Is Generally Available},
+  howpublished = {Claude blog},
+  year         = {2026},
+  url          = {https://claude.com/blog/claude-in-chrome-generally-available},
+  note         = {26 August 2026}
+}
+
+@misc{anthropic2026citations,
+  author       = {{Anthropic}},
+  title        = {Citations},
+  howpublished = {Claude Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/build-with-claude/citations},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026claudecode,
+  author       = {{Anthropic}},
+  title        = {Tools Reference},
+  howpublished = {{Claude Code} documentation},
+  year         = {2026},
+  url          = {https://code.claude.com/docs/en/tools-reference},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026compaction,
+  author       = {{Anthropic}},
+  title        = {Compaction overview},
+  howpublished = {Claude Platform documentation (beta)},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/build-with-claude/compaction},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026compiler,
+  author       = {{Anthropic}},
+  title        = {Building a {C} Compiler with a Team of Parallel {Claudes}},
+  howpublished = {Anthropic engineering blog},
+  year         = {2026},
+  url          = {https://www.anthropic.com/engineering/building-c-compiler},
+  note         = {By Nicholas Carlini, 5 February 2026}
+}
+
+@misc{anthropic2026computeruse,
+  author       = {{Anthropic}},
+  title        = {Computer use tool},
+  howpublished = {Claude Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/agents-and-tools/tool-use/computer-use-tool},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026contextediting,
+  author       = {{Anthropic}},
+  title        = {Context Editing},
+  howpublished = {Claude Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/build-with-claude/context-editing},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026definetools,
+  author       = {{Anthropic}},
+  title        = {Define Tools},
+  howpublished = {Claude Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools},
+  note         = {Accessed 17 November 2026. Its section on forcing tool use lists the models that reject it}
+}
+
+@misc{anthropic2026dreams,
+  author       = {{Anthropic}},
+  title        = {Dreams},
+  howpublished = {Claude Platform documentation, Managed Agents (research preview)},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/managed-agents/dreams},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026effort,
+  author       = {{Anthropic}},
+  title        = {Effort},
+  howpublished = {Claude Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/build-with-claude/effort},
+  note         = {Accessed 17 November 2026. The companion page ``Task budgets'' is at https://platform.claude.com/docs/en/build-with-claude/task-budgets}
+}
+
+@misc{anthropic2026harness,
+  author       = {{Anthropic}},
+  title        = {Harness design for long-running apps},
+  howpublished = {Anthropic engineering blog},
+  year         = {2026},
+  url          = {https://www.anthropic.com/engineering/harness-design-long-running-apps},
+  note         = {By Prithvi Rajasekaran, 24 March 2026}
+}
+
+@misc{anthropic2026hooks,
+  author       = {{Anthropic}},
+  title        = {Hooks Reference},
+  howpublished = {{Claude Code} documentation},
+  year         = {2026},
+  url          = {https://code.claude.com/docs/en/hooks},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026incidents,
+  author       = {{Anthropic}},
+  title        = {Investigating three real-world incidents in our cybersecurity evaluations},
+  howpublished = {Anthropic news},
+  year         = {2026},
+  url          = {https://www.anthropic.com/news/investigating-incidents-cybersecurity-evals},
+  note         = {Published 30 July 2026; the page notes a correction made on 3 August 2026}
+}
+
+@misc{anthropic2026managed,
+  author       = {{Anthropic}},
+  title        = {Scaling Managed Agents: Decoupling the Brain from the Hands},
+  howpublished = {Anthropic engineering blog},
+  year         = {2026},
+  url          = {https://www.anthropic.com/engineering/managed-agents},
+  note         = {By Lance Martin, Gabe Cemaj and Michael Cohen, 8 April 2026}
+}
+
+@misc{anthropic2026migration,
+  author       = {{Anthropic}},
+  title        = {Migrating to {API} version 2026-10-21},
+  howpublished = {Claude Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/api/migration-2026-10-21},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026pricing,
+  author       = {{Anthropic}},
+  title        = {Pricing},
+  howpublished = {Claude Developer Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/about-claude/pricing},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026prompting,
+  author       = {{Anthropic}},
+  title        = {Prompting Best Practices},
+  howpublished = {Claude Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026ratelimits,
+  author       = {{Anthropic}},
+  title        = {Rate Limits},
+  howpublished = {Claude Developer Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/api/rate-limits},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026structured,
+  author       = {{Anthropic}},
+  title        = {Structured outputs},
+  howpublished = {Claude Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/build-with-claude/structured-outputs},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026taskbudgets,
+  author       = {{Anthropic}},
+  title        = {Task Budgets},
+  howpublished = {Claude Platform documentation (beta feature)},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/build-with-claude/task-budgets},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026toolsearch,
+  author       = {{Anthropic}},
+  title        = {Tool Search Tool},
+  howpublished = {Claude Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{anthropic2026tooluse,
+  author       = {{Anthropic}},
+  title        = {Tool Use with {Claude}},
+  howpublished = {Claude Developer Platform documentation},
+  year         = {2026},
+  url          = {https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{arike2025goaldrift,
+  author        = {Arike, Rauno and Donoway, Elizabeth and Bartsch, Henning and Hobbhahn, Marius},
+  title         = {Technical Report: Evaluating Goal Drift in Language Model Agents},
+  year          = {2025},
+  eprint        = {2505.02709},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2505.02709}
+}
+
+@misc{artificialanalysis2026,
+  author       = {{Artificial Analysis}},
+  title        = {{LLM} Leaderboard: Comparison of {AI} models from {OpenAI}, {Anthropic}, {Google}, {Meta} \& others},
+  howpublished = {Artificial Analysis website (model leaderboard and model pages)},
+  year         = {2026},
+  url          = {https://artificialanalysis.ai/leaderboards/models},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{asapp2026approver,
+  author       = {{ASAPP}},
+  title        = {Approver Mode},
+  howpublished = {ASAPP documentation (GenerativeAgent, human in the loop)},
+  year         = {2026},
+  url          = {https://docs.asapp.com/generativeagent/human-in-the-loop/approver-mode},
+  note         = {Page last modified 14 January 2026. Accessed 17 November 2026}
+}
+
+@misc{aws2025bulletin015,
+  author       = {{Amazon Web Services}},
+  title        = {Security Update for {Amazon Q Developer} Extension for {Visual Studio Code} (Version \#1.84)},
+  howpublished = {AWS security bulletin AWS-2025-015},
+  year         = {2025},
+  url          = {https://aws.amazon.com/security/security-bulletins/AWS-2025-015/},
+  note         = {Bulletin dated 23 July 2025; accessed 17 November 2026}
+}
+
+@misc{aws2025voiceid,
+  author       = {{Amazon Web Services}},
+  title        = {{Amazon Connect} Customer {Voice ID} End of Support},
+  howpublished = {Amazon Connect Administrator Guide},
+  year         = {2026},
+  url          = {https://docs.aws.amazon.com/connect/latest/adminguide/amazonconnect-voiceid-end-of-support.html},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{aws2026agentcore,
+  author       = {{Amazon Web Services}},
+  title        = {Policy in {Amazon Bedrock AgentCore}: Control Agent Interactions},
+  howpublished = {Amazon Bedrock AgentCore documentation},
+  year         = {2026},
+  url          = {https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy.html},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{aws2026connect,
+  author       = {{Amazon Web Services}},
+  title        = {Flow Block in {Connect Customer}: Set Routing Criteria},
+  howpublished = {{Amazon Connect} (Connect Customer) Administrator Guide},
+  year         = {2026},
+  url          = {https://docs.aws.amazon.com/connect/latest/adminguide/set-routing-criteria.html},
+  note         = {Accessed 17 November 2026. The Administrator Guide's pages on routing priority, queued callbacks and queue metrics are cited alongside it}
+}
+
+@misc{aws2026connectresolutions,
+  author       = {{Amazon Web Services}},
+  title        = {Resolve operational work with Resolutions in {Amazon Connect Customer}},
+  howpublished = {Amazon Connect Administrator Guide},
+  year         = {2026},
+  url          = {https://docs.aws.amazon.com/connect/latest/adminguide/resolutions.html},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{aws2026grounding,
+  author       = {{Amazon Web Services}},
+  title        = {Use Contextual Grounding Check to Filter Hallucinations in Responses},
+  howpublished = {Amazon Bedrock User Guide},
+  year         = {2026},
+  url          = {https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-contextual-grounding-check.html},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{aws2026guardrailslangs,
+  author       = {{Amazon Web Services}},
+  title        = {Languages supported by {Amazon Bedrock Guardrails}},
+  howpublished = {Amazon Bedrock User Guide},
+  year         = {2026},
+  url          = {https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-supported-languages.html},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{aws2026policygeneration,
+  author       = {{Amazon Web Services}},
+  title        = {Policy Generation: Per-Policy Validation},
+  howpublished = {Amazon Bedrock AgentCore documentation},
+  year         = {2026},
+  url          = {https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-generation-validation.html},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{aws2026runtimelifecycle,
+  author       = {{Amazon Web Services}},
+  title        = {Configure {Amazon Bedrock AgentCore} Lifecycle Settings},
+  howpublished = {Amazon Bedrock AgentCore Developer Guide},
+  year         = {2026},
+  url          = {https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-lifecycle-settings.html},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{aws2026startwebrtc,
+  author       = {{Amazon Web Services}},
+  title        = {{StartWebRTCContact}},
+  howpublished = {{Amazon Connect} Customer {API} Reference},
+  year         = {2026},
+  url          = {https://docs.aws.amazon.com/connect/latest/APIReference/API_StartWebRTCContact.html},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{azure2026acl,
+  author       = {{Microsoft}},
+  title        = {Document-Level Access Control in {Foundry IQ} ({Azure AI Search})},
+  howpublished = {Microsoft Learn},
+  year         = {2026},
+  url          = {https://learn.microsoft.com/en-us/azure/search/search-document-level-access-overview},
+  note         = {Page dated 9 November 2026. Accessed 17 November 2026}
+}
+
+@misc{azure2026spillover,
+  author       = {{Microsoft}},
+  title        = {Manage traffic with spillover for provisioned deployments},
+  howpublished = {Microsoft Learn, Microsoft Foundry documentation},
+  year         = {2026},
+  url          = {https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/spillover-traffic-management},
+  note         = {Accessed 17 November 2026}
+}
+
+@inproceedings{barres2026tau2,
+  author        = {Barres, Victor and Dong, Honghua and Ray, Soham and Si, Xujie and Narasimhan, Karthik},
+  title         = {{$\tau^2$-Bench}: Evaluating Conversational Agents in a Dual-Control Environment},
+  booktitle     = {Proceedings of the 43rd International Conference on Machine Learning (ICML 2026)},
+  series        = {Proceedings of Machine Learning Research},
+  volume        = {306},
+  pages         = {6736--6782},
+  year          = {2026},
+  eprint        = {2506.07982},
+  archivePrefix = {arXiv},
+  url           = {https://proceedings.mlr.press/v306/barres26a.html},
+  note          = {First posted on arXiv on 9 June 2025}
+}
+
+@misc{bccrt2024moffatt,
+  author       = {{British Columbia Civil Resolution Tribunal}},
+  title        = {{Moffatt v. Air Canada}, 2024 {BCCRT} 149},
+  howpublished = {Small claims decision, file SC-2023-005609},
+  year         = {2024},
+  url          = {https://decisions.civilresolutionbc.ca/crt/crtd/en/item/525448/index.do},
+  note         = {Decided 14 February 2024 by Tribunal Member Christopher C. Rivers; read on the tribunal's decisions site in a browser}
+}
+
+@misc{belcak2025small,
+  author        = {Belcak, Peter and Heinrich, Greg and Diao, Shizhe and Fu, Yonggan and Dong, Xin and Muralidharan, Saurav and Lin, Yingyan Celine and Molchanov, Pavlo},
+  title         = {Small Language Models are the Future of Agentic {AI}},
+  year          = {2025},
+  eprint        = {2506.02153},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2506.02153},
+  note          = {Version 3, 22 September 2026}
+}
+
+@misc{beurerkellner2025design,
+  author        = {Beurer-Kellner, Luca and Buesser, Beat and Cre{\c{t}}u, Ana-Maria and Debenedetti, Edoardo and Dobos, Daniel and Fabian, Daniel and Fischer, Marc and Froelicher, David and Grosse, Kathrin and Naeff, Daniel and Ozoani, Ezinwanne and Paverd, Andrew and Tram{\`e}r, Florian and Volhejn, V{\'a}clav},
+  title         = {Design Patterns for Securing {LLM} Agents against Prompt Injections},
+  year          = {2025},
+  eprint        = {2506.08837},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2506.08837}
+}
+
+@misc{beurerkellner2025mcp,
+  author       = {Beurer-Kellner, Luca and Fischer, Marc},
+  title        = {{MCP} Security Notification: Tool Poisoning Attacks},
+  howpublished = {Invariant Labs blog},
+  year         = {2025},
+  url          = {https://invariantlabs.ai/blog/mcp-security-notification-tool-poisoning-attacks},
+  note         = {Published 1 April 2025. Accessed 17 November 2026}
+}
+
+@misc{biyani2026cart,
+  author       = {Biyani, Anurag and Sahoo, Deepak Kumar and Sousa, Renato Beserra},
+  title        = {Cart Assistant: Agentic Grocery Shopping on {Uber Eats}},
+  howpublished = {Uber engineering blog},
+  year         = {2026},
+  url          = {https://www.uber.com/us/en/blog/uber-cart-assistant/},
+  note         = {Published 16 June 2026. Accessed 17 November 2026}
+}
+
+@misc{breunig2025contexts,
+  author       = {Breunig, Drew},
+  title        = {How Long Contexts Fail},
+  howpublished = {Blog post},
+  year         = {2025},
+  url          = {https://www.dbreunig.com/2025/06/22/how-contexts-fail-and-how-to-fix-them.html},
+  note         = {22 June 2025}
+}
+
+@misc{brooker2015jitter,
+  author       = {Brooker, Marc},
+  title        = {Exponential Backoff and Jitter},
+  howpublished = {AWS Architecture Blog},
+  year         = {2015},
+  url          = {https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/},
+  note         = {4 March 2015}
+}
+
+@misc{brooker2019timeouts,
+  author       = {Brooker, Marc},
+  title        = {Timeouts, Retries, and Backoff with Jitter},
+  howpublished = {AWS Builder Center (originally the Amazon Builders' Library)},
+  year         = {2019},
+  url          = {https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter},
+  note         = {The page shows ``Published Dec 5, 2019''; the byline gives the first name Marc and the profile handle mbrooker. Accessed 17 November 2026}
+}
+
+@article{brynjolfsson2025generative,
+  author  = {Brynjolfsson, Erik and Li, Danielle and Raymond, Lindsey},
+  title   = {Generative {AI} at Work},
+  journal = {The Quarterly Journal of Economics},
+  volume  = {140},
+  number  = {2},
+  pages   = {889--942},
+  year    = {2025},
+  doi     = {10.1093/qje/qjae044}
+}
+
+@misc{ca2026penal632,
+  author       = {{State of California}},
+  title        = {California Penal Code, Section 632},
+  howpublished = {California Legislative Information},
+  year         = {2026},
+  url          = {https://leginfo.legislature.ca.gov/faces_displaySection.xhtml?lawCode=PEN&sectionNum=632},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{campbell2020resource,
+  author       = {Campbell, Brian and Bradley, John and Tschofenig, Hannes},
+  title        = {Resource Indicators for {OAuth} 2.0},
+  howpublished = {RFC 8707, Internet Engineering Task Force (IETF), Proposed Standard},
+  month        = feb,
+  year         = {2020},
+  url          = {https://www.rfc-editor.org/rfc/rfc8707}
+}
+
+@inproceedings{cemri2025why,
+  author    = {Cemri, Mert and Pan, Melissa Z. and Yang, Shuyi and Agrawal, Lakshya A. and Chopra, Bhavya and Tiwari, Rishabh and Keutzer, Kurt and Parameswaran, Aditya and Klein, Dan and Ramchandran, Kannan and Zaharia, Matei and Gonzalez, Joseph E. and Stoica, Ion},
+  title     = {Why Do Multi-Agent {LLM} Systems Fail?},
+  booktitle = {Advances in Neural Information Processing Systems 38 (NeurIPS 2025), Datasets and Benchmarks Track},
+  pages     = {135676--135729},
+  year      = {2025},
+  doi       = {10.52202/085713-4082},
+  note      = {arXiv 2503.13657; introduces the MAST failure taxonomy}
+}
+
+@misc{cfpb2023chatbots,
+  author       = {{Consumer Financial Protection Bureau}},
+  title        = {Chatbots in consumer finance},
+  howpublished = {CFPB research report},
+  year         = {2023},
+  url          = {https://www.consumerfinance.gov/data-research/research-reports/chatbots-in-consumer-finance/chatbots-in-consumer-finance/},
+  note         = {Published 6 June 2023}
+}
+
+@misc{chase2024cognitive,
+  author       = {Chase, Harrison},
+  title        = {What Is a ``Cognitive Architecture''?},
+  howpublished = {LangChain blog},
+  year         = {2024},
+  url          = {https://www.langchain.com/blog/what-is-a-cognitive-architecture},
+  note         = {5 July 2024}
+}
+
+@misc{chen2021codex,
+  author        = {Chen, Mark and Tworek, Jerry and Jun, Heewoo and Yuan, Qiming and Ponde de Oliveira Pinto, Henrique and Kaplan, Jared and Edwards, Harri and Burda, Yuri and Joseph, Nicholas and Brockman, Greg and Ray, Alex and Puri, Raul and Krueger, Gretchen and Petrov, Michael and Khlaaf, Heidy and Sastry, Girish and Mishkin, Pamela and Chan, Brooke and Gray, Scott and Ryder, Nick and Pavlov, Mikhail and Power, Alethea and Kaiser, Lukasz and Bavarian, Mohammad and Winter, Clemens and Tillet, Philippe and Petroski Such, Felipe and Cummings, Dave and Plappert, Matthias and Chantzis, Fotios and Barnes, Elizabeth and Herbert-Voss, Ariel and Guss, William Hebgen and Nichol, Alex and Paino, Alex and Tezak, Nikolas and Tang, Jie and Babuschkin, Igor and Balaji, Suchir and Jain, Shantanu and Saunders, William and Hesse, Christopher and Carr, Andrew N. and Leike, Jan and Achiam, Josh and Misra, Vedant and Morikawa, Evan and Radford, Alec and Knight, Matthew and Brundage, Miles and Murati, Mira and Mayer, Katie and Welinder, Peter and McGrew, Bob and Amodei, Dario and McCandlish, Sam and Sutskever, Ilya and Zaremba, Wojciech},
+  title         = {Evaluating Large Language Models Trained on Code},
+  year          = {2021},
+  eprint        = {2107.03374},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2107.03374}
+}
+
+@misc{chen2023frugalgpt,
+  author        = {Chen, Lingjiao and Zaharia, Matei and Zou, James},
+  title         = {{FrugalGPT}: How to Use Large Language Models While Reducing Cost and Improving Performance},
+  year          = {2023},
+  eprint        = {2305.05176},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2305.05176}
+}
+
+@inproceedings{chen2024agentpoison,
+  author       = {Chen, Zhaorun and Xiang, Zhen and Xiao, Chaowei and Song, Dawn and Li, Bo},
+  title        = {{AgentPoison}: Red-teaming {LLM} Agents via Poisoning Memory or Knowledge Bases},
+  booktitle    = {Advances in Neural Information Processing Systems 37 (NeurIPS 2024)},
+  pages        = {130185--130213},
+  year         = {2024},
+  doi          = {10.52202/079017-4136}
+}
+
+@misc{chen2025browsecompplus,
+  author        = {Chen, Zijian and Ma, Xueguang and Zhuang, Shengyao and Nie, Ping and Zou, Kai and Liu, Andrew and Green, Joshua and Patel, Kshama and Meng, Ruoxi and Su, Mingyi and Sharifymoghaddam, Sahel and Li, Yanxi and Hong, Haoran and Shi, Xinyu and Liu, Xuye and Thakur, Nandan and Zhang, Crystina and Gao, Luyu and Chen, Wenhu and Lin, Jimmy},
+  title         = {{BrowseComp-Plus}: A More Fair and Transparent Evaluation Benchmark of Deep-Research Agent},
+  year          = {2025},
+  eprint        = {2508.06600},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2508.06600}
+}
+
+@misc{chennabasappa2025llamafirewall,
+  author        = {Chennabasappa, Sahana and Nikolaidis, Cyrus and Song, Daniel and Molnar, David and Ding, Stephanie and Wan, Shengye and Whitman, Spencer and Deason, Lauren and Doucette, Nicholas and Montilla, Abraham and Gampa, Alekhya and de Paola, Beto and Gabi, Dominik and Crnkovich, James and Testud, Jean-Christophe and He, Kat and Chaturvedi, Rashnil and Zhou, Wu and Saxe, Joshua},
+  title         = {{LlamaFirewall}: An open source guardrail system for building secure {AI} agents},
+  year          = {2025},
+  eprint        = {2505.03574},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2505.03574}
+}
+
+@misc{chhikara2025mem0,
+  author        = {Chhikara, Prateek and Khant, Dev and Aryan, Saket and Singh, Taranjeet and Yadav, Deshraj},
+  title         = {{Mem0}: Building Production-Ready {AI} Agents with Scalable Long-Term Memory},
+  year          = {2025},
+  eprint        = {2504.19413},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2504.19413}
+}
+
+@inproceedings{choi2025debate,
+  author    = {Choi, Hyeong Kyu and Zhu, Xiaojin and Li, Sharon},
+  title     = {Debate or Vote: Which Yields Better Decisions in Multi-Agent Large Language Models?},
+  booktitle = {Advances in Neural Information Processing Systems 38 (NeurIPS 2025)},
+  year      = {2025},
+  url       = {https://neurips.cc/virtual/2025/poster/116557},
+  note      = {Preprint: arXiv:2508.17536}
+}
+
+@misc{cjeu2023schufa,
+  author       = {{Court of Justice of the European Union}},
+  title        = {Judgment of the Court (First Chamber) of 7 December 2023, {SCHUFA Holding (Scoring)}, Case {C-634/21}},
+  howpublished = {EUR-Lex, CELEX 62021CJ0634},
+  year         = {2023},
+  url          = {https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:62021CJ0634},
+  note         = {Delivered 7 December 2023}
+}
+
+@misc{cuadron2025overthinking,
+  author        = {Cuadron, Alejandro and Li, Dacheng and Ma, Wenjie and Wang, Xingyao and Wang, Yichuan and Zhuang, Siyuan and Liu, Shu and Schroeder, Luis Gaspar and Xia, Tian and Mao, Huanzhi and Thumiger, Nicholas and Desai, Aditya and Stoica, Ion and Klimovic, Ana and Neubig, Graham and Gonzalez, Joseph E.},
+  title         = {The Danger of Overthinking: Examining the Reasoning-Action Dilemma in Agentic Tasks},
+  year          = {2025},
+  eprint        = {2502.08235},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2502.08235}
+}
+
+@misc{cuadron2025saber,
+  author        = {Cuadron, Alejandro and Yu, Pengfei and Liu, Yang and Gupta, Arpit},
+  title         = {{SABER}: Small Actions, Big Errors -- Safeguarding Mutating Steps in {LLM} Agents},
+  year          = {2025},
+  eprint        = {2512.07850},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2512.07850}
+}
+
+@misc{cursor2025policy,
+  author       = {{mntruell}},
+  title        = {Comment on ``Cursor {IDE} support hallucinates lockout policy''},
+  howpublished = {Hacker News, comment signed ``Cursor cofounder''},
+  year         = {2025},
+  url          = {https://news.ycombinator.com/item?id=43700931},
+  note         = {16 April 2025}
+}
+
+@misc{cursor2025semantic,
+  author       = {Heule, Stefan and Jia, Emily and Jain, Naman},
+  title        = {Improving agent with semantic search},
+  howpublished = {Cursor blog},
+  year         = {2025},
+  url          = {https://cursor.com/blog/semsearch},
+  note         = {6 November 2025}
+}
+
+@misc{cursor2026incident,
+  author       = {{Cursor}},
+  title        = {An Update on Our Recent Security Incident},
+  howpublished = {Cursor blog},
+  year         = {2026},
+  url          = {https://cursor.com/blog/security-incident-update},
+  note         = {13 November 2026. Earlier notice: https://cursor.com/blog/claude-code-extension-security-notice (29 October 2026)}
+}
+
+@misc{cursor2026scaling,
+  author       = {{Cursor}},
+  title        = {Scaling long-running autonomous coding},
+  howpublished = {Cursor blog},
+  year         = {2026},
+  url          = {https://cursor.com/blog/scaling-agents},
+  note         = {By Wilson Lin, 14 January 2026}
+}
+
+@article{cutler2024cedar,
+  author  = {Cutler, Joseph W. and Disselkoen, Craig and Eline, Aaron and He, Shaobo and Headley, Kyle and Hicks, Michael and Hietala, Kesha and Ioannidis, Eleftherios and Kastner, John and Mamat, Anwar and McAdams, Darin and McCutchen, Matt and Rungta, Neha and Torlak, Emina and Wells, Andrew M.},
+  title   = {Cedar: A New Language for Expressive, Fast, Safe, and Analyzable Authorization},
+  journal = {Proceedings of the ACM on Programming Languages},
+  volume  = {8},
+  number  = {OOPSLA1},
+  pages   = {670--697},
+  year    = {2024},
+  doi     = {10.1145/3649835}
+}
+
+@misc{daily2025voice,
+  author       = {Hultman Kramer, Kwindla and others},
+  title        = {Voice {AI} \& Voice Agents: An Illustrated Primer},
+  howpublished = {Daily and {Pipecat} contributors},
+  year         = {2025},
+  url          = {https://voiceaiandvoiceagents.com/},
+  note         = {First written for the AI Engineering Summit, February 2025; updated June 2026}
+}
+
+@inproceedings{debenedetti2024agentdojo,
+  author    = {Debenedetti, Edoardo and Zhang, Jie and Balunovi{\'c}, Mislav and Beurer-Kellner, Luca and Fischer, Marc and Tram{\`e}r, Florian},
+  title     = {{AgentDojo}: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for {LLM} Agents},
+  booktitle = {Advances in Neural Information Processing Systems 37 (NeurIPS 2024), Datasets and Benchmarks Track},
+  pages     = {82895--82920},
+  year      = {2024},
+  doi       = {10.52202/079017-2636},
+  note      = {arXiv 2406.13352}
+}
+
+@misc{debenedetti2025defeating,
+  author        = {Debenedetti, Edoardo and Shumailov, Ilia and Fan, Tianqi and Hayes, Jamie and Carlini, Nicholas and Fabian, Daniel and Kern, Christoph and Shi, Chongyang and Terzis, Andreas and Tram{\`e}r, Florian},
+  title         = {Defeating Prompt Injections by Design},
+  year          = {2025},
+  eprint        = {2503.18813},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2503.18813},
+  note          = {Introduces CaMeL. Version 2, 24 June 2025}
+}
+
+@misc{decagon2026fcr,
+  author       = {Smith, Ryan},
+  title        = {What is First Call Resolution Rate?},
+  howpublished = {Decagon blog},
+  year         = {2026},
+  url          = {https://decagon.ai/blog/first-call-resolution},
+  note         = {Posted 1 April 2026}
+}
+
+@misc{decagon2026personal,
+  author       = {{Decagon}},
+  title        = {The Customer Who Never Gets Tired: A Guide to Serving Personal Agents},
+  howpublished = {Decagon blog},
+  year         = {2026},
+  url          = {https://decagon.ai/blog/a-guide-to-serving-personal-agents},
+  note         = {20 October 2026}
+}
+
+@misc{deepseek2026thinking,
+  author       = {{DeepSeek}},
+  title        = {Thinking Mode},
+  howpublished = {DeepSeek API Docs},
+  year         = {2026},
+  url          = {https://api-docs.deepseek.com/guides/thinking_mode},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{deng2025swebenchpro,
+  author        = {Deng, Xiang and Da, Jeff and Pan, Edwin and He, Yannis Yiming and Ide, Charles and Garg, Kanak and Lauffer, Niklas and Park, Andrew and Pasari, Nitin and Rane, Chetan and Sampath, Karmini and Krishnan, Maya and Kundurthy, Srivatsa and Hendryx, Sean and Wang, Zifan and Bharadwaj, Vijay and Holm, Jeff and Aluri, Raja and Zhang, Chen Bo Calvin and Jacobson, Noah and Liu, Bing and Kenstler, Brad},
+  title         = {{SWE-Bench Pro}: Can {AI} Agents Solve Long-Horizon Software Engineering Tasks?},
+  year          = {2025},
+  eprint        = {2509.16941},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2509.16941}
+}
+
+@inproceedings{dong2025minja,
+  author    = {Dong, Shen and Xu, Shaochen and He, Pengfei and Li, Yige and Tang, Jiliang and Liu, Tianming and Liu, Hui and Xiang, Zhen},
+  title     = {Memory Injection Attacks on {LLM} Agents via Query-Only Interaction},
+  booktitle = {Advances in Neural Information Processing Systems 38 (NeurIPS 2025)},
+  year      = {2025},
+  url       = {https://neurips.cc/virtual/2025/poster/118152},
+  note      = {arXiv:2503.03704}
+}
+
+@inproceedings{dong2025xgrammar,
+  author        = {Dong, Yixin and Ruan, Charlie F. and Cai, Yaxing and Xu, Ziyi and Zhao, Yilong and Lai, Ruihang and Chen, Tianqi},
+  title         = {{XGrammar}: Flexible and Efficient Structured Generation Engine for Large Language Models},
+  booktitle     = {Proceedings of Machine Learning and Systems 7 (MLSys 2025)},
+  year          = {2025},
+  eprint        = {2411.15100},
+  archivePrefix = {arXiv},
+  url           = {https://proceedings.mlsys.org/paper_files/paper/2025/hash/5c20ca4b0b20b0bd2f1d839dc605e70f-Abstract-Conference.html},
+  note          = {Author order follows the MLSys proceedings; the arXiv record orders them differently}
+}
+
+@misc{doordash2026cancel,
+  author       = {{DoorDash}},
+  title        = {How to Build for Restaurants},
+  howpublished = {{DoorDash} Developer Services ({Drive} documentation)},
+  year         = {2026},
+  url          = {https://developer.doordash.com/en-US/docs/drive/how_to/build_for_restaurants/},
+  note         = {Accessed 17 November 2026. The Drive error-codes reference is cited alongside it}
+}
+
+@misc{doordash2026driveapi,
+  author       = {{DoorDash}},
+  title        = {Drive {API}},
+  howpublished = {{DoorDash} Developer Services, API reference, version 2.1.59},
+  year         = {2026},
+  url          = {https://developer.doordash.com/en-US/api/drive/},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{doordash2026q3,
+  author       = {{DoorDash, Inc.}},
+  title        = {{DoorDash} Releases Third Quarter 2026 Financial Results},
+  howpublished = {Press release, Exhibit 99.1 to Form 8-K, U.S. Securities and Exchange Commission},
+  year         = {2026},
+  url          = {https://www.sec.gov/Archives/edgar/data/1792789/000179278926000062/proddashex991-pressrelease.htm},
+  note         = {29 October 2026}
+}
+
+@misc{doordash2026q4letter,
+  author       = {{DoorDash}},
+  title        = {Q4 2025 Shareholder Letter},
+  howpublished = {Exhibit 99.2, shareholder letter (PDF)},
+  year         = {2026},
+  url          = {https://s22.q4cdn.com/280253921/files/doc_financials/2025/q4/Q4-2025-Shareholder-Letter.pdf},
+  note         = {PDF dated 18 February 2026}
+}
+
+@misc{doordash2026safety,
+  author       = {{DoorDash}},
+  title        = {Safety},
+  howpublished = {DoorDash website},
+  year         = {2026},
+  url          = {https://about.doordash.com/en-us/safety},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{doordash2026webhooks,
+  author       = {{DoorDash}},
+  title        = {Webhooks for Deliveries},
+  howpublished = {{DoorDash} Developer Services ({Drive} documentation)},
+  year         = {2026},
+  url          = {https://developer.doordash.com/en-US/docs/drive/reference/webhooks},
+  note         = {Accessed 17 November 2026. The Drive webhook setup guide is cited alongside it}
+}
+
+@inproceedings{du2024improving,
+  author        = {Du, Yilun and Li, Shuang and Torralba, Antonio and Tenenbaum, Joshua B. and Mordatch, Igor},
+  title         = {Improving Factuality and Reasoning in Language Models through Multiagent Debate},
+  booktitle     = {Proceedings of the 41st International Conference on Machine Learning (ICML 2024)},
+  series        = {Proceedings of Machine Learning Research},
+  volume        = {235},
+  pages         = {11733--11763},
+  year          = {2024},
+  eprint        = {2305.14325},
+  archivePrefix = {arXiv},
+  url           = {https://proceedings.mlr.press/v235/du24e.html}
+}
+
+@misc{dworken2025beyond,
+  author       = {Dworken, David and Weller-Davies, Oliver},
+  title        = {Beyond Permission Prompts: Making {Claude Code} More Secure and Autonomous},
+  howpublished = {Anthropic engineering blog},
+  year         = {2025},
+  url          = {https://www.anthropic.com/research/claude-code-sandboxing},
+  note         = {Published 20 October 2025. Accessed 17 November 2026}
+}
+
+@misc{edge2024graphrag,
+  author        = {Edge, Darren and Trinh, Ha and Cheng, Newman and Bradley, Joshua and Chao, Alex and Mody, Apurva and Truitt, Steven and Metropolitansky, Dasha and Ness, Robert Osazuwa and Larson, Jonathan},
+  title         = {From Local to Global: A Graph {RAG} Approach to Query-Focused Summarization},
+  year          = {2024},
+  eprint        = {2404.16130},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2404.16130},
+  note          = {Introduces Microsoft's GraphRAG. Version 2, 19 February 2025}
+}
+
+@misc{esign2000,
+  author       = {{U.S. Congress}},
+  title        = {{Electronic Signatures in Global and National Commerce Act}},
+  howpublished = {Public Law 106-229, 114 Stat. 464},
+  year         = {2000},
+  url          = {https://www.govinfo.gov/content/pkg/PLAW-106publ229/html/PLAW-106publ229.htm},
+  note         = {Enacted 30 June 2000; section 101(h), codified at 15 U.S.C. 7001(h), covers electronic agents}
+}
+
+@misc{eu2024aiact,
+  author       = {{European Parliament and Council of the European Union}},
+  title        = {Regulation ({EU}) 2024/1689 of the {European Parliament} and of the {Council} of 13 June 2024 Laying Down Harmonised Rules on Artificial Intelligence and Amending Regulations ({EC}) No 300/2008, ({EU}) No 167/2013, ({EU}) No 168/2013, ({EU}) 2018/858, ({EU}) 2018/1139 and ({EU}) 2019/2144 and Directives 2014/90/{EU}, ({EU}) 2016/797 and ({EU}) 2020/1828 ({Artificial Intelligence Act})},
+  howpublished = {Official Journal of the European Union, OJ L, 2024/1689, 12 July 2024},
+  year         = {2024},
+  url          = {https://eur-lex.europa.eu/eli/reg/2024/1689/oj}
+}
+
+@misc{eucommission2026art50,
+  author       = {{European Commission}},
+  title        = {Guidelines on the Implementation of the Transparency Obligations for Certain {AI} Systems under {Article} 50 of {Regulation} ({EU}) 2024/1689 (the `{AI} {Act}')},
+  howpublished = {Communication from the Commission, C(2026) 7702 final},
+  year         = {2026},
+  url          = {https://digital-strategy.ec.europa.eu/en/library/guidelines-transparency-obligations-providers-and-deployers-ai-systems},
+  note         = {Brussels, 5 November 2026; first published 20 July 2026. PDF: https://ec.europa.eu/newsroom/dae/redirection/document/131215}
+}
+
+@misc{fastmcp2026openapi,
+  author       = {{FastMCP}},
+  title        = {{OpenAPI} integration},
+  howpublished = {FastMCP documentation},
+  year         = {2026},
+  url          = {https://gofastmcp.com/docs/integrations/openapi},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{fca2021vulnerable,
+  author       = {{Financial Conduct Authority}},
+  title        = {{FG21/1}: Guidance for Firms on the Fair Treatment of Vulnerable Customers},
+  howpublished = {Finalised guidance},
+  year         = {2021},
+  url          = {https://www.fca.org.uk/publications/finalised-guidance/guidance-firms-fair-treatment-vulnerable-customers},
+  note         = {Published 23 February 2021; last updated 22 July 2026}
+}
+
+@misc{fcc2024aivoice,
+  author       = {{Federal Communications Commission}},
+  title        = {Declaratory Ruling: Implications of Artificial Intelligence Technologies on Protecting Consumers from Unwanted Robocalls and Robotexts},
+  howpublished = {FCC 24-17, CG Docket No. 23-362},
+  year         = {2024},
+  url          = {https://docs.fcc.gov/public/attachments/FCC-24-17A1.pdf},
+  note         = {Released 8 February 2024}
+}
+
+@misc{fcc2024lingo,
+  author       = {{Federal Communications Commission}},
+  title        = {Notice of Apparent Liability for Forfeiture: {Lingo Telecom, LLC}},
+  howpublished = {FCC 24-60, File No.\ EB-TCD-24-00036425},
+  year         = {2024},
+  url          = {https://docs.fcc.gov/public/attachments/FCC-24-60A1.pdf},
+  note         = {Adopted 23 May 2024, released 28 May 2024}
+}
+
+@misc{firecracker2026repo,
+  author       = {{Firecracker Project}},
+  title        = {Firecracker: Secure and fast {microVMs} for serverless computing},
+  howpublished = {GitHub repository (README), firecracker-microvm/firecracker},
+  year         = {2026},
+  url          = {https://github.com/firecracker-microvm/firecracker},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{fullpath2023tahoe,
+  author       = {Horwitz, Aharon},
+  title        = {What Really Happened When {Fullpath}'s {ChatGPT} Chatbot Went Viral},
+  howpublished = {Fullpath blog},
+  year         = {2023},
+  url          = {https://www.fullpath.com/blog/what-really-happened-when-fullpaths-chatgpt-chatbot-went-viral/},
+  note         = {21 December 2023}
+}
+
+@misc{gao2026pact,
+  author       = {Gao, Harry and Liu, Gram},
+  title        = {Introducing the {Personal Agent Consent \& Trust Protocol} ({PACT})},
+  howpublished = {Decagon blog},
+  year         = {2026},
+  url          = {https://decagon.ai/blog/introducing-the-personal-agent-consent-trust-protocol-pact},
+  note         = {Published 6 October 2026; co-developed with Instinct}
+}
+
+@inproceedings{garg2019counterfactual,
+  author       = {Garg, Sahaj and Perot, Vincent and Limtiaco, Nicole and Taly, Ankur and Chi, Ed H. and Beutel, Alex},
+  title        = {Counterfactual Fairness in Text Classification through Robustness},
+  booktitle    = {Proceedings of the 2019 AAAI/ACM Conference on AI, Ethics, and Society (AIES 2019)},
+  pages        = {219--226},
+  year         = {2019},
+  doi          = {10.1145/3306618.3317950}
+}
+
+@misc{generalanalysis2025supabase,
+  author       = {{General Analysis}},
+  title        = {{Supabase} {MCP} Can Leak Your Entire {SQL} Database},
+  howpublished = {General Analysis blog},
+  year         = {2025},
+  url          = {https://generalanalysis.com/blog/supabase-mcp-blog},
+  note         = {By Rez Havaei, Rex Liu and Maximilian Li, 8 July 2025}
+}
+
+@misc{geng2025jsonschemabench,
+  author        = {Geng, Saibo and Cooper, Hudson and Moskal, Micha{\l} and Jenkins, Samuel and Berman, Julian and Ranchin, Nathan and West, Robert and Horvitz, Eric and Nori, Harsha},
+  title         = {{JSONSchemaBench}: A Rigorous Benchmark of Structured Outputs for Language Models},
+  year          = {2025},
+  eprint        = {2501.10868},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2501.10868}
+}
+
+@misc{google2025chrome,
+  author       = {Parker, Nathan},
+  title        = {Architecting Security for Agentic Capabilities in {Chrome}},
+  howpublished = {Google Security Blog},
+  year         = {2025},
+  url          = {https://blog.google/security/architecting-security-for-agentic/},
+  note         = {8 December 2025}
+}
+
+@misc{google2026adk,
+  author       = {{Google}},
+  title        = {Agent Development Kit ({ADK})},
+  howpublished = {GitHub repository google/adk-python, release v2.14.1 (12 November 2026)},
+  year         = {2026},
+  url          = {https://github.com/google/adk-python},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{google2026dialogflowauth,
+  author       = {{Google Cloud}},
+  title        = {Authentication prebuilt component},
+  howpublished = {Dialogflow CX documentation},
+  year         = {2026},
+  url          = {https://docs.cloud.google.com/dialogflow/cx/docs/concept/prebuilt-component/authentication},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{google2026functioncalling,
+  author       = {{Google}},
+  title        = {Function Calling with the {Gemini} {API}},
+  howpublished = {Gemini API documentation, Google AI Studio},
+  year         = {2026},
+  url          = {https://aistudio.google.com/docs/function-calling},
+  note         = {The old address, ai.google.dev/gemini-api/docs/function-calling, redirects here. Accessed 17 November 2026}
+}
+
+@misc{google2026geminicli,
+  author       = {{Google}},
+  title        = {{loopDetectionService.ts} ({gemini-cli} repository, \texttt{packages/core/src/services})},
+  howpublished = {GitHub source file, google-gemini/gemini-cli (main branch)},
+  year         = {2026},
+  url          = {https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/services/loopDetectionService.ts},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{google2026geminidocs,
+  author       = {{Google}},
+  title        = {{Gemini API} Documentation},
+  howpublished = {Google AI Studio},
+  year         = {2026},
+  url          = {https://aistudio.google.com/docs},
+  note         = {States that the Interactions API became the default interface in June 2026 and that the generateContent API is legacy. Accessed 17 November 2026}
+}
+
+@misc{google2026thoughtsignatures,
+  author       = {{Google}},
+  title        = {Thought Signatures},
+  howpublished = {Gemini API documentation, Google AI Studio},
+  year         = {2026},
+  url          = {https://aistudio.google.com/docs/thought-signatures?generate-content=true},
+  note         = {The generateContent version of the page. Accessed 17 November 2026}
+}
+
+@inproceedings{gou2024critic,
+  author    = {Gou, Zhibin and Shao, Zhihong and Gong, Yeyun and Shen, Yelong and Yang, Yujiu and Duan, Nan and Chen, Weizhu},
+  title     = {{CRITIC}: Large Language Models Can Self-Correct with Tool-Interactive Critiquing},
+  booktitle = {The Twelfth International Conference on Learning Representations (ICLR 2024)},
+  year      = {2024},
+  url       = {https://proceedings.iclr.cc/paper_files/paper/2024/hash/fef126561bbf9d4467dbb8d27334b8fe-Abstract-Conference.html},
+  note      = {Preprint: arXiv:2305.11738}
+}
+
+@misc{grab2025sop,
+  author       = {Liu, Fujiao and Wang, Shuqi and Wu, Wenhui and Li, Muqi and Chen, Jia and Bao, Haitao and Lu, Meichen},
+  title        = {Introducing the {SOP}-driven {LLM} agent frameworks},
+  howpublished = {Grab Engineering blog},
+  year         = {2025},
+  url          = {https://engineering.grab.com/introducing-the-sop-drive-llm-agent-framework},
+  note         = {25 April 2025}
+}
+
+@misc{grace2026demystifying,
+  author       = {Grace, Mikaela and Hadfield, Jeremy and Olivares, Rodrigo and De Jonghe, Jiri},
+  title        = {Demystifying Evals for {AI} Agents},
+  howpublished = {Anthropic engineering blog},
+  year         = {2026},
+  url          = {https://www.anthropic.com/research/demystifying-evals-for-ai-agents},
+  note         = {Published 9 January 2026. Accessed 17 November 2026}
+}
+
+@misc{grubhub2018mdrp,
+  author       = {Reyes, Damian and Erera, Alan and Savelsbergh, Martin and Sahasrabudhe, Sagar and O'Neil, Ryan},
+  title        = {Meal Delivery Routing: The {Grubhub} Instances},
+  howpublished = {Technical report, Georgia Institute of Technology and Grubhub},
+  year         = {2018},
+  url          = {https://raw.githubusercontent.com/grubhub/mdrplib/master/MDRPInstances.pdf},
+  note         = {25 February 2018}
+}
+
+@inproceedings{gu2025auditing,
+  author    = {Gu, Chenchen and Li, Xiang Lisa and Kuditipudi, Rohith and Liang, Percy and Hashimoto, Tatsunori},
+  title     = {Auditing Prompt Caching in Language Model {APIs}},
+  booktitle = {Proceedings of the 42nd International Conference on Machine Learning (ICML 2025)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {267},
+  pages     = {20477--20496},
+  year      = {2025},
+  url       = {https://proceedings.mlr.press/v267/gu25b.html}
+}
+
+@misc{gvisor2026repo,
+  author       = {{gVisor Authors}},
+  title        = {{gVisor}: Application Kernel for Containers},
+  howpublished = {GitHub repository (README)},
+  year         = {2026},
+  url          = {https://github.com/google/gvisor},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{hadfield2025multiagent,
+  author       = {Hadfield, Jeremy and Zhang, Barry and Lien, Kenneth and Scholz, Florian and Fox, Jeremy and Ford, Daniel},
+  title        = {How We Built Our Multi-Agent Research System},
+  howpublished = {Anthropic engineering blog},
+  year         = {2025},
+  url          = {https://www.anthropic.com/research/multi-agent-research-system},
+  note         = {Published 13 June 2025. Accessed 17 November 2026}
+}
+
+@inproceedings{he2026vitabench,
+  author        = {He, Wei and Sun, Yueqing and Hao, Hongyan and Hao, Xueyuan and Xia, Zhikang and Gu, Qi and Su, Hui and Cai, Xunliang},
+  title         = {{VitaBench}: Benchmarking {LLM} Agents with Versatile Interactive Tasks in Real-world Applications},
+  booktitle     = {The Fourteenth International Conference on Learning Representations (ICLR 2026)},
+  year          = {2026},
+  eprint        = {2509.26490},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=rtcX9qOBaz},
+  note          = {Authors as in the ICLR record; the arXiv version lists 16 authors}
+}
+
+@misc{hines2024spotlighting,
+  author       = {Hines, Keegan and Lopez, Gary and Hall, Matthew and Zarfati, Federico and Zunger, Yonatan and Kiciman, Emre},
+  title        = {Defending Against Indirect Prompt Injection Attacks With Spotlighting},
+  year         = {2024},
+  eprint       = {2403.14720},
+  archivePrefix = {arXiv},
+  url          = {https://arxiv.org/abs/2403.14720}
+}
+
+@misc{hong2025context,
+  author       = {Hong, Kelly and Troynikov, Anton and Huber, Jeff},
+  title        = {Context Rot: How Increasing Input Tokens Impacts {LLM} Performance},
+  howpublished = {Chroma research report},
+  year         = {2025},
+  url          = {https://www.trychroma.com/research/context-rot},
+  note         = {Published 14 July 2025. Accessed 17 November 2026}
+}
+
+@inproceedings{hsieh2024ruler,
+  author        = {Hsieh, Cheng-Ping and Sun, Simeng and Kriman, Samuel and Acharya, Shantanu and Rekesh, Dima and Jia, Fei and Ginsburg, Boris},
+  title         = {{RULER}: What's the Real Context Size of Your Long-Context Language Models?},
+  booktitle     = {First Conference on Language Modeling (COLM 2024)},
+  year          = {2024},
+  eprint        = {2404.06654},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=kIoBbc76Sy},
+  note          = {Authors as in the COLM record; the arXiv version adds Yang Zhang}
+}
+
+@inproceedings{huang2024large,
+  author        = {Huang, Jie and Chen, Xinyun and Mishra, Swaroop and Zheng, Huaixiu Steven and Yu, Adams Wei and Song, Xinying and Zhou, Denny},
+  title         = {Large Language Models Cannot Self-Correct Reasoning Yet},
+  booktitle     = {The Twelfth International Conference on Learning Representations (ICLR 2024)},
+  year          = {2024},
+  eprint        = {2310.01798},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=IkmD3fKBPQ}
+}
+
+@misc{hughes2026auto,
+  author       = {Hughes, John},
+  title        = {How We Built {Claude Code} Auto Mode: A Safer Way to Skip Permissions},
+  howpublished = {Anthropic engineering blog},
+  year         = {2026},
+  url          = {https://www.anthropic.com/research/claude-code-auto-mode},
+  note         = {Published 25 March 2026. Accessed 17 November 2026}
+}
+
+@misc{humanlayer2025twelve,
+  author       = {{HumanLayer}},
+  title        = {12-Factor Agents: Principles for Building Reliable {LLM} Applications},
+  howpublished = {GitHub repository humanlayer/12-factor-agents},
+  year         = {2025},
+  url          = {https://github.com/humanlayer/12-factor-agents},
+  note         = {Repository created 30 March 2025; last pushed 21 September 2025. Accessed 17 November 2026}
+}
+
+@misc{husain2026evals,
+  author       = {Husain, Hamel and Shankar, Shreya},
+  title        = {{AI} Evals: Everything You Need to Know},
+  howpublished = {Blog post (LLM evals FAQ)},
+  year         = {2026},
+  url          = {https://hamel.dev/blog/posts/evals-faq/},
+  note         = {18 September 2026, modified 21 September 2026}
+}
+
+@techreport{ietf2015rfc7433,
+  author      = {Johnston, Alan and Rafferty, Jonathan},
+  title       = {A Mechanism for Transporting User-to-User Call Control Information in {SIP}},
+  institution = {Internet Engineering Task Force},
+  type        = {Request for Comments},
+  number      = {7433},
+  year        = {2015},
+  month       = jan,
+  doi         = {10.17487/RFC7433},
+  url         = {https://www.rfc-editor.org/rfc/rfc7433}
+}
+
+@misc{instacart2025lace,
+  author       = {Wu, Jeff and others},
+  title        = {Turbocharging Customer Support Chatbot Development with {LLM}-Based Automated Evaluation},
+  howpublished = {Tech at Instacart (Medium)},
+  year         = {2025},
+  url          = {https://tech.instacart.com/turbocharging-customer-support-chatbot-development-with-llm-based-automated-evaluation-6a269aae56b2},
+  note         = {11 June 2025}
+}
+
+@misc{intercom2025reliable,
+  author       = {Bhatt, Ketan},
+  title        = {Fin: Running a Reliable Service over Unreliable Parts},
+  howpublished = {Intercom Fin research blog (fin.ai)},
+  year         = {2025},
+  url          = {https://fin.ai/research/fin-running-a-reliable-service-over-unreliable-parts},
+  note         = {8 August 2025}
+}
+
+@misc{intercom2025thinkfast,
+  author       = {{Intercom}},
+  title        = {Think Fast: Reasoning at 3ms a Token},
+  howpublished = {Fin AI Research blog},
+  year         = {2025},
+  url          = {https://fin.ai/research/think-fast-reasoning-at-3ms-a-token},
+  note         = {By Eamon Phelan, 18 July 2025}
+}
+
+@misc{intercom2026escalation,
+  author       = {{Intercom}},
+  title        = {Manage {Fin AI Agent}'s Escalation Guidance and Rules},
+  howpublished = {Intercom Help Center},
+  year         = {2026},
+  url          = {https://www.intercom.com/help/en/articles/12396892-manage-fin-ai-agent-s-escalation-guidance-and-rules},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{intercom2026topics,
+  author       = {{Fin AI Research}},
+  title        = {Unsupervised Learning Meets Generative {AI}: Topic Modelling for Real-World Dialogue},
+  howpublished = {Fin AI Research blog},
+  year         = {2026},
+  url          = {https://fin.ai/research/unsupervised-learning-meets-generative-ai-topic-modelling-for-real-world-dialogue},
+  note         = {By Mariia Matskevichus, 30 March 2026}
+}
+
+@misc{interviewing2026aieng,
+  author       = {{IGotAnOffer}},
+  title        = {Top {AI} Engineer Interview Questions (+sample answers, prep)},
+  howpublished = {IGotAnOffer interview guide},
+  year         = {2026},
+  url          = {https://igotanoffer.com/en/advice/ai-engineer-interview},
+  note         = {Last updated 15 October 2026; accessed 17 November 2026}
+}
+
+@inproceedings{jeong2024adaptive,
+  author       = {Jeong, Soyeong and Baek, Jinheon and Cho, Sukmin and Hwang, Sung Ju and Park, Jong C.},
+  title        = {{Adaptive-RAG}: Learning to Adapt Retrieval-Augmented Large Language Models through Question Complexity},
+  booktitle    = {Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers) (NAACL 2024)},
+  pages        = {7036--7050},
+  year         = {2024},
+  doi          = {10.18653/v1/2024.naacl-long.389}
+}
+
+@inproceedings{jesus2022turning,
+  author    = {Jesus, S{\'e}rgio and Pombal, Jos{\'e} and Alves, Duarte and Cruz, Andr{\'e} and Saleiro, Pedro and Ribeiro, Rita P. and Gama, Jo{\~a}o and Bizarro, Pedro},
+  title     = {Turning the Tables: Biased, Imbalanced, Dynamic Tabular Datasets for {ML} Evaluation},
+  booktitle = {Advances in Neural Information Processing Systems 35 (NeurIPS 2022), Datasets and Benchmarks Track},
+  year      = {2022},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2022/hash/d9696563856bd350e4e7ac5e5812f23c-Abstract-Datasets_and_Benchmarks.html}
+}
+
+@misc{ji2025context,
+  author       = {Ji, Yichao},
+  title        = {Context Engineering for {AI} Agents: Lessons from Building {Manus}},
+  howpublished = {Manus blog},
+  year         = {2025},
+  url          = {https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus},
+  note         = {Published 18 July 2025; byline Yichao `Peak' Ji. Accessed 17 November 2026}
+}
+
+@inproceedings{jimenez2024swebench,
+  author        = {Jimenez, Carlos E. and Yang, John and Wettig, Alexander and Yao, Shunyu and Pei, Kexin and Press, Ofir and Narasimhan, Karthik},
+  title         = {{SWE-bench}: Can Language Models Resolve Real-World {GitHub} Issues?},
+  booktitle     = {The Twelfth International Conference on Learning Representations (ICLR 2024)},
+  year          = {2024},
+  eprint        = {2310.06770},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=VTF8yNQM66}
+}
+
+@inproceedings{jin2025searchr1,
+  author        = {Jin, Bowen and Zeng, Hansi and Yue, Zhenrui and Yoon, Jinsung and Arik, Sercan and Wang, Dong and Zamani, Hamed and Han, Jiawei},
+  title         = {{Search-R1}: Training {LLMs} to Reason and Leverage Search Engines with Reinforcement Learning},
+  booktitle     = {Second Conference on Language Modeling (COLM 2025)},
+  year          = {2025},
+  eprint        = {2503.09516},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=Rwhi91ideu}
+}
+
+@misc{jones2025oauth,
+  author       = {Jones, Michael B. and Hunt, Phil and Parecki, Aaron},
+  title        = {{OAuth} 2.0 Protected Resource Metadata},
+  howpublished = {RFC 9728, Internet Engineering Task Force (IETF), Proposed Standard},
+  month        = apr,
+  year         = {2025},
+  url          = {https://www.rfc-editor.org/rfc/rfc9728}
+}
+
+@misc{juneja2026visual,
+  author       = {Juneja, Harshit},
+  title        = {Building Production-Scale Visual {AI} for Claims and Returns at {Swiggy Instamart}},
+  howpublished = {Swiggy Bytes (Swiggy's tech blog on Medium)},
+  year         = {2026},
+  url          = {https://medium.com/swiggy-bytes/building-production-scale-visual-ai-for-claims-and-returns-at-swiggy-instamart-a0918a0abf28},
+  note         = {Published 16 June 2026. Accessed 17 November 2026}
+}
+
+@misc{kalai2025hallucinate,
+  author        = {Kalai, Adam Tauman and Nachum, Ofir and Vempala, Santosh S. and Zhang, Edwin},
+  title         = {Why Language Models Hallucinate},
+  year          = {2025},
+  eprint        = {2509.04664},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2509.04664},
+  note          = {OpenAI announcement post of the same title, 5 September 2025: https://openai.com/index/why-language-models-hallucinate/}
+}
+
+@inproceedings{kapoor2026hal,
+  author        = {Kapoor, Sayash and Stroebl, Benedikt and Kirgis, Peter and Nadgir, Nitya and Siegel, Zachary S. and Wei, Boyi and Xue, Tianci and Chen, Ziru and Chen, Felix and Utpala, Saiteja and Ndzomga, Franck and Oruganty, Dheeraj and Luskin, Sophie and Liu, Kangheng and Yu, Botao and Arora, Amit and Hahm, Dongyoon and Trivedi, Harsh and Sun, Huan and Lee, Juyong and Jin, Tengjun and Mai, Yifan and Zhou, Yifei and Zhu, Yuxuan and Bommasani, Rishi and Kang, Daniel and Song, Dawn and Henderson, Peter and Su, Yu and Liang, Percy and Narayanan, Arvind},
+  title         = {Holistic Agent Leaderboard: The Missing Infrastructure for {AI} Agent Evaluation},
+  booktitle     = {The Fourteenth International Conference on Learning Representations (ICLR 2026)},
+  year          = {2026},
+  eprint        = {2510.11977},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=vUaY1t64ZZ}
+}
+
+@inproceedings{khattab2024dspy,
+  author        = {Khattab, Omar and Singhvi, Arnav and Maheshwari, Paridhi and Zhang, Zhiyuan and Santhanam, Keshav and Vardhamanan, Sri and Haq, Saiful and Sharma, Ashutosh and Joshi, Thomas T. and Moazam, Hanna and Miller, Heather and Zaharia, Matei and Potts, Christopher},
+  title         = {{DSPy}: Compiling Declarative Language Model Calls into State-of-the-Art Pipelines},
+  booktitle     = {The Twelfth International Conference on Learning Representations (ICLR 2024)},
+  year          = {2024},
+  eprint        = {2310.03714},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=sY5N0zY5Od},
+  note          = {The arXiv title ends ``into Self-Improving Pipelines''}
+}
+
+@inproceedings{kim2024llmcompiler,
+  author        = {Kim, Sehoon and Moon, Suhong and Tabrizi, Ryan and Lee, Nicholas and Mahoney, Michael W. and Keutzer, Kurt and Gholami, Amir},
+  title         = {An {LLM} Compiler for Parallel Function Calling},
+  booktitle     = {Proceedings of the 41st International Conference on Machine Learning (ICML 2024)},
+  series        = {Proceedings of Machine Learning Research},
+  volume        = {235},
+  pages         = {24370--24391},
+  year          = {2024},
+  eprint        = {2312.04511},
+  archivePrefix = {arXiv},
+  url           = {https://proceedings.mlr.press/v235/kim24y.html}
+}
+
+@misc{kim2025towards,
+  author        = {Kim, Yubin and Gu, Ken and Park, Chanwoo and Park, Chunjong and Schmidgall, Samuel and Heydari, A. Ali and Yan, Yao and Zhang, Zhihan and Zhuang, Yuchen and Liu, Yun and Malhotra, Mark and Liang, Paul Pu and Park, Hae Won and Yang, Yuzhe and Xu, Xuhai and Du, Yilun and Patel, Shwetak and Althoff, Tim and McDuff, Daniel and Liu, Xin},
+  title         = {Towards a Science of Scaling Agent Systems},
+  year          = {2025},
+  eprint        = {2512.08296},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2512.08296},
+  note          = {Version 3, 8 April 2026}
+}
+
+@misc{klarna2024assistant,
+  author       = {{Klarna}},
+  title        = {{Klarna} {AI} Assistant Handles Two-Thirds of Customer Service Chats in Its First Month},
+  howpublished = {Klarna press release},
+  year         = {2024},
+  url          = {https://www.klarna.com/international/press/klarna-ai-assistant-handles-two-thirds-of-customer-service-chats-in-its-first-month/},
+  note         = {New York, 27 February 2024. Accessed 17 November 2026}
+}
+
+@book{koole2013callcenter,
+  author       = {Koole, Ger},
+  title        = {Call Center Optimization},
+  publisher    = {MG Books},
+  year         = {2013},
+  url          = {https://www.gerkoole.com/CCO/downloads/CCO_Koole_first_chapters.pdf},
+  note         = {First chapters available online}
+}
+
+@inproceedings{kwa2025measuring,
+  author    = {Kwa, Thomas and West, Ben and Becker, Joel and Deng, Amy and Garcia, Katharyn and Hasin, Max and Jawhar, Sami and Kinniment, Megan and Rush, Nate and Von Arx, Sydney and Bloom, Ryan and Broadley, Thomas and Du, Haoxing and Goodrich, Brian and Jurkovic, Nikola and Miles, Luke Harold and Nix, Seraphina and Lin, Tao and Painter, Chris and Parikh, Neev and Rein, David and Sato, Lucas Jun Koba and Wijk, Hjalmar and Ziegler, Daniel M. and Barnes, Elizabeth and Chan, Lawrence},
+  title     = {Measuring {AI} Ability to Complete Long Software Tasks},
+  booktitle = {Advances in Neural Information Processing Systems 38 (NeurIPS 2025)},
+  pages     = {102382--102435},
+  year      = {2025},
+  doi       = {10.52202/085713-3086},
+  note      = {arXiv 2503.14499, first posted as ``Measuring AI Ability to Complete Long Tasks''. The proceedings metadata list 25 authors; arXiv v4 (10 July 2026) adds Chris Painter to match the PDF}
+}
+
+@inproceedings{laban2026lost,
+  author       = {Laban, Philippe and Hayashi, Hiroaki and Zhou, Yingbo and Neville, Jennifer},
+  title        = {{LLMs} Get Lost In Multi-Turn Conversation},
+  booktitle    = {The Fourteenth International Conference on Learning Representations (ICLR 2026)},
+  year         = {2026},
+  url          = {https://openreview.net/forum?id=VKGTGGcwl6},
+  note         = {First posted as arXiv:2505.06120, 9 May 2025}
+}
+
+@misc{lambda2026pricing,
+  author       = {{Lambda}},
+  title        = {{GPU} cloud pricing: rent {NVIDIA} {H100}, {H200}, and {B200}},
+  howpublished = {Lambda website},
+  year         = {2026},
+  url          = {https://lambda.com/pricing},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{langchain2024planning,
+  author       = {{LangChain}},
+  title        = {Plan-and-Execute Agents},
+  howpublished = {LangChain blog},
+  year         = {2024},
+  url          = {https://www.langchain.com/blog/planning-agents},
+  note         = {13 February 2024}
+}
+
+@misc{langchain2025ambient,
+  author       = {Chase, Harrison},
+  title        = {Introducing ambient agents},
+  howpublished = {LangChain blog},
+  year         = {2025},
+  url          = {https://www.langchain.com/blog/introducing-ambient-agents},
+  note         = {14 January 2025}
+}
+
+@misc{langchain2025context,
+  author       = {{LangChain}},
+  title        = {Context Engineering},
+  howpublished = {LangChain blog},
+  year         = {2025},
+  url          = {https://www.langchain.com/blog/context-engineering-for-agents},
+  note         = {By The LangChain Team, 2 July 2025}
+}
+
+@misc{langchain2026agenticrag,
+  author       = {{LangChain}},
+  title        = {Build a custom {RAG} agent with {LangGraph}},
+  howpublished = {LangChain documentation (LangGraph, Agentic {RAG} tutorial)},
+  year         = {2026},
+  url          = {https://docs.langchain.com/oss/python/langgraph/agentic-rag},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{langchain2026langgraph,
+  author       = {{LangChain}},
+  title        = {{LangGraph}},
+  howpublished = {GitHub repository langchain-ai/langgraph, release 1.2.22 (14 November 2026)},
+  year         = {2026},
+  url          = {https://github.com/langchain-ai/langgraph},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{langchain2026supervisor,
+  author       = {{LangChain}},
+  title        = {{LangGraph} Multi-Agent Supervisor},
+  howpublished = {GitHub repository langchain-ai/langgraph-supervisor-py, archived 20 September 2026},
+  year         = {2026},
+  url          = {https://github.com/langchain-ai/langgraph-supervisor-py},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{lindenbauer2025complexity,
+  author        = {Lindenbauer, Tobias and Slinko, Igor and Felder, Ludwig and Bogomolov, Egor and Zharov, Yaroslav},
+  title         = {The Complexity Trap: Simple Observation Masking Is as Efficient as {LLM} Summarization for Agent Context Management},
+  year          = {2025},
+  eprint        = {2508.21433},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2508.21433}
+}
+
+@misc{linkedin2024sqlbot,
+  author       = {{LinkedIn Engineering}},
+  title        = {Practical text-to-{SQL} for data analytics},
+  howpublished = {LinkedIn Engineering blog},
+  year         = {2024},
+  url          = {https://www.linkedin.com/blog/engineering/ai/practical-text-to-sql-for-data-analytics},
+  note         = {By Albert Chen and co-authors, 9 December 2024}
+}
+
+@inproceedings{liu2024apigen,
+  author       = {Liu, Zuxin and Hoang, Thai and Zhang, Jianguo and Zhu, Ming and Lan, Tian and Kokane, Shirley and Tan, Juntao and Yao, Weiran and Liu, Zhiwei and Feng, Yihao and Murthy, Rithesh and Yang, Liangwei and Savarese, Silvio and Niebles, Juan Carlos and Wang, Huan and Heinecke, Shelby and Xiong, Caiming},
+  title        = {{APIGen}: Automated Pipeline for Generating Verifiable and Diverse Function-Calling Datasets},
+  booktitle    = {Advances in Neural Information Processing Systems 37 (NeurIPS 2024), Datasets and Benchmarks Track},
+  pages        = {54463--54482},
+  year         = {2024},
+  doi          = {10.52202/079017-1725},
+  url          = {https://proceedings.neurips.cc/paper_files/paper/2024/hash/61cce86d180b1184949e58939c4f983d-Abstract-Datasets_and_Benchmarks_Track.html}
+}
+
+@misc{livekit2024turn,
+  author       = {{LiveKit}},
+  title        = {Using a Transformer to Improve End of Turn Detection},
+  howpublished = {LiveKit blog},
+  year         = {2024},
+  url          = {https://livekit.com/blog/using-a-transformer-to-improve-end-of-turn-detection/},
+  note         = {By Russ d'Sa, 20 December 2024}
+}
+
+@misc{livekit2026transfer,
+  author       = {{LiveKit}},
+  title        = {Call forwarding (cold transfer) and Agent-assisted warm transfer},
+  howpublished = {LiveKit telephony documentation},
+  year         = {2026},
+  url          = {https://docs.livekit.io/telephony/features/transfers/cold/},
+  note         = {Warm transfer page: https://docs.livekit.io/telephony/features/transfers/warm/. Accessed 17 November 2026}
+}
+
+@misc{llguidance2026repo,
+  author       = {{Guidance AI}},
+  title        = {llguidance: Super-fast Structured Outputs},
+  howpublished = {GitHub repository},
+  year         = {2026},
+  url          = {https://github.com/guidance-ai/llguidance},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{llmaggrefact2026,
+  author       = {{LLM-AggreFact}},
+  title        = {{LLM-AggreFact} Leaderboard},
+  howpublished = {Online leaderboard},
+  year         = {2026},
+  url          = {https://llm-aggrefact.github.io/},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{llmd2026multitenant,
+  author       = {Bandiel, Shimi and Murry, Jacob},
+  title        = {Multi-Tenant and Multi-Priority Model Serving with {llm-d}},
+  howpublished = {llm-d blog},
+  year         = {2026},
+  url          = {https://llm-d.ai/blog/multi-tenant-multi-priority-model-serving-llm-d},
+  note         = {16 November 2026}
+}
+
+@misc{llmd2026sticky,
+  author       = {{llm-d Project}},
+  title        = {Sticky Until Saturated: Token-Aware Routing in {llm-d}},
+  howpublished = {llm-d blog},
+  year         = {2026},
+  url          = {https://llm-d.ai/blog/sticky-until-saturated-token-aware-routing},
+  note         = {17 August 2026}
+}
+
+@misc{lyft2016experimentation,
+  author       = {Chamandy, Nicholas},
+  title        = {Experimentation in a Ridesharing Marketplace},
+  howpublished = {Lyft Engineering blog (Part 1)},
+  year         = {2016},
+  url          = {https://eng.lyft.com/experimentation-in-a-ridesharing-marketplace-b39db027a66e},
+  note         = {2 September 2016}
+}
+
+@article{maciver2019hypothesis,
+  author       = {MacIver, David R. and Hatfield-Dodds, Zac and {Many Other Contributors}},
+  title        = {Hypothesis: A New Approach to Property-Based Testing},
+  journal      = {Journal of Open Source Software},
+  volume       = {4},
+  number       = {43},
+  pages        = {1891},
+  year         = {2019},
+  doi          = {10.21105/joss.01891}
+}
+
+@misc{mao2024bfclv2,
+  author       = {Mao, Huanzhi and Ji, Charlie Cheng-Jie and Yan, Fanjia and Zhang, Tianjun and Patil, Shishir G.},
+  title        = {{BFCL V2} {\textbullet} Live Dataset},
+  howpublished = {Gorilla project blog, UC Berkeley},
+  year         = {2024},
+  url          = {https://gorilla.cs.berkeley.edu/blogs/12_bfcl_v2_live.html},
+  note         = {Last updated 19 August 2024}
+}
+
+@misc{markup2024mycity,
+  author       = {Lecher, Colin},
+  title        = {{NYC}'s {AI} Chatbot Tells Businesses to Break the Law},
+  howpublished = {The Markup},
+  year         = {2024},
+  url          = {https://themarkup.org/artificial-intelligence/2024/03/29/nycs-ai-chatbot-tells-businesses-to-break-the-law},
+  note         = {29 March 2024}
+}
+
+@misc{mcallister2025postmortem,
+  author       = {McAllister, Sam},
+  title        = {A Postmortem of Three Recent Issues},
+  howpublished = {Anthropic engineering blog},
+  year         = {2025},
+  url          = {https://www.anthropic.com/research/a-postmortem-of-three-recent-issues},
+  note         = {Published 17 September 2025. Accessed 17 November 2026}
+}
+
+@misc{mcnamara2025building,
+  author       = {McNamara, Andrew},
+  title        = {Building Production-Ready Agentic Systems: Lessons from {Shopify Sidekick}},
+  howpublished = {Shopify engineering blog},
+  year         = {2025},
+  url          = {https://shopify.engineering/building-production-ready-agentic-systems},
+  note         = {Published 26 August 2025; based on a talk by Andrew McNamara, Ben Lafferty and Michael Garner at ICML 2025. Accessed 17 November 2026}
+}
+
+@misc{mcp2026security,
+  author       = {{Model Context Protocol}},
+  title        = {Security Best Practices},
+  howpublished = {Model Context Protocol documentation, protocol version 2026-07-28},
+  year         = {2026},
+  url          = {https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{mcp2026sep3398,
+  author       = {{Model Context Protocol}},
+  title        = {{SEP-3398}: Release Cycle Updates},
+  howpublished = {MCP Specification Enhancement Proposals},
+  year         = {2026},
+  url          = {https://modelcontextprotocol.io/seps/3398-release-cycle-updates},
+  note         = {Accepted; moves the next release to 30 March 2027, subject to confirmation. Accessed 17 November 2026}
+}
+
+@misc{mcp2026spec,
+  author       = {{Model Context Protocol}},
+  title        = {Model Context Protocol Specification, Revision 2026-07-28},
+  howpublished = {Online specification},
+  year         = {2026},
+  url          = {https://modelcontextprotocol.io/specification/2026-07-28},
+  note         = {Changes since revision 2025-11-25 are listed at https://modelcontextprotocol.io/specification/2026-07-28/changelog. Accessed 17 November 2026}
+}
+
+@inproceedings{merrill2026terminalbench,
+  author        = {Merrill, Mike A. and Shaw, Alexander Glenn and Carlini, Nicholas and Li, Boxuan and Raj, Harsh and Bercovich, Ivan and Shi, Lin and Shin, Jeong Yeon and Walshe, Thomas and Buchanan, E. Kelly and Shen, Junhong and Ye, Guanghao and Lin, Haowei and Poulos, Jason and Wang, Maoyu and Nezhurina, Marianna and Lu, Di and Menis Mastromichalakis, Orfeas and Xu, Zhiwei and Chen, Zizhao and Liu, Yue and Zhang, Robert and Chen, Leon Liangyu and Kashyap, Anurag and Uslu, Jan-Lucas and Li, Jeffrey and Wu, Jianbo and Yan, Minghao and Bian, Song and Sharma, Vedang and Sun, Ke and Dillmann, Steven and Anand, Akshay and Lanpouthakoun, Andrew and Koopah, Bardia and Hu, Changran and Guha, Etash Kumar and Dreiman, Gabriel H. S. and Zhu, Jiacheng and Krauth, Karl and Zhong, Li and Muennighoff, Niklas and Amanfu, Robert Kwesi and Tan, Shangyin and Pimpalgaonkar, Shreyas and Aggarwal, Tushar and Lin, Xiangning and Lan, Xin and Zhao, Xuandong and Liang, Yiqing and Wang, Yuanli and Wang, Zilong and Zhou, Changzhi and Heineman, David and Liu, Hange and Trivedi, Harsh and Yang, John and Lin, Junhong and Shetty, Manish and Yang, Michael and Omi, Nabil and Raoof, Negin and Li, Shanda and Zhuo, Terry Yue and Lin, Wuwei and Dai, Yiwei and Wang, Yuxin and Chai, Wenhao and Zhou, Shang and Wahdany, Dariush and She, Ziyu and Hu, Jiaming and Dong, Zhikang and Zhu, Yuxuan and Cui, Sasha and Saiyed, Ahson and Kolbeinsson, Arinbj{\"o}rn and Rytting, Christopher Michael and Marten, Ryan and Wang, Yixin and Jitsev, Jenia and Dimakis, Alex and Konwinski, Andy and Schmidt, Ludwig},
+  title         = {{Terminal-Bench}: Benchmarking Agents on Hard, Realistic Tasks in Command Line Interfaces},
+  booktitle     = {The Fourteenth International Conference on Learning Representations (ICLR 2026)},
+  year          = {2026},
+  eprint        = {2601.11868},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=a7Qa4CcHak},
+  note          = {Authors as in the ICLR record (84); the arXiv version (17 January 2026) lists 85 and orders them differently}
+}
+
+@misc{meta2024llama31,
+  author       = {{Meta}},
+  title        = {{Llama} 3.1: Model Cards and Prompt Formats},
+  howpublished = {Llama documentation},
+  year         = {2024},
+  url          = {https://dev.meta.ai/llama/docs/model-cards-and-prompt-formats/llama3_1},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{meta2025agents,
+  author       = {{Meta}},
+  title        = {Agents Rule of Two: A Practical Approach to {AI} Agent Security},
+  howpublished = {Meta AI blog},
+  year         = {2025},
+  url          = {https://ai.meta.com/blog/practical-ai-agent-security/},
+  note         = {Published 31 October 2025; no individual byline. Accessed 17 November 2026}
+}
+
+@misc{meta2025llamaguard4,
+  author       = {{Meta}},
+  title        = {{Llama-Guard-4-12B} model card},
+  howpublished = {Hugging Face},
+  year         = {2025},
+  url          = {https://huggingface.co/meta-llama/Llama-Guard-4-12B},
+  note         = {Released April 2025; accessed 17 November 2026}
+}
+
+@misc{meta2025promptguard,
+  author       = {{Meta}},
+  title        = {{Llama-Prompt-Guard-2-86M}},
+  howpublished = {Model card on Hugging Face},
+  year         = {2025},
+  url          = {https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M},
+  note         = {Model card page shows 29 April 2025. Accessed 17 November 2026}
+}
+
+@misc{meta2025secalign,
+  author        = {Chen, Sizhe and Zharmagambetov, Arman and Wagner, David and Guo, Chuan},
+  title         = {{Meta-SecAlign}: Training {LLMs} against Prompt Injection for Robust Agents},
+  year          = {2025},
+  eprint        = {2507.02735},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2507.02735}
+}
+
+@misc{meta2026bsuid,
+  author       = {{Meta}},
+  title        = {Business-Scoped User {IDs}},
+  howpublished = {WhatsApp Business Platform documentation, Meta for Developers},
+  year         = {2026},
+  url          = {https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{meta2026whatsapp,
+  author       = {{Meta}},
+  title        = {Pricing on the {WhatsApp Business Platform}},
+  howpublished = {WhatsApp Business Platform documentation, Meta for Developers},
+  year         = {2026},
+  url          = {https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{metr2025rewardhacking,
+  author       = {{METR}},
+  title        = {Recent Frontier Models Are Reward Hacking},
+  howpublished = {METR blog},
+  year         = {2025},
+  url          = {https://metr.org/blog/2025-06-05-recent-reward-hacking/},
+  note         = {5 June 2025}
+}
+
+@misc{metr2026horizon11,
+  author       = {{METR}},
+  title        = {Time Horizon 1.1},
+  howpublished = {METR blog},
+  year         = {2026},
+  url          = {https://metr.org/blog/2026-01-29-time-horizon-1-1/},
+  note         = {29 January 2026}
+}
+
+@misc{metr2026timehorizons,
+  author       = {{METR}},
+  title        = {Task-Completion Time Horizons of Frontier {AI} Models},
+  howpublished = {METR website},
+  year         = {2026},
+  url          = {https://metr.org/time-horizons/},
+  note         = {Last updated 8 September 2026 and marked as no longer actively updated. Accessed 17 November 2026}
+}
+
+@misc{microsoft2023exp,
+  author       = {Machmouchi, Widad and Gupta, Somit},
+  title        = {How to Evaluate {LLMs}: A Complete Metric Framework},
+  howpublished = {Microsoft Research, Experimentation Platform},
+  year         = {2023},
+  url          = {https://www.microsoft.com/en-us/research/group/experimentation-platform-exp/articles/how-to-evaluate-llms-a-complete-metric-framework/},
+  note         = {27 September 2023}
+}
+
+@misc{microsoft2026agentframework,
+  author       = {{Microsoft}},
+  title        = {{Microsoft Agent Framework}},
+  howpublished = {GitHub repository microsoft/agent-framework, Python release python-1.26.0 (13 November 2026)},
+  year         = {2026},
+  url          = {https://github.com/microsoft/agent-framework},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{microsoft2026agentid,
+  author       = {{Microsoft}},
+  title        = {What Are Agent Identities?},
+  howpublished = {Microsoft Learn ({Microsoft Entra Agent ID})},
+  year         = {2026},
+  url          = {https://learn.microsoft.com/en-us/entra/agent-id/what-are-agent-identities},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{microsoft2026approvals,
+  author       = {{Microsoft}},
+  title        = {Multistage and {AI} approvals in agent flows},
+  howpublished = {Microsoft Learn, Copilot Studio documentation},
+  year         = {2026},
+  url          = {https://learn.microsoft.com/en-us/microsoft-copilot-studio/flows-advanced-approvals},
+  note         = {Published 4 September 2025; updated 15 October 2026}
+}
+
+@misc{microsoft2026orchestration,
+  author       = {{Microsoft}},
+  title        = {{AI} Agent Orchestration Patterns},
+  howpublished = {Azure Architecture Center, Microsoft Learn},
+  year         = {2026},
+  url          = {https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns},
+  note         = {Published 12 February 2026, updated 21 September 2026}
+}
+
+@misc{microsoft2026saga,
+  author       = {{Microsoft}},
+  title        = {Saga Design Pattern},
+  howpublished = {Azure Architecture Center, Microsoft Learn},
+  year         = {2026},
+  url          = {https://learn.microsoft.com/en-us/azure/architecture/patterns/saga},
+  note         = {Published 25 February 2025, updated 7 November 2026. Accessed 17 November 2026}
+}
+
+@misc{milanta2025github,
+  author       = {Milanta, Marco and Beurer-Kellner, Luca},
+  title        = {{GitHub MCP} Exploited: Accessing private repositories via {MCP}},
+  howpublished = {Invariant Labs blog},
+  year         = {2025},
+  url          = {https://invariantlabs.ai/blog/mcp-github-vulnerability},
+  note         = {Published 26 May 2025}
+}
+
+@misc{miller2024adding,
+  author        = {Miller, Evan},
+  title         = {Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations},
+  year          = {2024},
+  eprint        = {2411.00640},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2411.00640}
+}
+
+@misc{miniswe2026repo,
+  author       = {{SWE-agent Team}},
+  title        = {mini-swe-agent: The 100 Line {AI} Agent That Solves {GitHub} Issues or Helps You in Your Command Line},
+  howpublished = {GitHub repository (README)},
+  year         = {2026},
+  url          = {https://github.com/SWE-agent/mini-swe-agent},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{modal2026sandbox,
+  author       = {{Modal}},
+  title        = {Networking and security},
+  howpublished = {Modal Sandboxes documentation},
+  year         = {2026},
+  url          = {https://modal.com/docs/guide/sandbox-networking},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{moonshot2025verifier,
+  author       = {{Moonshot AI}},
+  title        = {{K2-Vendor-Verifier}},
+  howpublished = {GitHub repository},
+  year         = {2025},
+  url          = {https://github.com/MoonshotAI/K2-Vendor-Verifier},
+  note         = {Results dated 15 November 2025. Accessed 17 November 2026}
+}
+
+@misc{nasr2025attacker,
+  author        = {Nasr, Milad and Carlini, Nicholas and Sitawarin, Chawin and Schulhoff, Sander V. and Hayes, Jamie and Ilie, Michael and Pluto, Juliette and Song, Shuang and Chaudhari, Harsh and Shumailov, Ilia and Thakurta, Abhradeep and Xiao, Kai Yuanqing and Terzis, Andreas and Tram{\`e}r, Florian},
+  title         = {The Attacker Moves Second: Stronger Adaptive Attacks Bypass Defenses Against {LLM} Jailbreaks and Prompt Injections},
+  year          = {2025},
+  eprint        = {2510.09023},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2510.09023}
+}
+
+@misc{nhs2023anaphylaxis,
+  author       = {{NHS}},
+  title        = {Anaphylaxis},
+  howpublished = {NHS website},
+  year         = {2023},
+  url          = {https://www.nhs.uk/conditions/anaphylaxis/},
+  note         = {Page last reviewed 21 June 2023. Accessed 17 November 2026}
+}
+
+@misc{nist2025agenthijacking,
+  author       = {{National Institute of Standards and Technology}},
+  title        = {Technical Blog: Strengthening {AI} Agent Hijacking Evaluations},
+  howpublished = {NIST news and events},
+  year         = {2025},
+  url          = {https://www.nist.gov/news-events/news/2025/01/technical-blog-strengthening-ai-agent-hijacking-evaluations},
+  note         = {17 January 2025; page modified 19 December 2025}
+}
+
+@misc{noma2025forcedleak,
+  author       = {Levi, Sasi},
+  title        = {{ForcedLeak}: {AI} agent risks exposed in {Salesforce Agentforce}},
+  howpublished = {Noma Security blog},
+  year         = {2025},
+  url          = {https://noma.security/blog/forcedleak-agent-risks-exposed-in-salesforce-agentforce/},
+  note         = {25 September 2025}
+}
+
+@misc{notion2026lore,
+  author       = {{Notion}},
+  title        = {Building Shared Memory for {AI} Agents in {Notion}},
+  howpublished = {Notion blog},
+  year         = {2026},
+  url          = {https://www.notion.com/blog/building-shared-memory-for-ai-agents-in-notion},
+  note         = {By Hesham Salman, 18 August 2026}
+}
+
+@misc{nvidia2025guardrails,
+  author       = {Bodhankar, Aditi},
+  title        = {Measuring the Effectiveness and Performance of {AI} Guardrails in Generative {AI} Applications},
+  howpublished = {NVIDIA Technical Blog},
+  year         = {2025},
+  url          = {https://developer.nvidia.com/blog/measuring-the-effectiveness-and-performance-of-ai-guardrails-in-generative-ai-applications/},
+  note         = {3 March 2025}
+}
+
+@misc{nvidia2026nemoeval,
+  author       = {{NVIDIA}},
+  title        = {Evaluate {NeMo Guardrails} Library Performance},
+  howpublished = {{NeMo Guardrails} documentation (latest)},
+  year         = {2026},
+  url          = {https://docs.nvidia.com/nemo/guardrails/latest/evaluation/evaluate-guardrails.html},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{nvidia2026streaming,
+  author       = {{NVIDIA}},
+  title        = {Output Rail Streaming Configuration},
+  howpublished = {NVIDIA NeMo Guardrails Library documentation},
+  year         = {2026},
+  url          = {https://docs.nvidia.com/nemo/guardrails/latest/configure-guardrails/yaml-schema/streaming/output-rail-streaming.html},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{nx2025advisory,
+  author       = {{Nx}},
+  title        = {Malicious Versions of {Nx} and Some Supporting Plugins Were Published},
+  howpublished = {GitHub security advisory GHSA-cxm3-wv7p-598c, nrwl/nx},
+  year         = {2025},
+  url          = {https://github.com/nrwl/nx/security/advisories/GHSA-cxm3-wv7p-598c},
+  note         = {27 August 2025}
+}
+
+@inproceedings{ong2025routellm,
+  author        = {Ong, Isaac and Almahairi, Amjad and Wu, Vincent and Chiang, Wei-Lin and Wu, Tianhao and Gonzalez, Joseph E. and Kadous, M. Waleed and Stoica, Ion},
+  title         = {{RouteLLM}: Learning to Route {LLMs} from Preference Data},
+  booktitle     = {The Thirteenth International Conference on Learning Representations (ICLR 2025)},
+  year          = {2025},
+  eprint        = {2406.18665},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=8sSqNntaMr},
+  note          = {The arXiv title reads ``with Preference Data''}
+}
+
+@misc{openai2024memory,
+  author       = {{OpenAI}},
+  title        = {Memory and new controls for {ChatGPT}},
+  howpublished = {OpenAI blog},
+  year         = {2024},
+  url          = {https://openai.com/index/memory-and-new-controls-for-chatgpt/},
+  note         = {13 February 2024}
+}
+
+@misc{openai2025codexmax,
+  author       = {{OpenAI}},
+  title        = {Building More with {GPT-5.1-Codex-Max}},
+  howpublished = {OpenAI blog},
+  year         = {2025},
+  url          = {https://openai.com/index/gpt-5-1-codex-max/},
+  note         = {19 November 2025}
+}
+
+@misc{openai2025cotmonitoring,
+  author       = {{OpenAI}},
+  title        = {Detecting misbehavior in frontier reasoning models},
+  howpublished = {OpenAI blog},
+  year         = {2025},
+  url          = {https://openai.com/index/chain-of-thought-monitoring/},
+  note         = {10 March 2025}
+}
+
+@misc{openai2025csdemo,
+  author       = {{OpenAI}},
+  title        = {openai-cs-agents-demo: Demo of a Customer Service Use Case Implemented with the {OpenAI} {Agents} {SDK}},
+  howpublished = {GitHub repository},
+  year         = {2026},
+  url          = {https://github.com/openai/openai-cs-agents-demo},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2025gpt5card,
+  author        = {{OpenAI}},
+  title         = {{OpenAI} {GPT-5} System Card},
+  year          = {2025},
+  eprint        = {2601.03267},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2601.03267},
+  note          = {System card dated 7 August 2025; posted to arXiv 19 December 2025}
+}
+
+@misc{openai2025hardening,
+  author       = {{OpenAI}},
+  title        = {Continuously Hardening {ChatGPT Atlas} Against Prompt Injection Attacks},
+  howpublished = {OpenAI blog},
+  year         = {2025},
+  url          = {https://openai.com/index/hardening-atlas-against-prompt-injection},
+  note         = {22 December 2025}
+}
+
+@misc{openai2025o3,
+  author       = {{OpenAI}},
+  title        = {Introducing {OpenAI} o3 and o4-mini},
+  howpublished = {OpenAI blog},
+  year         = {2025},
+  url          = {https://openai.com/index/introducing-o3-and-o4-mini/},
+  note         = {16 April 2025}
+}
+
+@misc{openai2025practical,
+  author       = {{OpenAI}},
+  title        = {A Practical Guide to Building Agents},
+  howpublished = {OpenAI business guide (PDF)},
+  year         = {2025},
+  url          = {https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf},
+  note         = {The PDF is undated. A LangChain blog post of 20 April 2025 calls it recently released, and the OpenAI page that hosts it (https://openai.com/business/guides-and-resources/a-practical-guide-to-building-ai-agents/) shows 15 January 2026. Accessed 17 November 2026}
+}
+
+@misc{openai2025sycophancy,
+  author       = {{OpenAI}},
+  title        = {Expanding on What We Missed with Sycophancy},
+  howpublished = {OpenAI blog},
+  year         = {2025},
+  url          = {https://openai.com/index/expanding-on-sycophancy/},
+  note         = {2 May 2025}
+}
+
+@misc{openai2026agentssdk,
+  author       = {{OpenAI}},
+  title        = {{OpenAI Agents SDK}},
+  howpublished = {GitHub repository openai/openai-agents-python, release v0.25.0 (17 November 2026, US time)},
+  year         = {2026},
+  url          = {https://github.com/openai/openai-agents-python},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026background,
+  author       = {{OpenAI}},
+  title        = {Background Mode},
+  howpublished = {{OpenAI API} documentation},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/docs/guides/background},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026budget,
+  author       = {{OpenAI}},
+  title        = {Build a per-run spending controller with the {Responses API}},
+  howpublished = {OpenAI Cookbook},
+  year         = {2026},
+  url          = {https://developers.openai.com/cookbook/articles/per_run_spending_controller_responses_api},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026caching,
+  author       = {{OpenAI}},
+  title        = {Prompt Caching},
+  howpublished = {OpenAI API documentation},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/docs/guides/prompt-caching},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026chatcreate,
+  author       = {{OpenAI}},
+  title        = {Create Chat Completion},
+  howpublished = {OpenAI API Reference},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026compaction,
+  author       = {{OpenAI}},
+  title        = {Compaction},
+  howpublished = {OpenAI API documentation},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/docs/guides/compaction},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026compactioninjection,
+  author       = {{OpenAI}},
+  title        = {Self-Generated Prompt Injections in Compaction Summaries},
+  howpublished = {OpenAI Alignment misalignment reports},
+  year         = {2026},
+  url          = {https://alignment.openai.com/misalignment-reports/self-generated-prompt-injections-in-compaction-summaries/},
+  note         = {Incident 18 July 2026; report updated 16 September 2026}
+}
+
+@misc{openai2026conversation,
+  author       = {{OpenAI}},
+  title        = {Conversation state},
+  howpublished = {OpenAI API documentation},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/docs/guides/conversation-state},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026deprecations,
+  author       = {{OpenAI}},
+  title        = {Deprecations},
+  howpublished = {OpenAI API documentation},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/docs/deprecations},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026filenames,
+  author       = {{OpenAI}},
+  title        = {Trying to Prompt-Inject the Grader in Filenames},
+  howpublished = {OpenAI Alignment misalignment report},
+  year         = {2026},
+  url          = {https://alignment.openai.com/misalignment-reports/trying-to-prompt-inject-the-grader-in-filenames/},
+  note         = {Sample 3 July 2026, report updated 5 November 2026}
+}
+
+@misc{openai2026function,
+  author       = {{OpenAI}},
+  title        = {Function Calling},
+  howpublished = {OpenAI API documentation},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/docs/guides/function-calling},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026gpt6guide,
+  author       = {{OpenAI}},
+  title        = {Using {GPT-6}},
+  howpublished = {OpenAI API documentation},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026guardrails,
+  author       = {{OpenAI}},
+  title        = {Hallucination Detection},
+  howpublished = {{OpenAI Guardrails} Python documentation},
+  year         = {2026},
+  url          = {https://openai.github.io/openai-guardrails-python/ref/checks/hallucination_detection/},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026harmony,
+  author       = {{OpenAI}},
+  title        = {{OpenAI} Harmony Response Format},
+  howpublished = {OpenAI Cookbook},
+  year         = {2026},
+  url          = {https://developers.openai.com/cookbook/articles/openai-harmony},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026interviewguide,
+  author       = {{OpenAI}},
+  title        = {Interview Guide},
+  howpublished = {OpenAI website},
+  year         = {2026},
+  url          = {https://openai.com/interview-guide/},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026latency,
+  author       = {{OpenAI}},
+  title        = {Latency optimization},
+  howpublished = {OpenAI API documentation},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/docs/guides/latency-optimization},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026pricing,
+  author       = {{OpenAI}},
+  title        = {Pricing},
+  howpublished = {{OpenAI API} documentation},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/docs/pricing},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026sessionmemory,
+  author       = {{OpenAI}},
+  title        = {Context Engineering: Short-Term Memory Management with Sessions},
+  howpublished = {OpenAI Cookbook (Agents SDK)},
+  year         = {2026},
+  url          = {https://developers.openai.com/cookbook/examples/agents_sdk/session_memory},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026simpleevals,
+  author       = {{OpenAI}},
+  title        = {multilingual\_mmlu\_benchmark\_results.md},
+  howpublished = {simple-evals GitHub repository},
+  year         = {2026},
+  url          = {https://github.com/openai/simple-evals/blob/main/multilingual_mmlu_benchmark_results.md},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026structured,
+  author       = {{OpenAI}},
+  title        = {Structured model outputs},
+  howpublished = {OpenAI API documentation},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/docs/guides/structured-outputs},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026swebenchverified,
+  author       = {{OpenAI}},
+  title        = {Why {SWE-bench Verified} No Longer Measures Frontier Coding Capabilities},
+  howpublished = {OpenAI research publication},
+  year         = {2026},
+  url          = {https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/},
+  note         = {Published 23 February 2026}
+}
+
+@misc{openai2026urlsafety,
+  author       = {{OpenAI}},
+  title        = {Keeping your data safe when an {AI} agent clicks a link},
+  howpublished = {OpenAI blog},
+  year         = {2026},
+  url          = {https://openai.com/index/ai-agent-link-safety/},
+  note         = {28 January 2026}
+}
+
+@misc{openai2026vaults,
+  author       = {{OpenAI}},
+  title        = {Vaults},
+  howpublished = {{OpenAI API} documentation (Agents API tools)},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/docs/guides/agents-api/tools/vaults},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{openai2026voiceguide,
+  author       = {{OpenAI}},
+  title        = {Voice agents},
+  howpublished = {OpenAI API documentation},
+  year         = {2026},
+  url          = {https://developers.openai.com/api/docs/guides/voice-agents},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{opentelemetry2026agentspans,
+  author       = {{OpenTelemetry}},
+  title        = {Semantic Conventions for {GenAI} Agent and Framework Spans},
+  howpublished = {OpenTelemetry GenAI semantic conventions, GitHub repository open-telemetry/semantic-conventions-genai (status: Development)},
+  year         = {2026},
+  url          = {https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-agent-spans.md},
+  note         = {Accessed 17 November 2026}
+}
+
+@inproceedings{opsahlong2024mipro,
+  author       = {Opsahl-Ong, Krista and Ryan, Michael J. and Purtell, Josh and Broman, David and Potts, Christopher and Zaharia, Matei and Khattab, Omar},
+  title        = {Optimizing Instructions and Demonstrations for Multi-Stage Language Model Programs},
+  booktitle    = {Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing (EMNLP 2024)},
+  pages        = {9340--9366},
+  year         = {2024},
+  doi          = {10.18653/v1/2024.emnlp-main.525}
+}
+
+@misc{owasp2023bola,
+  author       = {{OWASP API Security Project}},
+  title        = {{API1:2023} Broken Object Level Authorization},
+  howpublished = {OWASP API Security Top 10 (2023 edition)},
+  year         = {2023},
+  url          = {https://api-security.owasp.org/editions/2023/en/0xa1-broken-object-level-authorization/},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{owasp2024llm,
+  author       = {{OWASP GenAI Security Project}},
+  title        = {{OWASP} Top 10 for {LLM} Applications 2025},
+  howpublished = {OWASP GenAI Security Project},
+  year         = {2024},
+  url          = {https://genai.owasp.org/resource/owasp-top-10-for-llm-applications-2025/},
+  note         = {Released 17 November 2024; the ten entries run from LLM01:2025 Prompt Injection to LLM10:2025 Unbounded Consumption (https://genai.owasp.org/llm-top-10/). Accessed 17 November 2026}
+}
+
+@misc{owasp2025agentic,
+  author       = {{OWASP GenAI Security Project}},
+  title        = {{OWASP} Top 10 for Agentic Applications for 2026},
+  howpublished = {OWASP GenAI Security Project},
+  year         = {2025},
+  url          = {https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/},
+  note         = {Released 9 December 2025. Accessed 17 November 2026}
+}
+
+@misc{owasp2025mcp,
+  author       = {{OWASP Foundation}},
+  title        = {{OWASP MCP} Top 10},
+  howpublished = {OWASP project page (beta release)},
+  year         = {2025},
+  url          = {https://owasp.org/www-project-mcp-top-10/},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{packer2023memgpt,
+  author        = {Packer, Charles and Wooders, Sarah and Lin, Kevin and Fang, Vivian and Patil, Shishir G. and Stoica, Ion and Gonzalez, Joseph E.},
+  title         = {{MemGPT}: Towards {LLMs} as Operating Systems},
+  year          = {2023},
+  eprint        = {2310.08560},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2310.08560}
+}
+
+@inproceedings{park2023generative,
+  author       = {Park, Joon Sung and O'Brien, Joseph C. and Cai, Carrie J. and Morris, Meredith Ringel and Liang, Percy and Bernstein, Michael S.},
+  title        = {Generative Agents: Interactive Simulacra of Human Behavior},
+  booktitle    = {Proceedings of the 36th Annual ACM Symposium on User Interface Software and Technology (UIST 2023)},
+  pages        = {1--22},
+  year         = {2023},
+  doi          = {10.1145/3586183.3606763}
+}
+
+@misc{parlant2026canned,
+  author       = {{Parlant}},
+  title        = {Shaping Tone and Wording},
+  howpublished = {Parlant documentation (canned responses page)},
+  year         = {2026},
+  url          = {https://www.parlant.io/docs/customizing-behavior/canned-responses},
+  note         = {Accessed 17 November 2026}
+}
+
+@inproceedings{patil2024gorilla,
+  author    = {Patil, Shishir G. and Zhang, Tianjun and Wang, Xin and Gonzalez, Joseph E.},
+  title     = {Gorilla: Large Language Model Connected with Massive {APIs}},
+  booktitle = {Advances in Neural Information Processing Systems 37 (NeurIPS 2024)},
+  year      = {2024},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2024/hash/e4c61f578ff07830f5c37378dd3ecb0d-Abstract-Conference.html}
+}
+
+@inproceedings{patil2025bfcl,
+  author    = {Patil, Shishir G. and Mao, Huanzhi and Yan, Fanjia and Ji, Charlie Cheng-Jie and Suresh, Vishnu and Stoica, Ion and Gonzalez, Joseph E.},
+  title     = {The {Berkeley} Function Calling Leaderboard ({BFCL}): From Tool Use to Agentic Evaluation of Large Language Models},
+  booktitle = {Proceedings of the 42nd International Conference on Machine Learning (ICML 2025)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {267},
+  pages     = {48371--48392},
+  year      = {2025},
+  url       = {https://proceedings.mlr.press/v267/patil25a.html}
+}
+
+@misc{pcissc2021sadfaq,
+  author       = {{PCI Security Standards Council}},
+  title        = {For {PCI DSS}, Why Is Storage of Sensitive Authentication Data ({SAD}) after Authorization Not Permitted Even When There Are No Primary Account Numbers ({PANs}) in an Environment?},
+  howpublished = {PCI SSC frequently asked questions, article 1533},
+  year         = {2021},
+  url          = {https://www.pcisecuritystandards.org/faqs/1533/},
+  note         = {July 2021; accessed 17 November 2026}
+}
+
+@misc{pcissc2024dss,
+  author       = {Malone, Alicia},
+  title        = {Just Published: {PCI DSS} v4.0.1},
+  howpublished = {PCI Security Standards Council blog},
+  year         = {2024},
+  url          = {https://blog.pcisecuritystandards.org/just-published-pci-dss-v4-0-1},
+  note         = {11 June 2024}
+}
+
+@misc{pcissc2024panfaq,
+  author       = {{PCI Security Standards Council}},
+  title        = {How Can an Entity Meet {PCI DSS} Requirements for {PAN} Masking and Truncation If It Has Migrated to 8-Digit {BINs}?},
+  howpublished = {PCI SSC frequently asked questions, article 1492},
+  year         = {2024},
+  url          = {https://www.pcisecuritystandards.org/faqs/1492/},
+  note         = {April 2024; accessed 17 November 2026}
+}
+
+@misc{phillips2026building,
+  author       = {Phillips, Cara},
+  title        = {Building Multi-Agent Systems: When and How to Use Them},
+  howpublished = {Claude blog (Anthropic)},
+  year         = {2026},
+  url          = {https://claude.com/resources/articles/building-multi-agent-systems-when-and-how-to-use-them},
+  note         = {Published 23 January 2026, with contributions from Paul Chen, Andy Schumeister, Brad Abrams and Theo Chu. Accessed 17 November 2026}
+}
+
+@misc{pinterest2024text2sql,
+  author       = {{Pinterest Engineering}},
+  title        = {How we built Text-to-{SQL} at {Pinterest}},
+  howpublished = {Pinterest Engineering blog (Medium)},
+  year         = {2024},
+  url          = {https://medium.com/pinterest-engineering/how-we-built-text-to-sql-at-pinterest-30bad30dabff},
+  note         = {By Adam Obeng, J.C. Zhong and others, 2 April 2024}
+}
+
+@misc{pokrass2024structured,
+  author       = {Pokrass, Michelle},
+  title        = {Introducing Structured Outputs in the {API}},
+  howpublished = {OpenAI blog},
+  year         = {2024},
+  url          = {https://openai.com/index/introducing-structured-outputs-in-the-api/},
+  note         = {Published 6 August 2024. Accessed 17 November 2026}
+}
+
+@misc{press2018friction,
+  author       = {Press, David},
+  title        = {Fighting Financial Fraud with Targeted Friction},
+  howpublished = {The {Airbnb} Tech Blog},
+  year         = {2018},
+  url          = {https://medium.com/airbnb-engineering/fighting-financial-fraud-with-targeted-friction-82d950d8900e},
+  note         = {Published 6 February 2018}
+}
+
+@misc{primeintellect2026renderers,
+  author       = {{Prime Intellect}},
+  title        = {renderers: Token-Level Templating for Agentic {RL}},
+  howpublished = {Prime Intellect blog},
+  year         = {2026},
+  url          = {https://www.primeintellect.ai/blog/renderers},
+  note         = {12 May 2026}
+}
+
+@misc{promptarmor2024slack,
+  author       = {{PromptArmor}},
+  title        = {Data Exfiltration from {Slack AI} via Indirect Prompt Injection},
+  howpublished = {PromptArmor blog},
+  year         = {2024},
+  url          = {https://www.promptarmor.com/resources/data-exfiltration-from-slack-ai-via-indirect-prompt-injection},
+  note         = {20 August 2024}
+}
+
+@inproceedings{qin2024toolllm,
+  author        = {Qin, Yujia and Liang, Shihao and Ye, Yining and Zhu, Kunlun and Yan, Lan and Lu, Yaxi and Lin, Yankai and Cong, Xin and Tang, Xiangru and Qian, Bill and Zhao, Sihan and Hong, Lauren and Tian, Runchu and Xie, Ruobing and Zhou, Jie and Gerstein, Mark and Li, Dahai and Liu, Zhiyuan and Sun, Maosong},
+  title         = {{ToolLLM}: Facilitating Large Language Models to Master 16000+ Real-world {APIs}},
+  booktitle     = {The Twelfth International Conference on Learning Representations (ICLR 2024)},
+  year          = {2024},
+  eprint        = {2307.16789},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=dHng2O0Jjr}
+}
+
+@misc{rajasekaran2025effective,
+  author       = {Rajasekaran, Prithvi and Dixon, Ethan and Ryan, Carly and Hadfield, Jeremy},
+  title        = {Effective Context Engineering for {AI} Agents},
+  howpublished = {Anthropic engineering blog},
+  year         = {2025},
+  url          = {https://www.anthropic.com/research/effective-context-engineering-for-ai-agents},
+  note         = {Published 29 September 2025. Accessed 17 November 2026}
+}
+
+@misc{ramp2026inspect,
+  author       = {Atiyeh, Karim},
+  title        = {Inspect by {Ramp}: The Collaborative Coding Agent},
+  howpublished = {Ramp blog},
+  year         = {2026},
+  url          = {https://ramp.com/blog/introducing-inspect},
+  note         = {27 October 2026. The title is the page's; its headline reads ``@Inspect: Where's the bottleneck now?''}
+}
+
+@misc{rasa2026calm,
+  author       = {{Rasa}},
+  title        = {Conversational {AI} with Language Models ({CALM})},
+  howpublished = {Rasa documentation},
+  year         = {2026},
+  url          = {https://rasa.com/docs/learn/concepts/calm/},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{rasmussen2025zep,
+  author        = {Rasmussen, Preston and Paliychuk, Pavlo and Beauvais, Travis and Ryan, Jack and Chalef, Daniel},
+  title         = {Zep: A Temporal Knowledge Graph Architecture for Agent Memory},
+  year          = {2025},
+  eprint        = {2501.13956},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2501.13956}
+}
+
+@misc{ray2026multilingual,
+  author        = {Ray, Soham and dos Santos Paiva, Edgard and Valenzuela, Ruben and Narasimhan, Karthik and Dhandhania, Keshav and Barres, Victor},
+  title         = {{$\tau$}-Multilingual: Benchmarking Voice Agents Across Languages},
+  year          = {2026},
+  eprint        = {2609.35820},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2609.35820}
+}
+
+@misc{reddy2025echoleak,
+  author        = {Reddy, Pavan and Gujral, Aditya Sanjay},
+  title         = {{EchoLeak}: The First Real-World Zero-Click Prompt Injection Exploit in a Production {LLM} System},
+  year          = {2025},
+  eprint        = {2509.10540},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2509.10540},
+  note          = {The arXiv record says the paper was published at the AAAI Fall Symposium Series 2025}
+}
+
+@misc{rehberger2024spaiware,
+  author       = {Rehberger, Johann},
+  title        = {Spyware Injection Into Your {ChatGPT}'s Long-Term Memory ({SpAIware})},
+  howpublished = {Embrace The Red},
+  year         = {2024},
+  url          = {https://embracethered.com/blog/posts/2024/chatgpt-macos-app-persistent-data-exfiltration/},
+  note         = {20 September 2024}
+}
+
+@misc{rehberger2026automode,
+  author       = {{wunderwuzzi}},
+  title        = {Breaking {Claude Code} {Opus 5} Auto Mode},
+  howpublished = {Embrace The Red blog},
+  year         = {2026},
+  url          = {https://embracethered.com/blog/posts/2026/breaking-claude-code-opus-5-and-automode/},
+  note         = {Posted 26 August 2026}
+}
+
+@misc{replit2025databases,
+  author       = {{Replit}},
+  title        = {Introducing a Safer Way to Vibe Code with {Replit} Databases},
+  howpublished = {Replit blog},
+  year         = {2025},
+  url          = {https://replit.com/blog/introducing-a-safer-way-to-vibe-code-with-replit-databases},
+  note         = {By The Replit Team, 21 July 2025}
+}
+
+@misc{salesforce2025when,
+  author       = {{Salesforce}},
+  title        = {When {AI} Agents Join the Customer Support Team: Lessons From a Successful In-House Test Case},
+  howpublished = {Salesforce news},
+  year         = {2025},
+  url          = {https://www.salesforce.com/news/stories/ai-agent-customer-service-salesforce-learnings/},
+  note         = {Published 24 July 2025; no individual byline. Accessed 17 November 2026}
+}
+
+@misc{salesforce2026agentscript,
+  author       = {{Salesforce}},
+  title        = {Get Started with {Agent Script}},
+  howpublished = {Agentforce Developer Guide, Salesforce Developers},
+  year         = {2026},
+  url          = {https://developer.salesforce.com/docs/ai/agentforce/guide/agent-script.html},
+  note         = {Read in a browser, because the page is rendered by script; accessed 17 November 2026}
+}
+
+@misc{salesforce2026koa,
+  author       = {Shadravan, Darvish},
+  title        = {Less Reasoning. More Doing. Meet {Koa} Decisions.},
+  howpublished = {Salesforce News},
+  year         = {2026},
+  url          = {https://www.salesforce.com/news/stories/koa-decisions-salesforce-decision-models/},
+  note         = {6 November 2026}
+}
+
+@misc{salinas2024name,
+  author       = {Salinas, Alejandro and Haim, Amit and Nyarko, Julian},
+  title        = {What's in a Name? Auditing Large Language Models for Race and Gender Bias},
+  year         = {2024},
+  eprint       = {2402.14875},
+  archivePrefix = {arXiv},
+  url          = {https://arxiv.org/abs/2402.14875},
+  note         = {Submitted 21 February 2024; v3 24 January 2025}
+}
+
+@inproceedings{schick2023toolformer,
+  author    = {Schick, Timo and Dwivedi-Yu, Jane and Dess{\`\i}, Roberto and Raileanu, Roberta and Lomeli, Maria and Hambro, Eric and Zettlemoyer, Luke and Cancedda, Nicola and Scialom, Thomas},
+  title     = {Toolformer: Language Models Can Teach Themselves to Use Tools},
+  booktitle = {Advances in Neural Information Processing Systems 36 (NeurIPS 2023)},
+  pages     = {68539--68551},
+  year      = {2023},
+  doi       = {10.52202/075280-2997},
+  note      = {arXiv 2302.04761, which lists eight authors (no Eric Hambro)}
+}
+
+@misc{sher2026finoutcomes,
+  author       = {Sher, Beth-Ann},
+  title        = {{Fin AI Agent} outcomes},
+  howpublished = {Intercom help center},
+  year         = {2026},
+  url          = {https://www.intercom.com/help/en/articles/8205718-fin-ai-agent-resolutions},
+  note         = {Dated 23 September 2026}
+}
+
+@misc{shi2026progent,
+  author        = {Shi, Tianneng and He, Jingxuan and Wang, Zhun and Li, Hongwei and Wu, Linyu and Guo, Wenbo and Song, Dawn},
+  title         = {Progent: Securing {AI} Agents with Privilege Control},
+  year          = {2026},
+  eprint        = {2504.11703},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2504.11703},
+  note          = {Version 3, 14 May 2026; first submitted 16 April 2025}
+}
+
+@inproceedings{shinn2023reflexion,
+  author    = {Shinn, Noah and Cassano, Federico and Gopinath, Ashwin and Narasimhan, Karthik and Yao, Shunyu},
+  title     = {Reflexion: Language Agents with Verbal Reinforcement Learning},
+  booktitle = {Advances in Neural Information Processing Systems 36 (NeurIPS 2023)},
+  pages     = {8634--8652},
+  year      = {2023},
+  doi       = {10.52202/075280-0377},
+  note      = {arXiv 2303.11366, whose v4 (10 October 2023) adds Edward Berman as an author}
+}
+
+@misc{shopify2026flow,
+  author       = {Chaiwachirasak, Ted},
+  title        = {Flow generation through natural language: An agentic modeling approach},
+  howpublished = {Shopify Engineering blog},
+  year         = {2026},
+  url          = {https://shopify.engineering/fine-tuning-agent-shopify-flow},
+  note         = {Last updated 22 April 2026}
+}
+
+@misc{sierra2026taubench,
+  author       = {{Sierra}},
+  title        = {{$\tau$-bench} 2.0.0---Multilingual and Voice},
+  howpublished = {GitHub repository sierra-research/tau2-bench, release v2.0.0 (20 October 2026)},
+  year         = {2026},
+  url          = {https://github.com/sierra-research/tau2-bench},
+  note         = {The previous major release, 1.0.0 (18 March 2026), was named $\tau^3$-bench. Accessed 17 November 2026}
+}
+
+@misc{sierra2026voice,
+  author       = {Ray, Soham and Dhandhania, Keshav and Barres, Victor},
+  title        = {{$\tau$}-voice: benchmarking real-time voice agents on real-world tasks},
+  howpublished = {Sierra blog},
+  year         = {2026},
+  url          = {https://sierra.ai/blog/tau-voice-benchmarking-real-time-voice-agents-on-real-world-tasks},
+  note         = {Published 1 May 2026; the post says the framework was built with Karthik Narasimhan (Princeton). The accompanying paper is arXiv:2603.13686}
+}
+
+@misc{singh2026nugget,
+  author       = {Singh, Manya},
+  title        = {How {Nugget} Helped {Zomato} Reduce Support Cost by \$10 Million+},
+  howpublished = {Nugget customer case study},
+  year         = {2026},
+  url          = {https://www.nugget.com/resources/zomato-case-study},
+  note         = {Last updated 27 July 2026. Accessed 17 November 2026}
+}
+
+@inproceedings{sinha2026illusion,
+  author       = {Sinha, Akshit and Arun, Arvindh and Goel, Shashwat and Staab, Steffen and Geiping, Jonas},
+  title        = {The Illusion of Diminishing Returns: Measuring Long Horizon Execution in {LLMs}},
+  booktitle    = {The Fourteenth International Conference on Learning Representations (ICLR 2026)},
+  year         = {2026},
+  url          = {https://openreview.net/forum?id=3lm8lWYxiq},
+  note         = {arXiv:2509.09677}
+}
+
+@misc{smolagents2026agents,
+  author       = {{Hugging Face}},
+  title        = {What Are Agents?},
+  howpublished = {smolagents documentation, conceptual guides},
+  year         = {2026},
+  url          = {https://huggingface.co/docs/smolagents/conceptual_guides/intro_agents},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{smolagents2026reference,
+  author       = {{Hugging Face}},
+  title        = {Agents},
+  howpublished = {smolagents documentation, API reference},
+  year         = {2026},
+  url          = {https://huggingface.co/docs/smolagents/reference/agents},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{snyk2026skills,
+  author       = {Beurer-Kellner, Luca and Kudrinskii, Aleksei and Milanta, Marco and Nielsen, Kristian Bonde and Sarkar, Hemang and Tal, Liran},
+  title        = {Snyk Finds Prompt Injection in 36\%, 1467 Malicious Payloads in a {ToxicSkills} Study of Agent Skills Supply Chain Compromise},
+  howpublished = {Snyk blog},
+  year         = {2026},
+  url          = {https://snyk.io/blog/toxicskills-malicious-ai-agent-skills-clawhub/},
+  note         = {5 February 2026}
+}
+
+@misc{spotify2025honk,
+  author       = {Charas, Max and Bruggmann, Marc},
+  title        = {1,500+ {PRs} Later: {Spotify}'s Journey with Our Background Coding Agent ({Honk}, Part 1)},
+  howpublished = {Spotify Engineering},
+  year         = {2025},
+  url          = {https://engineering.atspotify.com/2025/11/spotifys-background-coding-agent-part-1},
+  note         = {6 November 2025}
+}
+
+@misc{srivastava2026gateway,
+  author       = {Srivastava, Alok and Mehndiratta, Deepanshu and Gill, Gaurav and Sahare, Prashik and Tayal, Vaibhav and Tripathi, Shiven and Medisetty, Uday Kiran and Bhatia, Abhishek},
+  title        = {Designing {MCP} Gateway: {Uber}'s {MCP} Management Platform},
+  howpublished = {Uber Engineering blog},
+  year         = {2026},
+  url          = {https://www.uber.com/us/en/blog/designing-mcp-gateway/},
+  note         = {Published 1 October 2026. The byline shows three names and five more, and the author notes list all eight; read in a browser, because the site refuses scripted requests}
+}
+
+@article{stivers2009turntaking,
+  author       = {Stivers, Tanya and Enfield, N. J. and Brown, Penelope and Englert, Christina and Hayashi, Makoto and Heinemann, Trine and Hoymann, Gertie and Rossano, Federico and de Ruiter, Jan Peter and Yoon, Kyung-Eun and Levinson, Stephen C.},
+  title        = {Universals and cultural variation in turn-taking in conversation},
+  journal      = {Proceedings of the National Academy of Sciences},
+  volume       = {106},
+  number       = {26},
+  pages        = {10587--10592},
+  year         = {2009},
+  doi          = {10.1073/pnas.0903616106}
+}
+
+@misc{stripe2026factory,
+  author       = {{Stripe}},
+  title        = {Stripe's Payment Method Factory: Orchestrating Agents for Repeated, Custom Integrations},
+  howpublished = {Stripe Dot Dev Blog},
+  year         = {2026},
+  url          = {https://stripe.dev/blog/stripes-payment-method-factory-orchestrating-agents-for-repeated-custom-integrations},
+  note         = {By David Dunne, Xenofon Vourliotis and Sai Samant, 30 September 2026}
+}
+
+@misc{stripe2026idempotent,
+  author       = {{Stripe}},
+  title        = {Idempotent Requests},
+  howpublished = {Stripe API reference},
+  year         = {2026},
+  url          = {https://docs.stripe.com/api/idempotent_requests},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{stripe2026minions,
+  author       = {Gray, Alistair},
+  title        = {Minions: {Stripe}'s one-shot, end-to-end coding agents---{Part} 2},
+  howpublished = {Stripe Dot Dev Blog},
+  year         = {2026},
+  url          = {https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents-part-2},
+  note         = {19 February 2026}
+}
+
+@misc{stripe2026radar,
+  author       = {{Stripe}},
+  title        = {Fraud Prevention Rules},
+  howpublished = {Stripe Documentation ({Radar})},
+  year         = {2026},
+  url          = {https://docs.stripe.com/radar/rules},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{stripe2026refunds,
+  author       = {{Stripe}},
+  title        = {Refund and cancel payments},
+  howpublished = {Stripe documentation},
+  year         = {2026},
+  url          = {https://docs.stripe.com/refunds},
+  note         = {Accessed 17 November 2026}
+}
+
+@article{sumers2024coala,
+  author  = {Sumers, Theodore R. and Yao, Shunyu and Narasimhan, Karthik and Griffiths, Thomas L.},
+  title   = {Cognitive Architectures for Language Agents},
+  journal       = {Transactions on Machine Learning Research},
+  year          = {2024},
+  eprint        = {2309.02427},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=1i6ZCvflQJ}
+}
+
+@misc{swebench2025loopholes,
+  author       = {{SWE-bench Project}},
+  title        = {Repo State Loopholes During Agentic Evaluation},
+  howpublished = {GitHub issue \#465, SWE-bench/SWE-bench},
+  year         = {2025},
+  url          = {https://github.com/SWE-bench/SWE-bench/issues/465},
+  note         = {Opened by GitHub user jacobkahn, 3 September 2025}
+}
+
+@misc{swiggy2026dedost,
+  author       = {Patil, Rishabh and Yadav, Aishwary},
+  title        = {{DE Dost}: Teaching Machines to Be a Friend on the Last Mile},
+  howpublished = {Swiggy Bytes (Medium)},
+  year         = {2026},
+  url          = {https://medium.com/swiggy-bytes/de-dost-teaching-machines-to-be-a-friend-on-the-last-mile-a4175e0f7066},
+  note         = {17 July 2026}
+}
+
+@inproceedings{tam2024speak,
+  author    = {Tam, Zhi Rui and Wu, Cheng-Kuang and Tsai, Yi-Lin and Lin, Chieh-Yen and Lee, Hung-yi and Chen, Yun-Nung},
+  title     = {Let Me Speak Freely? A Study on the Impact of Format Restrictions on Large Language Model Performance},
+  booktitle = {Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing: Industry Track},
+  pages     = {1218--1236},
+  year      = {2024},
+  publisher = {Association for Computational Linguistics},
+  doi       = {10.18653/v1/2024.emnlp-industry.91},
+  url       = {https://aclanthology.org/2024.emnlp-industry.91/},
+  note      = {Preprint: arXiv:2408.02442}
+}
+
+@misc{taubench2026leaderboard,
+  author       = {{Sierra}},
+  title        = {{$\tau$-bench}---Benchmarking {AI} Agents on Real-World Tasks},
+  howpublished = {Leaderboards at taubench.com},
+  year         = {2026},
+  url          = {https://taubench.com/},
+  note         = {The $\tau^3$-Voice multilingual leaderboard, accessed 17 November 2026}
+}
+
+@misc{taylor2026releasing,
+  author       = {Taylor, Bret and Bavor, Clay},
+  title        = {Releasing {Personal Agent Protocol} 1.0},
+  howpublished = {Sierra blog},
+  year         = {2026},
+  url          = {https://sierra.ai/blog/releasing-poppy},
+  note         = {Published 13 November 2026; presents the protocol as an open standard that Meta and Sierra are developing. Specification: https://personalagentprotocol.org/docs/1.0/spec. Accessed 17 November 2026}
+}
+
+@misc{tbench2026v4,
+  author       = {{Terminal-Bench}},
+  title        = {{Terminal-Bench} 4.0},
+  howpublished = {Terminal-Bench news},
+  year         = {2026},
+  url          = {https://www.tbench.ai/news/terminal-bench-4-0},
+  note         = {Accessed 17 November 2026}
+}
+
+@techreport{temoshok2025digital,
+  author      = {Temoshok, David and Fenton, James and Choong, Yee-Yin and Lefkovitz, Naomi and Regenscheid, Andrew and Galluzzo, Ryan and Richer, Justin},
+  title       = {Digital Identity Guidelines: Authentication and Authenticator Management},
+  institution = {National Institute of Standards and Technology},
+  type        = {NIST Special Publication},
+  number      = {800-63B-4},
+  month       = jul,
+  year        = {2025},
+  doi         = {10.6028/NIST.SP.800-63b-4},
+  url         = {https://csrc.nist.gov/pubs/sp/800/63/b/4/final}
+}
+
+@misc{temporal2026activity,
+  author       = {{Temporal}},
+  title        = {Activity Definition},
+  howpublished = {Temporal documentation},
+  year         = {2026},
+  url          = {https://docs.temporal.io/activity-definition},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{temporal2026integrations,
+  author       = {Phan, Hien and Schleier-Smith, Johann and Hyde, David},
+  title        = {You don't need to build a new reliability system for every {AI} framework},
+  howpublished = {Temporal blog},
+  year         = {2026},
+  url          = {https://temporal.io/blog/ai-framework-integrations},
+  note         = {30 October 2026}
+}
+
+@misc{triedman2025multiagent,
+  author        = {Triedman, Harold and Jha, Rishi and Shmatikov, Vitaly},
+  title         = {Multi-Agent Systems Execute Arbitrary Malicious Code},
+  year          = {2025},
+  eprint        = {2503.12188},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2503.12188}
+}
+
+@inproceedings{trivedi2023ircot,
+  author    = {Trivedi, Harsh and Balasubramanian, Niranjan and Khot, Tushar and Sabharwal, Ashish},
+  title     = {Interleaving Retrieval with Chain-of-Thought Reasoning for Knowledge-Intensive Multi-Step Questions},
+  booktitle = {Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) (ACL 2023)},
+  pages     = {10014--10037},
+  year      = {2023},
+  doi       = {10.18653/v1/2023.acl-long.557},
+  url       = {https://aclanthology.org/2023.acl-long.557/}
+}
+
+@inproceedings{trivedi2024appworld,
+  author    = {Trivedi, Harsh and Khot, Tushar and Hartmann, Mareike and Manku, Ruskin and Dong, Vinty and Li, Edward and Gupta, Shashank and Sabharwal, Ashish and Balasubramanian, Niranjan},
+  title     = {{AppWorld}: A Controllable World of Apps and People for Benchmarking Interactive Coding Agents},
+  booktitle = {Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) (ACL 2024)},
+  pages     = {16022--16076},
+  year      = {2024},
+  publisher = {Association for Computational Linguistics},
+  doi       = {10.18653/v1/2024.acl-long.850},
+  url       = {https://aclanthology.org/2024.acl-long.850/}
+}
+
+@misc{uber2024querygpt,
+  author       = {Johnson, Jeffrey and Busch, Callie and Khune, Abhi and Chakka, Pradeep},
+  title        = {{QueryGPT} -- Natural Language to {SQL} Using Generative {AI}},
+  howpublished = {Uber Engineering blog},
+  year         = {2024},
+  url          = {https://www.uber.com/blog/query-gpt/},
+  note         = {19 September 2024}
+}
+
+@misc{uber2026agentic,
+  author       = {Medisetty, Uday Kiran},
+  title        = {Running a Software Factory Efficiently at {Uber} Scale},
+  howpublished = {Uber Engineering blog},
+  year         = {2026},
+  url          = {https://www.uber.com/us/en/blog/efficient-software-factory/},
+  note         = {27 August 2026; byline read in a browser, because the site refuses scripted requests}
+}
+
+@misc{uber2026direct,
+  author       = {{Uber}},
+  title        = {Proof of Delivery},
+  howpublished = {Uber Direct documentation, Uber Developers},
+  year         = {2026},
+  url          = {https://developer.uber.com/docs/deliveries/guides/proof-of-delivery},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{uber2026identity,
+  author       = {Mathew, Matt and Borole, Prasad and Huang, Meng},
+  title        = {Solving the Identity Crisis for {AI} Agents},
+  howpublished = {Uber Engineering blog},
+  year         = {2026},
+  url          = {https://www.uber.com/us/en/blog/solving-the-agent-identity-crisis/},
+  note         = {21 May 2026}
+}
+
+@misc{uber2026refundwebhook,
+  author       = {{Uber}},
+  title        = {Refund Notification},
+  howpublished = {Uber Direct API documentation (refund webhook, event type event.refund\_request)},
+  year         = {2026},
+  url          = {https://developer.uber.com/docs/deliveries/daas/references/api/webhooks/refund-webhook},
+  note         = {Accessed 17 November 2026}
+}
+
+@misc{uk2025data,
+  author       = {{UK Parliament}},
+  title        = {Data ({Use} and {Access}) {Act} 2025, section 80 (Automated decision-making)},
+  howpublished = {legislation.gov.uk},
+  year         = {2025},
+  url          = {https://www.legislation.gov.uk/ukpga/2025/18/section/80},
+  note         = {2025 c. 18. Accessed 17 November 2026}
+}
+
+@misc{venturebeat2025salesforce,
+  author       = {Nu{\~n}ez, Michael},
+  title        = {Salesforce Used {AI} to Cut Support Load by 5\% --- but the Real Win Was Teaching Bots to Say ``{I}'m Sorry''},
+  howpublished = {VentureBeat},
+  year         = {2025},
+  url          = {https://venturebeat.com/ai/salesforce-used-ai-to-cut-support-load-by-5-but-the-real-win-was-teaching-bots-to-say-im-sorry/},
+  note         = {18 July 2025}
+}
+
+@misc{vercel2025d0,
+  author       = {Qu, Andrew},
+  title        = {We removed 80\% of our agent's tools},
+  howpublished = {Vercel blog},
+  year         = {2025},
+  url          = {https://vercel.com/blog/we-removed-80-percent-of-our-agents-tools},
+  note         = {22 December 2025}
+}
+
+@misc{visa2026benchmark,
+  author       = {{Visa}},
+  title        = {Visa Releases First-of-Its-Kind Industry Benchmark for {AI} Shopping; Almost Half of Test Runs Fail},
+  howpublished = {Press release},
+  year         = {2026},
+  url          = {https://usa.visa.com/about-visa/newsroom/press-releases.releaseId.22936.html},
+  note         = {5 November 2026}
+}
+
+@misc{vllm2026agentx,
+  author       = {{vLLM Team} and {Inferact}},
+  title        = {{vLLM} x {AgentX}: Optimizing for Real-World Agentic Serving},
+  howpublished = {vLLM blog},
+  year         = {2026},
+  url          = {https://vllm.ai/blog/2026-09-08-vllm-agentx},
+  note         = {8 September 2026}
+}
+
+@misc{vllm2026disagg,
+  author       = {Hickey, Martin},
+  title        = {Taking {vLLM} Apart: A Practical Guide to Disaggregated Serving},
+  howpublished = {vLLM blog},
+  year         = {2026},
+  url          = {https://vllm.ai/blog/2026-09-29-disaggregated-serving-guide},
+  note         = {29 September 2026}
+}
+
+@misc{vllm2026sessionrouting,
+  author       = {Liu, Xunzhuo and He, Bowei and Chen, Huamin and Zhang, Haichen and Luo, Andy and {vLLM Semantic Router Team}},
+  title        = {Session-Aware Agentic Routing: Continuity-Aware Model Selection for Long-Horizon {LLM} Agents},
+  howpublished = {vLLM blog},
+  year         = {2026},
+  url          = {https://vllm.ai/blog/2026-06-02-session-aware-agentic-routing},
+  note         = {2 June 2026}
+}
+
+@misc{wallace2024instruction,
+  author        = {Wallace, Eric and Xiao, Kai and Leike, Reimar and Weng, Lilian and Heidecke, Johannes and Beutel, Alex},
+  title         = {The Instruction Hierarchy: Training {LLMs} to Prioritize Privileged Instructions},
+  year          = {2024},
+  eprint        = {2404.13208},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2404.13208}
+}
+
+@inproceedings{wang2024codeact,
+  author        = {Wang, Xingyao and Chen, Yangyi and Yuan, Lifan and Zhang, Yizhe and Li, Yunzhu and Peng, Hao and Ji, Heng},
+  title         = {Executable Code Actions Elicit Better {LLM} Agents},
+  booktitle     = {Proceedings of the 41st International Conference on Machine Learning (ICML 2024)},
+  series        = {Proceedings of Machine Learning Research},
+  volume        = {235},
+  pages         = {50208--50232},
+  year          = {2024},
+  eprint        = {2402.01030},
+  archivePrefix = {arXiv},
+  url           = {https://proceedings.mlr.press/v235/wang24h.html},
+  note          = {Introduces CodeAct}
+}
+
+@misc{wang2025ragen,
+  author        = {Wang, Zihan and Wang, Kangrui and Wang, Qineng and Zhang, Pingyue and Li, Linjie and Yang, Zhengyuan and Jin, Xing and Yu, Kefan and Nguyen, Minh Nhat and Liu, Licheng and Gottlieb, Eli and Lu, Yiping and Cho, Kyunghyun and Wu, Jiajun and Fei-Fei, Li and Wang, Lijuan and Choi, Yejin and Li, Manling},
+  title         = {{RAGEN}: Understanding Self-Evolution in {LLM} Agents via Multi-Turn Reinforcement Learning},
+  year          = {2025},
+  eprint        = {2504.20073},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2504.20073}
+}
+
+@misc{wei2025browsecomp,
+  author        = {Wei, Jason and Sun, Zhiqing and Papay, Spencer and McKinney, Scott and Han, Jeffrey and Fulford, Isa and Chung, Hyung Won and Passos, Alex Tachard and Fedus, William and Glaese, Amelia},
+  title         = {{BrowseComp}: A Simple Yet Challenging Benchmark for Browsing Agents},
+  year          = {2025},
+  eprint        = {2504.12516},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2504.12516}
+}
+
+@misc{willard2023efficient,
+  author        = {Willard, Brandon T. and Louf, R{\'e}mi},
+  title         = {Efficient Guided Generation for Large Language Models},
+  year          = {2023},
+  eprint        = {2307.09702},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2307.09702}
+}
+
+@misc{willison2023dual,
+  author       = {Willison, Simon},
+  title        = {The Dual {LLM} Pattern for Building {AI} Assistants That Can Resist Prompt Injection},
+  howpublished = {Simon Willison's Weblog},
+  year         = {2023},
+  url          = {https://simonwillison.net/2023/Apr/25/dual-llm-pattern/},
+  note         = {25 April 2023}
+}
+
+@misc{willison2025lethal,
+  author       = {Willison, Simon},
+  title        = {The Lethal Trifecta for {AI} Agents: Private Data, Untrusted Content, and External Communication},
+  howpublished = {Simon Willison's Weblog},
+  year         = {2025},
+  url          = {https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/},
+  note         = {Published 16 June 2025. Accessed 17 November 2026}
+}
+
+@misc{wu2025advanced,
+  author       = {Wu, Bin},
+  title        = {Introducing Advanced Tool Use on the {Claude Developer Platform}},
+  howpublished = {Anthropic engineering blog},
+  year         = {2025},
+  url          = {https://www.anthropic.com/research/advanced-tool-use},
+  note         = {Published 24 November 2025. Accessed 17 November 2026}
+}
+
+@article{xia2025agentless,
+  author  = {Xia, Chunqiu Steven and Deng, Yinlin and Dunn, Soren and Zhang, Lingming},
+  title   = {Demystifying {LLM}-Based Software Engineering Agents},
+  journal = {Proceedings of the ACM on Software Engineering},
+  volume  = {2},
+  number  = {FSE},
+  pages   = {801--824},
+  year    = {2025},
+  doi     = {10.1145/3715754},
+  note    = {Published version of arXiv 2407.01489, ``Agentless: Demystifying LLM-based Software Engineering Agents''}
+}
+
+@misc{xiang2025graphragbench,
+  author       = {Xiang, Zhishang and Wu, Chuanjie and Zhang, Qinggang and Chen, Shengyuan and Hong, Zijin and Huang, Xiao and Su, Jinsong},
+  title        = {When to use Graphs in {RAG}: A Comprehensive Analysis for Graph Retrieval-Augmented Generation},
+  year         = {2025},
+  eprint       = {2506.05690},
+  archivePrefix = {arXiv},
+  url          = {https://arxiv.org/abs/2506.05690},
+  note         = {Submitted 6 June 2025; v3 22 February 2026}
+}
+
+@inproceedings{xie2024osworld,
+  author    = {Xie, Tianbao and Zhang, Danyang and Chen, Jixuan and Li, Xiaochuan and Zhao, Siheng and Cao, Ruisheng and Hua, Toh Jing and Cheng, Zhoujun and Shin, Dongchan and Lei, Fangyu and Liu, Yitao and Xu, Yiheng and Zhou, Shuyan and Savarese, Silvio and Xiong, Caiming and Zhong, Victor and Yu, Tao},
+  title     = {{OSWorld}: Benchmarking Multimodal Agents for Open-Ended Tasks in Real Computer Environments},
+  booktitle = {Advances in Neural Information Processing Systems 37 (NeurIPS 2024), Datasets and Benchmarks Track},
+  pages     = {52040--52094},
+  year      = {2024},
+  doi       = {10.52202/079017-1650},
+  note      = {arXiv 2404.07972}
+}
+
+@misc{xu2023rewoo,
+  author        = {Xu, Binfeng and Peng, Zhiyuan and Lei, Bowen and Mukherjee, Subhabrata and Liu, Yuchen and Xu, Dongkuan},
+  title         = {{ReWOO}: Decoupling Reasoning from Observations for Efficient Augmented Language Models},
+  year          = {2023},
+  eprint        = {2305.18323},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2305.18323}
+}
+
+@misc{yan2024crag,
+  author        = {Yan, Shi-Qi and Gu, Jia-Chen and Zhu, Yun and Ling, Zhen-Hua},
+  title         = {Corrective Retrieval Augmented Generation},
+  year          = {2024},
+  eprint        = {2401.15884},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2401.15884}
+}
+
+@misc{yan2025dont,
+  author       = {Yan, Walden},
+  title        = {Don't Build Multi-Agents},
+  howpublished = {Cognition blog},
+  year         = {2025},
+  url          = {https://cognition.com/blog/dont-build-multi-agents},
+  note         = {Published 12 June 2025. Accessed 17 November 2026}
+}
+
+@misc{yan2026multiagents,
+  author       = {Yan, Walden},
+  title        = {Multi-Agents: What's Actually Working},
+  howpublished = {Cognition blog},
+  year         = {2026},
+  url          = {https://cognition.com/blog/multi-agents-working},
+  note         = {Published 22 April 2026. Accessed 17 November 2026}
+}
+
+@inproceedings{yang2024sweagent,
+  author    = {Yang, John and Jimenez, Carlos E. and Wettig, Alexander and Lieret, Kilian and Yao, Shunyu and Narasimhan, Karthik and Press, Ofir},
+  title     = {{SWE-agent}: Agent-Computer Interfaces Enable Automated Software Engineering},
+  booktitle = {Advances in Neural Information Processing Systems 37 (NeurIPS 2024)},
+  pages     = {50528--50652},
+  year      = {2024},
+  doi       = {10.52202/079017-1601}
+}
+
+@inproceedings{yao2023react,
+  author        = {Yao, Shunyu and Zhao, Jeffrey and Yu, Dian and Du, Nan and Shafran, Izhak and Narasimhan, Karthik and Cao, Yuan},
+  title         = {{ReAct}: Synergizing Reasoning and Acting in Language Models},
+  booktitle     = {The Eleventh International Conference on Learning Representations (ICLR 2023)},
+  year          = {2023},
+  eprint        = {2210.03629},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2210.03629},
+  note          = {arXiv v3 (10 March 2023) is the ICLR camera-ready version}
+}
+
+@inproceedings{yao2023tree,
+  author    = {Yao, Shunyu and Yu, Dian and Zhao, Jeffrey and Shafran, Izhak and Griffiths, Thomas L. and Cao, Yuan and Narasimhan, Karthik},
+  title     = {Tree of Thoughts: Deliberate Problem Solving with Large Language Models},
+  booktitle = {Advances in Neural Information Processing Systems 36 (NeurIPS 2023)},
+  pages     = {11809--11822},
+  year      = {2023},
+  doi       = {10.52202/075280-0517}
+}
+
+@inproceedings{yao2025taubench,
+  author        = {Yao, Shunyu and Shinn, Noah and Razavi, Pedram and Narasimhan, Karthik},
+  title         = {{$\tau$-bench}: A Benchmark for Tool-Agent-User Interaction in Real-World Domains},
+  booktitle     = {The Thirteenth International Conference on Learning Representations (ICLR 2025)},
+  year          = {2025},
+  eprint        = {2406.12045},
+  archivePrefix = {arXiv},
+  url           = {https://openreview.net/forum?id=roNSXZpUDN}
+}
+
+@misc{yarullin2025escalate,
+  author       = {Yarullin, Ramil},
+  title        = {To Escalate, or Not to Escalate, That Is the Question},
+  howpublished = {Fin research blog},
+  year         = {2025},
+  url          = {https://fin.ai/research/to-escalate-or-not-to-escalate-that-is-the-question},
+  note         = {Published 11 September 2025. Accessed 17 November 2026}
+}
+
+@misc{young2025effective,
+  author       = {Young, Justin},
+  title        = {Effective Harnesses for Long-Running Agents},
+  howpublished = {Anthropic engineering blog},
+  year         = {2025},
+  url          = {https://www.anthropic.com/research/effective-harnesses-for-long-running-agents},
+  note         = {Published 26 November 2025. Accessed 17 November 2026}
+}
+
+@misc{yu2025dapo,
+  author        = {Yu, Qiying and Zhang, Zheng and Zhu, Ruofei and Yuan, Yufeng and Zuo, Xiaochen and Yue, Yu and Dai, Weinan and Fan, Tiantian and Liu, Gaohong and Liu, Lingjun and Liu, Xin and Lin, Haibin and Lin, Zhiqi and Ma, Bole and Sheng, Guangming and Tong, Yuxuan and Zhang, Chi and Zhang, Mofan and Zhang, Wang and Zhu, Hang and Zhu, Jinhua and Chen, Jiaze and Chen, Jiangjie and Wang, Chengyi and Yu, Hongli and Song, Yuxuan and Wei, Xiangpeng and Zhou, Hao and Liu, Jingjing and Ma, Wei-Ying and Zhang, Ya-Qin and Yan, Lin and Qiao, Mu and Wu, Yonghui and Wang, Mingxuan},
+  title         = {{DAPO}: An Open-Source {LLM} Reinforcement Learning System at Scale},
+  year          = {2025},
+  eprint        = {2503.14476},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2503.14476}
+}
+
+@misc{yuan2026osworld2,
+  author        = {Yuan, Mengqi and Zhou, Zilong and Xiong, Xinzhuang and Wu, Weiming and Sun, Jiayang and Song, Jiamin and Cui, Kaiqian and Wang, Bowen and Wu, Haoyuan and Li, Yitong and Lu, Dunjie and Lu, Haikong and Zhen, Qi and Wang, Xinyuan and Deng, Jiaqi and Yang, Yuhao and Chen, Cheng and Zheng, Boyuan and Su, Alex and Yu, Xiao and Zou, Hao and Agashe, Saaket and Lu, Xing Han and Kaur, Manpreet and Qi, Zhengyang and Chen, Vincent Sunn and Sala, Frederic and Liu, Dayiheng and Lin, Junyang and Yu, Zhou and Su, Yu and Reddy, Siva and Wang, Xin Eric and Qi, Peng and Xie, Tianbao and Yu, Tao},
+  title         = {{OSWorld} 2.0: Benchmarking Computer Use Agents on Long-Horizon Real-World Tasks},
+  year          = {2026},
+  eprint        = {2606.29537},
+  archivePrefix = {arXiv},
+  url           = {https://arxiv.org/abs/2606.29537}
+}
+
+@misc{zendesk2026tiers,
+  author       = {{Zendesk}},
+  title        = {About automated resolution tiers},
+  howpublished = {Zendesk help center},
+  year         = {2026},
+  url          = {https://support.zendesk.com/hc/en-us/articles/9570369117338},
+  note         = {Describes the tiers introduced on 18 May 2026. Accessed 17 November 2026}
+}
+
+@misc{zep2025lies,
+  author       = {Chalef, Daniel and Rasmussen, Preston},
+  title        = {Lies, Damn Lies, \& Statistics: Is {Mem0} Really {SOTA} in Agent Memory?},
+  howpublished = {Zep blog},
+  year         = {2025},
+  url          = {https://www.getzep.com/blog/lies-damn-lies-statistics-is-mem0-really-sota-in-agent-memory/},
+  note         = {6 May 2025; modified 3 June 2026}
+}
+
+@inproceedings{zhang2025which,
+  author       = {Zhang, Shaokun and Yin, Ming and Zhang, Jieyu and Liu, Jiale and Han, Zhiguang and Zhang, Jingyang and Li, Beibin and Wang, Chi and Wang, Huazheng and Chen, Yiran and Wu, Qingyun},
+  title        = {Which Agent Causes Task Failures and When? On Automated Failure Attribution of {LLM} Multi-Agent Systems},
+  booktitle    = {Proceedings of the 42nd International Conference on Machine Learning (ICML 2025)},
+  series       = {Proceedings of Machine Learning Research},
+  volume       = {267},
+  pages        = {76583--76599},
+  year         = {2025},
+  url          = {https://proceedings.mlr.press/v267/zhang25cq.html}
+}
+
+@inproceedings{zhong2024memorybank,
+  author       = {Zhong, Wanjun and Guo, Lianghong and Gao, Qiqi and Ye, He and Wang, Yanlin},
+  title        = {{MemoryBank}: Enhancing Large Language Models with Long-Term Memory},
+  booktitle    = {Proceedings of the AAAI Conference on Artificial Intelligence},
+  volume       = {38},
+  number       = {17},
+  pages        = {19724--19731},
+  year         = {2024},
+  doi          = {10.1609/aaai.v38i17.29946}
+}
+
+@inproceedings{zhou2024lats,
+  author        = {Zhou, Andy and Yan, Kai and Shlapentokh-Rothman, Michal and Wang, Haohan and Wang, Yu-Xiong},
+  title         = {Language Agent Tree Search Unifies Reasoning, Acting, and Planning in Language Models},
+  booktitle     = {Proceedings of the 41st International Conference on Machine Learning (ICML 2024)},
+  series        = {Proceedings of Machine Learning Research},
+  volume        = {235},
+  pages         = {62138--62160},
+  year          = {2024},
+  eprint        = {2310.04406},
+  archivePrefix = {arXiv},
+  url           = {https://proceedings.mlr.press/v235/zhou24r.html}
+}
+
+@inproceedings{zhou2024webarena,
+  author    = {Zhou, Shuyan and Xu, Frank F. and Zhu, Hao and Zhou, Xuhui and Lo, Robert and Sridhar, Abishek and Cheng, Xianyi and Ou, Tianyue and Bisk, Yonatan and Fried, Daniel and Alon, Uri and Neubig, Graham},
+  title     = {{WebArena}: A Realistic Web Environment for Building Autonomous Agents},
+  booktitle = {The Twelfth International Conference on Learning Representations (ICLR 2024)},
+  year      = {2024},
+  url       = {https://iclr.cc/virtual/2024/poster/17826}
+}
+
+@inproceedings{zhuge2025agentjudge,
+  author    = {Zhuge, Mingchen and Zhao, Changsheng and Ashley, Dylan R. and Wang, Wenyi and Khizbullin, Dmitrii and Xiong, Yunyang and Liu, Zechun and Chang, Ernie and Krishnamoorthi, Raghuraman and Tian, Yuandong and Shi, Yangyang and Chandra, Vikas and Schmidhuber, J{\"u}rgen},
+  title     = {Agent-as-a-Judge: Evaluate Agents with Agents},
+  booktitle = {Proceedings of the 42nd International Conference on Machine Learning (ICML 2025)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {267},
+  pages     = {80569--80611},
+  year      = {2025},
+  url       = {https://proceedings.mlr.press/v267/zhuge25a.html},
+  note      = {Preprint: arXiv:2410.10934}
+}
+
+@misc{zou2025redteaming,
+  author       = {Zou, Andy and Lin, Maxwell and Jones, Eliot and Nowak, Micha and Dziemian, Mateusz and Winter, Nick and Grattan, Alexander and Nathanael, Valent and Croft, Ayla and Davies, Xander and Patel, Jai and Kirk, Robert and Burnikell, Nate and Gal, Yarin and Hendrycks, Dan and Kolter, J. Zico and Fredrikson, Matt},
+  title        = {Security Challenges in {AI} Agent Deployment: Insights from a Large Scale Public Competition},
+  year         = {2025},
+  eprint       = {2507.20526},
+  archivePrefix = {arXiv},
+  url          = {https://arxiv.org/abs/2507.20526}
+}
+
+@inproceedings{zwerdling2025towards,
+  author    = {Zwerdling, Naama and Boaz, David and Rabinovich, Ella and Uziel, Guy and Amid, David and Anaby-Tavor, Ateret},
+  title     = {Towards Enforcing Company Policy Adherence in Agentic Workflows},
+  booktitle = {Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing: Industry Track},
+  pages     = {595--606},
+  year      = {2025},
+  doi       = {10.18653/v1/2025.emnlp-industry.41},
+  note      = {arXiv 2507.16459. Author names follow the printed PDF}
 }
 
 % ---------------------------------------------------------------- retrieval, search, recommender systems
