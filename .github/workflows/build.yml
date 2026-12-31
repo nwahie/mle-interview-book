@@ -107,10 +107,13 @@ jobs:
           curl -sSL https://github.com/errata-ai/vale/releases/download/v3.25.1/vale_3.25.1_Linux_64-bit.tar.gz | tar -xz -C /tmp vale
           /tmp/vale index.qmd front chapters appendices
 
+      # Each build is about 90 MB, and the account's artifact storage is about 1 GB: at the default
+      # 90 days, a dozen builds filled it in Dec 2026 and every run then failed at this step.
       - uses: actions/upload-artifact@v4
         with:
           name: book
           path: _book
+          retention-days: 14
 
 # Publishing the web edition is off until that decision is made (PLAN.md §10).
 # To publish to GitHub Pages later, add a deploy job with actions/upload-pages-artifact + actions/deploy-pages.
