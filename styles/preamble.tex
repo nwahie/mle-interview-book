@@ -9,6 +9,48 @@
 % Let pages end short rather than stretch vertical space.
 \raggedbottom
 
+% Keep every title with what follows it. When a table doesn't fit on a page, LaTeX moves it to the
+% next one and leaves its title behind, alone at the foot of the page. So before each section,
+% subsection and subsubsection title, look at the room left on the page, and start a new page if
+% it's less than
+%   -  8 lines: the title, its spacing and about four lines of text below it; or
+%   - 16 lines if a table comes right after the title, because the table's header and first row have
+%     to fit as well (the tallest in the book needed 15.3 lines in January 2027).
+% A title right below another title never starts a new page: the upper one asks for room for both.
+\usepackage{needspace}
+\directlua{
+  % Which titles have a table below them? Read the LaTeX file being compiled, and store the number
+  % of lines each title needs under its line number. If the file can't be read, every title asks
+  % for 8 lines.
+  headingroom = {}
+  local bs, n, title, stacked, blank = string.char(92), 0
+  local f = io.open(tex.jobname .. ".tex")
+  if f then
+    for line in f:lines() do
+      n = n + 1
+      if line:find("^" .. bs .. "[sub]*section") then
+        if title and blank then stacked = stacked + 4 else title, stacked = n, 0 end
+        blank = false
+      elseif title and line == "" then
+        blank = true
+      elseif title and blank then   % the first line after the title shows what follows it
+        local tab = line:find(bs .. "def" .. bs .. "LTcaptype", 1, true)
+                 or line:find(bs .. "begin{longtable}", 1, true)
+        headingroom[title] = stacked + (tab and 16 or 8)
+        title = nil
+      end
+    end
+    f:close()
+  end
+}
+\makeatletter
+\newcommand{\headingroom}{\if@nobreak\else   % \if@nobreak is true right below another title
+  \Needspace{\directlua{tex.sprint(headingroom[tex.inputlineno] or 8)}\baselineskip}\fi}
+\AddToHook{cmd/section/before}{\headingroom}
+\AddToHook{cmd/subsection/before}{\headingroom}
+\AddToHook{cmd/subsubsection/before}{\headingroom}
+\makeatother
+
 % Bold Greek vectors (\boldsymbol{\theta}): under LuaLaTeX, unicode-math needs \symbfit.
 \makeatletter
 \@ifpackageloaded{unicode-math}{\renewcommand{\boldsymbol}[1]{\symbfit{#1}}}{}

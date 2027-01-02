@@ -158,7 +158,8 @@ assert 0.6 < base_tr_acc[base_peak] < 0.8                      # act 1: training
 **Why interviewers ask this:** every deep-learning project runs into overfitting, and the standard fixes are full of small traps: dropout's training and evaluation modes, what weight decay means under Adam, the optimistic score you get from early stopping. A few questions quickly show whether you've trained networks yourself.\
 **You should be able to:** read overfitting from training curves; choose augmentations that keep the label; implement dropout from scratch and explain why it scales by $1/(1 - p)$; say what `model.eval()` changes and what `torch.no_grad()` changes; explain when an L2 penalty and weight decay are the same and when they aren't; run early stopping with patience and report the result honestly; explain label smoothing and mixup.\
 **Prerequisites:** overfitting, bias–variance and L2 regularization (@sec-generalization); how a network is trained (@sec-nn-fundamentals, @sec-dl-optimization).\
-**How often it comes up:** in nearly every deep-learning round · **Reading time:** about 2 hours
+**How often it comes up:** in nearly every deep-learning round · **Reading time:** about 2 hours\
+**Last checked:** January 2027. PyTorch's behavior and defaults were checked against the documentation of 2.14 (the version this book's code runs on) and 2.16 (the current release), and torchvision 0.29 (`transforms.v2`), Keras 3.16 (`EarlyStopping`) and Lightning 2.6 (`EarlyStopping`, `ModelCheckpoint`) against their source code.
 :::
 
 ## The 60-second answer {#sec-dl-regularization-short}

@@ -31,7 +31,8 @@ def descend(step, grad, start, steps):
 **Why interviewers ask this:** every neural network is trained by one of a handful of optimizers, and how you choose and tune them, the learning rate above all, decides whether training works at all. A few questions about momentum, Adam and learning-rate schedules quickly show whether you've trained models yourself or only read about it.\
 **You should be able to:** explain why deep learning uses minibatch gradients and not Newton's method; write the updates of SGD with momentum, RMSProp, Adam and AdamW from memory, and explain Adam's bias correction; pick a learning rate and a schedule, warmup included; rescale the learning rate when the batch size changes, and say when that stops working; debug a loss that diverges or stalls; save a checkpoint you can resume from exactly.\
 **Prerequisites:** gradient descent and Newton's method (@sec-linear-models), backpropagation (@sec-nn-fundamentals) and weight decay (@sec-generalization)\
-**How often it comes up:** in nearly every deep learning round, and in coding rounds that ask for a training loop · **Reading time:** about 110 minutes
+**How often it comes up:** in nearly every deep learning round, and in coding rounds that ask for a training loop · **Reading time:** about 110 minutes\
+**Last checked:** January 2027. The defaults of PyTorch's optimizers and schedulers, `clip_grad_norm_`, `torch.load` and the version numbers were checked against the documentation and source code of PyTorch 2.14 (the version this book's code runs on) and 2.16 (the current release), and the optimizers used for large language models against the models' own technical reports.
 :::
 
 ## The 60-second answer {#sec-dl-optimization-short}
@@ -697,7 +698,7 @@ For deep networks it has a flaw: the sum only grows. If a gradient keeps a stead
 
 #### RMSProp: divide by the size of recent gradients
 
-RMSProp replaces AdaGrad's growing sum with a running *average* that forgets the distant past [@tieleman2012rmsprop]. The average it uses comes up again and again from here on, so let's name it. An *exponential moving average* (EMA) of a sequence $x_1, x_2, \dots$ keeps a fraction $\beta$ of its old value and mixes in $1 - \beta$ of the new one:
+RMSProp replaces AdaGrad's growing sum with a running *average* that forgets the distant past [@tieleman2012rmsprop]. It was never published as a paper: the slides of Hinton's course, made with Srivastava and Swersky, credit the idea to Tieleman. The average RMSProp uses comes up again and again from here on, so let's name it. An *exponential moving average* (EMA) of a sequence $x_1, x_2, \dots$ keeps a fraction $\beta$ of its old value and mixes in $1 - \beta$ of the new one:
 
 $$
 a_t = \beta\, a_{t-1} + (1 - \beta)\, x_t, \qquad a_0 = 0 .
@@ -924,9 +925,9 @@ Other variants you may hear about:
 - **NAdam** puts Nesterov's look-ahead into Adam's first average.
 - **RAdam** turns the adaptive scaling on gradually to reduce early variance, as described above [@liu2020variance].
 - **Lion** steps by the sign of a blend of its momentum and the current gradient, so every parameter moves by exactly $\pm\eta$ [@chen2023symbolic].
-- **Muon** treats each weight matrix as a whole: it replaces the matrix's momentum update with the nearest orthogonal matrix, computed with a few cheap Newton–Schulz iterations, before stepping [@jordan2024muon]. Recent PyTorch versions include it as `torch.optim.Muon`, meant for the two-dimensional weight matrices of hidden layers, with AdamW handling the rest, such as embeddings and biases.
+- **Muon** treats each weight matrix as a whole: it replaces the matrix's momentum update with the nearest orthogonal matrix, computed with a few cheap Newton–Schulz iterations, before stepping [@jordan2024muon]. PyTorch has included it since version 2.9 as `torch.optim.Muon`, meant for the two-dimensional weight matrices of hidden layers, with AdamW handling the rest, such as embeddings and biases. It has caught on for pretraining large language models: GLM-5 and DeepSeek-V4, two large open models of 2026, were trained this way [@glm2026glm5; @deepseek2026v4].
 
-All of these are worth an experiment, but AdamW, next, is still the default to beat.
+All of these are worth an experiment, Muon above all if you're pretraining a large language model. But as of January 2027, AdamW, next, is still the default to beat.
 :::
 
 ### AdamW: decoupled weight decay {#sec-dl-optimization-adamw}
@@ -1043,8 +1044,8 @@ $$
 The two match whenever $\mathbf{g}(\boldsymbol\theta_{t+j}; \mathcal{B}_j) \approx \mathbf{g}(\boldsymbol\theta_t; \mathcal{B}_j)$, that is, whenever the gradient barely changes over $k$ small steps. With the rule, Goyal and colleagues trained a ResNet-50 on ImageNet with batches of 8,192 on 256 GPUs in one hour, with the same accuracy as with batches of 256. Their learning rate was $0.1 \times B/256$, so 3.2 for the big batch. Krizhevsky had used the same rule a few years earlier, for batches of up to 1,024 [@krizhevsky2014one]. He noted that theory suggests scaling by only $\sqrt{k}$: averaging $k$ times as many examples divides the gradient's variance by $k$, and multiplying the step by $\sqrt{k}$ multiplies its variance by $k$, so the noise in each step stays the same. In his experiments, the linear rule worked better anyway.
 
 ```{=latex}
-% Keep the warmup paragraph with its table: new page if < 18 lines left
-\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<18\baselineskip\newpage\fi
+% Keep this paragraph on the same page as the small table it introduces
+\Needspace{18\baselineskip}
 ```
 
 **Warmup comes with it.** The assumption that the gradient barely changes fails at the start of training, when the network is changing fast. The remedy is a gradual warmup: start at the small-batch learning rate, 0.1, and raise it a little every iteration until it reaches $k\eta$ after five epochs. Here's how much it mattered for ResNet-50 with batches of 8,192 [@goyal2017accurate]:
@@ -1127,7 +1128,9 @@ At very large batch sizes, one global learning rate becomes a problem: some laye
 
 **Small batches are fine, too.** A bigger batch isn't automatically better. Its gradient estimate is more accurate, but the gain shrinks with the square root of the batch size, while the number of updates per epoch shrinks in proportion to it. Masters and Luschi trained image classifiers with plain SGD for a fixed number of epochs and got their best results with small batches: between 2 and 32 in most of their experiments, and 16 to 64 for a ResNet-50 on ImageNet [@masters2018revisiting]. Batch size is mostly a throughput decision: pick the largest that fits in memory and keeps the hardware busy, then retune the learning rate, and don't expect gains past the critical batch size.
 
-**Powers of two are a habit, not a rule.** You'll hear that batch sizes should be powers of two because GPUs have a power-of-two number of cores. Many don't: an NVIDIA A100 has 108 streaming multiprocessors and 6,912 FP32 cores [@nvidia2020ampere]. And even when a count is a power of two, nothing requires the batch size to match it. The real hardware facts are subtler. The matrix-multiply units (Tensor Cores) work most efficiently when matrix dimensions are multiples of 8 for 16-bit floats, or of 64 on an A100 [@nvidia2023matmul], and GPUs schedule threads in groups of 32. But the batch size is only one dimension of the many matrix multiplications in a network, and when Raschka timed training at batch sizes such as 127, 128 and 129, the differences were small [@raschka2022batchsize]. Choose a multiple of 8 if it's convenient, and otherwise don't worry about it.
+**Powers of two are a habit, not a rule.** You'll hear that batch sizes should be powers of two because GPUs have a power-of-two number of cores. Many don't: an NVIDIA A100 has 108 streaming multiprocessors and 6,912 FP32 cores [@nvidia2020ampere]. And even when a count is a power of two, nothing requires the batch size to match it. The real hardware facts are subtler. The matrix-multiply units (Tensor Cores) work most efficiently when matrix dimensions are multiples of 8 for 16-bit floats, or of 64 on an A100 [@nvidia2023matmul], and GPUs schedule threads in groups of 32. But the batch size is only one dimension of the many matrix multiplications in a network.
+
+How much does it matter in practice? Raschka timed training on V100 GPUs at batch sizes of 127, 128 and 129, and again at 511, 512 and 513, and the differences were too small to matter [@raschka2022batchsize]. Larger jumps in batch size did affect the time per epoch, but mainly because they changed how many batches there were. So choose a multiple of 8 if it's convenient, such as 24, 40 or 96, and otherwise don't worry about it. Powers of two remain a convenient grid for a search, not a requirement.
 
 ::: {.callout-note title="Going deeper: increase the batch instead of decaying the learning rate" collapse="true"}
 The noise in SGD's steps grows with the learning rate and shrinks with the batch size, roughly in proportion to $\eta/B$ [@smith2018dontdecay]. So dividing $\eta$ by 5 or multiplying $B$ by 5 cuts the noise by about the same factor, and instead of decaying the learning rate at some point in training, you can grow the batch there. Smith and colleagues found this reached the same accuracy with far fewer parameter updates. The total compute, measured in examples processed, stays about the same, but bigger batches run in parallel across more hardware, so the wall-clock time falls. It works only while the batch stays well below both the training-set size and the critical batch size.
@@ -2014,11 +2017,6 @@ One caution: anything computed per batch inside the model, such as BatchNorm's s
 Long training runs fail in boring ways, so plan for it. Save checkpoints on a schedule (every so many steps or minutes) to durable storage, write them in the background so training doesn't wait, and keep the latest few plus the best by validation score. A checkpoint you can resume from holds the model, optimizer and scheduler states, the step count, the random-number generators' states and the position in the data stream. Test resuming before you need it. Log the learning rate, the gradient norm and the loss at every step, because the gradient norm usually spikes before the loss does. When something goes wrong at step 80,000, you'll want to restart from step 79,000 with a lower learning rate, not from scratch.
 :::
 
-```{=latex}
-% Keep the heading with its table: new page if < 24 lines left
-\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<24\baselineskip\newpage\fi
-```
-
 ## How it compares {#sec-dl-optimization-compare}
 
 | | SGD | SGD + momentum | RMSProp | Adam | AdamW |
@@ -2164,11 +2162,6 @@ There's real evidence for it on image classification, so it gets repeated as a r
 ::: {.callout-warning title="Mistake: thinking momentum's main job is escaping local minima"}
 The picture of a ball rolling through a dip is vivid, so it sticks. Momentum can do that, but it can just as easily roll out of a good minimum, and in large networks bad local minima are not the main obstacle. Its reliable benefit is faster progress along consistent directions, with the zigzag damped (@sec-dl-optimization-momentum).
 :::
-
-```{=latex}
-% Keep the heading with its first rows: new page if < 14 lines left
-\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<14\baselineskip\newpage\fi
-```
 
 ## Cheat sheet {#sec-dl-optimization-cheatsheet}
 

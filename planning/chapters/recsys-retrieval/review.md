@@ -128,3 +128,13 @@ Re-derived every equation and hand calculation, ran every cell and the hidden as
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 5 Nov 2026, together with chapters 35–37. After the merge, the Hopsworks tutorial, Eugene Yan's post and the NVIDIA Merlin post, which this chapter now cites, were taken off the "Still to add" list in the `references.bib` header. The questions above are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Credit for the four-product stages table | Keep the table as the chapter's own exercise | Nothing; the chapter stays as it was. |
+| Numbers from two ritvikmath YouTube videos | Keep them as they are | Nothing; the chapter stays as it was. |
+| Hard-going data-generation code: show or fold? | Keep it visible and add a 'skim the code' signpost | One sentence after the opening paragraph: that paragraph is all the later sections need, and the code makes it precise, so skim it on a first read. |

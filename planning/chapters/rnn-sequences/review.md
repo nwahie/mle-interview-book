@@ -72,3 +72,13 @@ The reader found the core path (loop, BPTT, vanishing gradients, LSTM, GRU) clea
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 22, 24 and 25. The questions above are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Char-RNN recites its short training text | Keep the 666-character text and the stated caveat | Nothing; the chapter stays as it was. |
+| IMDB listing uses the datasets library | Keep datasets; use chapter 27's hub name, stanfordnlp/imdb | In the listing, change load_dataset("imdb") to load_dataset("stanfordnlp/imdb") so the book's two IMDB listings match. |
+| Standard letters despite notation clashes | Keep the standard letters with the one-line notes | Nothing; the chapter stays as it was. |

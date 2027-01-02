@@ -39,7 +39,8 @@ Y6 = np.array([-1, -1, -1, 1, 1, 1], dtype=float)
 **Why interviewers ask this:** a support vector machine packs three classic ideas into one model: the widest-margin rule for choosing a classifier, a convex training problem with a dual, and the kernel trick. A few questions about it show quickly whether you can turn a geometric idea into an optimization problem, work with Lagrange multipliers, and explain how a linear method draws curved boundaries.\
 **You should be able to:** explain how a feature map makes a linear model nonlinear, and why the kernel trick never computes it; prove that a function is a valid kernel, or show that it isn't; derive the maximum-margin problem from the distance to a hyperplane; write an SVM as hinge loss plus an L2 penalty and compare it with logistic regression; derive the dual, read the support vectors off the KKT conditions, and kernelize it; tune $C$ and $\gamma$, and say when a kernel SVM won't scale.\
 **Prerequisites:** linear and logistic regression (@sec-linear-models), regularization (@sec-generalization) and feature scaling (@sec-features). Lagrange multipliers (@sec-estimation-optim) help with the dual.\
-**How often it comes up:** in many ML breadth rounds, and often in research-leaning interviews · **Reading time:** about 120 minutes
+**How often it comes up:** in many ML breadth rounds, and often in research-leaning interviews · **Reading time:** about 120 minutes\
+**Last checked:** January 2027. scikit-learn's SVM and kernel-approximation classes, with their defaults and deprecations, were checked against the documentation and release notes of versions 1.9.1 (the one this book's code runs on) and 1.10.0 (released on 9 December 2026).
 :::
 
 ## The 60-second answer {#sec-kernels-svm-short}
@@ -782,7 +783,7 @@ Each mistake has $\xi_i > 1$, so $\sum_i \xi_i$ is at least the number of traini
 - **A large $C$** makes violations expensive. The SVM narrows the street to keep points out of it, and fits the training data closely. As $C \to \infty$ on separable data, you get the hard margin back.
 - **A small $C$** makes violations cheap. The SVM accepts many points inside a wide street in exchange for a small $\lVert\mathbf{w}\rVert$. That's stronger regularization.
 
-So $C$ is an *inverse* regularization strength, like `C` in scikit-learn's `LogisticRegression`. @fig-kernels-svm-soft shows both regimes on overlapping data.
+So $C$ is an *inverse* regularization strength, like `C` in scikit-learn's `LogisticRegression` (which version 1.10 starts replacing with `alpha`, equal to `1/C`). @fig-kernels-svm-soft shows both regimes on overlapping data.
 
 ```{python}
 #| label: fig-kernels-svm-soft
@@ -1707,7 +1708,7 @@ For imbalanced classes, `class_weight` multiplies $C$ by a weight for each class
 
 An SVM's output, $f(\mathbf{x})$, is a score. Its sign is the prediction, and its size measures how far the point is from the boundary, in units where the street's edges are at $\pm 1$. (Divide by $\lVert\mathbf{w}\rVert$ for the distance itself.) Scores rank examples well, so you can use them directly for ROC curves and other ranking metrics. But they aren't probabilities. They aren't between 0 and 1, and, as we saw with the hinge loss, the training objective doesn't even try to estimate $P(y = 1 \mid \mathbf{x})$.
 
-When you need probabilities, fit a small calibration model to the scores on data the SVM didn't train on. The classic choice is *Platt scaling*, a sigmoid $\sigma(a f(\mathbf{x}) + c)$ with two fitted parameters [@platt1999probabilistic]; @sec-metrics-imbalance-calibration covers it and its alternatives. In scikit-learn 1.9, the old `SVC(probability=True)` switch, which ran Platt scaling with an internal 5-fold cross-validation, is deprecated. The documented replacement is `CalibratedClassifierCV` with `ensemble=False`, which calibrates one SVM trained on all the data using cross-validated scores:
+When you need probabilities, fit a small calibration model to the scores on data the SVM didn't train on. The classic choice is *Platt scaling*, a sigmoid $\sigma(a f(\mathbf{x}) + c)$ with two fitted parameters [@platt1999probabilistic]; @sec-metrics-imbalance-calibration covers it and its alternatives. The old `SVC(probability=True)` switch, which ran Platt scaling with an internal 5-fold cross-validation, has been deprecated since scikit-learn 1.9 and goes away in 1.11. The documented replacement is `CalibratedClassifierCV` with `ensemble=False`, which calibrates one SVM trained on all the data using cross-validated scores:
 
 ```{python}
 #| label: kernels-svm-calibration
@@ -2051,11 +2052,6 @@ Fixing $\gamma$ at its default and then searching $C$ feels thorough. But the tw
 ::: {.callout-warning title="Mistake: treating C as the regularization strength"}
 Most penalties grow with their hyperparameter, so a bigger $C$ sounds like more regularization. It's the reverse: $C$ multiplies the loss, the equivalent penalty is $\lambda = 1/(nC)$, and a *smaller* $C$ regularizes more.
 :::
-
-```{=latex}
-% Keep the heading with its table: new page if < 12 lines left
-\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<12\baselineskip\newpage\fi
-```
 
 ## Cheat sheet {#sec-kernels-svm-cheatsheet}
 

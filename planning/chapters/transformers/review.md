@@ -79,3 +79,15 @@ The reader found the first half, from the Intuition through the full architectur
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 27–29. At the merge, the "still to add" list in the `references.bib` header was edited by hand to match this branch (the RoPE video is now a full entry), because the merge tool keeps main's comment lines. The questions above are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Where the BLEU section belongs | Keep BLEU at the end of chapter 26's Practical notes | Nothing; the chapter stays as it was. |
+| One running example replaced the notes' numbers | Keep the single running example | Nothing; the chapter stays as it was. |
+| Trained model is encoder-decoder, not decoder-only | Keep both models; point to chapter 27's tiny GPT | Add one sentence near chapter 26's KV-cache demo or training code saying that chapter 27 pretrains a decoder-only model (@sec-pretrained-lms-code). |
+| Three informal sources: Reddit, YouTube, Coursera | Keep all three citations as they are | Nothing; the chapter stays as it was. |
+| Uncited claim about tabular transformers | Drop the clause | End the sentence at 'remain the usual default (@sec-ensembles)'. |

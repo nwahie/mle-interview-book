@@ -239,8 +239,8 @@ Most of these features are IDs: of the video, the channel, the user, the topic. 
 
 - **Size grows slowly with the vocabulary.** The embedding dimension grows roughly with the *logarithm* of the number of distinct values, so a feature with a million values gets a wider vector than one with a thousand, but not a thousand times wider.
 - **Huge vocabularies are cut.** For video IDs or search terms, only the top $N$ values, ranked by how often they appear in clicked impressions, get their own row. Everything else maps to a zero vector.
-- **One table per ID space.** There's a single table of video-ID embeddings, used by every feature that holds a video ID: the impression's video, the last video watched, the video that seeded the recommendation. Each feature still enters the network separately, so the layers above can treat them differently. Sharing improves generalization, speeds up training and saves memory. Languages work the same way in @fig-recsys-ranking-youtube: the user's language and the video's language share one table, so the network gets two vectors from it.
-- **The tables hold almost all the parameters.** A million IDs with 32 numbers each is 32 million parameters, about seven times more than a fully connected layer with 2,048 inputs and 2,048 outputs ($2{,}048^2 \approx 4.2$ million weights).
+- **One table per ID space.** There's a single table of video-ID embeddings, used by every feature that holds a video ID: the impression's video, the last video watched, the video that seeded the recommendation. Each feature still enters the network separately, so the layers above can treat them differently. Sharing improves generalization, speeds up training and saves memory. Languages work the same way in @fig-recsys-ranking-youtube: the user's language and the video's language share one table, so the network gets two vectors from it. Different ID spaces, such as videos and search words, get separate tables.
+- **The tables hold almost all the parameters.** Each embedding is short, but every ID in the vocabulary has its own row, so the table grows with the vocabulary. A million IDs with 32 numbers each is 32 million parameters, about seven times more than a fully connected layer with 2,048 inputs and 2,048 outputs ($2{,}048^2 \approx 4.2$ million weights).
 
 #### Continuous features are normalized by their quantiles
 
@@ -401,7 +401,7 @@ $$
 \operatorname{DCG@}k = \sum_{i=1}^{k} \frac{\operatorname{rel}_i}{\log_2(i + 1)} .
 $$ {#eq-recsys-ranking-dcg}
 
-That's the *discounted cumulative gain* [@jarvelin2002ndcg]. The weights for ranks 1 to 5 are 1, 0.631, 0.5, 0.431 and 0.387, and @fig-recsys-ranking-discount plots them further down. List B scores $1 + 0.631 + 0.5 = 2.131$, and list A scores $0.5 + 0.431 + 0.387 = 1.318$. Now B wins.
+That's the *discounted cumulative gain* [@jarvelin2002ndcg]. The numerator is the relevance of the one item at rank $i$, not the running total of step 1. The weights for ranks 1 to 5 are 1, 0.631, 0.5, 0.431 and 0.387, and @fig-recsys-ranking-discount plots them further down. List B scores $1 + 0.631 + 0.5 = 2.131$, and list A scores $0.5 + 0.431 + 0.387 = 1.318$. Now B wins.
 
 **Step 3: normalize.** A DCG of 2.131 means little on its own: a query with many relevant items can score higher than one with few, however well both are ranked. So divide by the best DCG this query could possibly get, the *ideal DCG*, which you get by sorting all of the query's items by relevance and computing the DCG of that ideal list:
 
@@ -602,7 +602,7 @@ By 2016 two kinds of model had complementary strengths. Crossed linear models *m
   \phi_k(\mathbf{x}) = \prod_{i=1}^{d} x_i^{c_{ki}}, \qquad c_{ki} \in \{0, 1\} .
   $$
   Here $c_{ki}$ is 1 if feature $i$ is part of the $k$-th cross and 0 otherwise, so for 0/1 features $\phi_k$ is 1 only when every feature in the cross is 1: an AND. The crosses can join any number of features, though in practice they're usually pairs. Google Play used one family: every installed app crossed with the impression app.
-- **The deep part** embeds each categorical feature (32 numbers each in the paper), concatenates the embeddings with the continuous features into a vector of about 1,200 numbers, and passes it through three ReLU layers (1,024, 512 and 256 units).
+- **The deep part** embeds each categorical feature (32 numbers each in the paper), concatenates the embeddings with the continuous features into a vector of about 1,200 numbers, and passes it through three ReLU layers (1,024, 512 and 256 units). Those layers can also pick up interactions among many features on their own, though only implicitly (@sec-recsys-ranking-dcn explains what that costs).
 - **The output** adds the two parts' scores and applies one sigmoid:
   $$
   P(y = 1 \mid \mathbf{x}) = \sigma\left( \mathbf{w}_{\text{wide}}^\top [\mathbf{x}, \boldsymbol{\phi}(\mathbf{x})] + \mathbf{w}_{\text{deep}}^\top \mathbf{h}^{[L]} + b \right) ,
@@ -671,7 +671,7 @@ where $s_{\text{FM}}$ is @eq-recsys-ranking-fm without its bias, and $s_{\text{D
 
 #### DCN and DCN-V2 {#sec-recsys-ranking-dcn}
 
-A deep network *can* learn feature crosses, but only implicitly: to multiply two inputs, a ReLU network has to approximate the product with many piecewise-linear pieces, which takes width and data. The Deep & Cross Network (DCN) adds layers that compute crosses directly [@wang2017dcn]. Its input is the *embedding and stacking layer*: every categorical field's embedding and every dense feature, concatenated into one vector,
+A deep network *can* learn feature crosses, but only implicitly: to multiply two inputs, a ReLU network has to approximate the product with many piecewise-linear pieces, which takes width and data. The Deep & Cross Network (DCN) adds layers that compute crosses directly, so nobody has to choose them by hand [@wang2017dcn]. Its input is the *embedding and stacking layer*: every categorical field's embedding and every dense feature, concatenated into one vector,
 
 $$
 \mathbf{x}_0 = \left[ \mathbf{e}_{\text{field } 1};\ \mathbf{e}_{\text{field } 2};\ \dots;\ \mathbf{e}_{\text{field } F};\ \mathbf{x}_{\text{dense}} \right] \in \mathbb{R}^{d_0} .
@@ -689,7 +689,7 @@ where $\mathbf{w}_l, \mathbf{b}_l \in \mathbb{R}^{d_0}$ are the layer's weights 
 
 That economy is also DCN's weakness. Since $\mathbf{x}_l^\top \mathbf{w}_l$ is one number, every layer's crossing term is $\mathbf{x}_0$ multiplied by a scalar: every original feature gets crossed with the *same* combination of the current features. With only $O(d_0)$ parameters per layer, the cross network has little capacity, and in Google's web-scale models most of the parameters, and of the capacity, ended up in the deep part [@wang2021dcnv2].
 
-**DCN-V2** replaces the weight vector with a full matrix $\mathbf{W}_l \in \mathbb{R}^{d_0 \times d_0}$ and the outer product with an element-wise (Hadamard) product $\odot$ [@wang2021dcnv2]:
+**DCN-V2** replaces the weight vector with a full matrix $\mathbf{W}_l \in \mathbb{R}^{d_0 \times d_0}$ and the outer product with an element-wise (Hadamard) product $\odot$ [@wang2021dcnv2]. The "cross" in the layer's name is a feature cross, not the vector cross product. Each layer computes
 
 $$
 \mathbf{x}_{l+1} = \mathbf{x}_0 \odot \left( \mathbf{W}_l\, \mathbf{x}_l + \mathbf{b}_l \right) + \mathbf{x}_l .
@@ -701,7 +701,7 @@ $$
 x_{l+1, i} = x_{0,i} \left( \sum_{k=1}^{d_0} W_{l,ik}\, x_{l,k} + b_{l,i} \right) + x_{l,i} .
 $$
 
-The weight $W_{l,ik}$ is the strength of the cross between original feature $i$ and current feature $k$. Every pair now has its own weight, which is what DCN lacked. In fact DCN's crossing term is the special case where every row of $\mathbf{W}_l$ is the same vector, $\mathbf{W}_l = \mathbf{1} \mathbf{w}_l^\top$, where $\mathbf{1}$ is a column of ones: then $\mathbf{W}_l \mathbf{x}_l$ has $\mathbf{w}_l^\top \mathbf{x}_l$ in every entry, and $\mathbf{x}_0 \odot (\mathbf{1}\, \mathbf{w}_l^\top \mathbf{x}_l) = \mathbf{x}_0\, \mathbf{x}_l^\top \mathbf{w}_l$. Only the bias differs: DCN adds $\mathbf{b}_l$ after the product, while DCN-V2 multiplies it by $\mathbf{x}_0$.
+The weight $W_{l,ik}$ is the strength of the cross between original feature $i$ and current feature $k$. Every pair now has its own weight, which is what DCN lacked. In fact DCN's crossing term is the special case where every row of $\mathbf{W}_l$ is the same vector, $\mathbf{W}_l = \mathbf{1} \mathbf{w}_l^\top$, where $\mathbf{1}$ is a column of ones: then $\mathbf{W}_l \mathbf{x}_l$ has $\mathbf{w}_l^\top \mathbf{x}_l$ in every entry, and $\mathbf{x}_0 \odot (\mathbf{1}\, \mathbf{w}_l^\top \mathbf{x}_l) = \mathbf{x}_0\, \mathbf{x}_l^\top \mathbf{w}_l$. Only the bias differs: DCN adds $\mathbf{b}_l$ after the product, while DCN-V2 multiplies it by $\mathbf{x}_0$. The rest is as in DCN: every layer still crosses with $\mathbf{x}_0$, and still raises the highest degree by one.
 
 A tiny example makes the matrix's role concrete. Take two features, a user feature $u$ and a query feature $q$, so $\mathbf{x}_0 = \mathbf{x}_l = (u, q)$, and set the bias to zero. With the identity matrix, $\mathbf{W}\mathbf{x} = (u, q)$, so the crossing term is $(u \cdot u,\ q \cdot q) = (u^2, q^2)$: each feature crossed with itself, and no cross between them at all. To get the user-query cross you need the off-diagonal entries: with $\mathbf{W} = \begin{bmatrix} 0 & 1 \\ 1 & 0 \end{bmatrix}$, $\mathbf{W}\mathbf{x} = (q, u)$ and the crossing term is $(uq, qu)$. A learned $\mathbf{W}$ mixes both kinds: $(W_{11}u^2 + W_{12}uq,\ W_{21}qu + W_{22}q^2)$.
 
@@ -1069,7 +1069,7 @@ ListNet's loss is often written with the KL divergence instead of the cross-entr
 A second family of listwise methods tries to optimize the metric itself. NDCG is a step function of the scores, flat almost everywhere, so its gradient is useless. SoftRank smooths it by treating each score as a random variable and optimizing the expected NDCG [@taylor2008softrank]; AdaRank boosts weak rankers directly on the metric [@xu2007adarank].
 :::
 
-Listwise losses see the whole list, which aligns them with list metrics and lets them model how items compete. They cost more to compute and are trickier to implement. One trap deserves a warning: the softmax must be taken over the list's own scores, with no trainable weights between them. A dense layer that mixes the scores before the softmax, such as a final Keras `Dense(n_docs, activation="softmax")`, can learn *where* relevant items tend to sit in the input, which is useless at serving time.
+Listwise losses see the whole list, which aligns them with list metrics and lets them model how items compete. They cost more to compute and are trickier to implement. One trap deserves a warning: the softmax must be taken over the list's own scores, with no trainable weights between them. A dense layer that mixes the scores before the softmax, such as a final Keras `Dense(n_docs, activation="softmax")`, can learn *where* relevant items tend to sit in the input, which is useless at serving time. And the per-item scores you sort by at serving aren't the ones the loss trained.
 
 ```{python}
 #| include: false
@@ -2137,48 +2137,28 @@ assert round(1 / (1 - 0.3) - 1, 2) == 0.43
 
 I made each of these mistakes in my own notes while preparing for interviews, often by trusting a slide, a blog post or a chatbot's summary. They're common, so here they are in one place, each with the reason it's tempting.
 
-::: {.callout-warning title="Mistake: getting the numerator or the ideal list of DCG wrong"}
-A slide defined "CG" right before DCG, so I wrote DCG as $\sum_i (\text{CG})^i / \log_2(i + 1)$. The numerator is the relevance of the item at rank $i$, $\operatorname{rel}_i$, or the gain $2^{\operatorname{rel}_i} - 1$; nothing is raised to the power $i$, and CG is the plain sum of the relevance labels. The second slip is more common: building the ideal list from the retrieved items only. It must contain every relevant item of the query, including those buried below the cutoff. For relevant, not, relevant at $k = 3$ with a third relevant item at rank 5, NDCG@3 is 0.704, not 0.920. Average precision has the same trap: dividing by the relevant items found instead of $\min(k, R)$ flatters the list (@sec-recsys-ranking-ndcg).
+::: {.callout-warning title="Mistake: building the ideal list for NDCG from the retrieved items only"}
+The retrieved list is right in front of you, so sorting it seems to give the ideal order. But the ideal list must contain every relevant item of the query, including those buried below the cutoff. For relevant, not, relevant at $k = 3$ with a third relevant item at rank 5, NDCG@3 is 0.704, not 0.920. Average precision has the same trap: dividing by the relevant items found instead of $\min(k, R)$ flatters the list (@sec-recsys-ranking-ndcg).
 :::
 
-::: {.callout-warning title="Mistake: mixing up which method lives where"}
-LightGBM's LambdaMART objective is called `lambdarank`, which invites putting LambdaRank among the tree methods. RankNet and LambdaRank were introduced with neural networks; LambdaMART is LambdaRank's gradients with boosted trees, and only RankNet is purely pairwise, since LambdaRank and LambdaMART weight their pairs by a list-level metric. In the same spirit, LightGBM, XGBoost and CatBoost ship rankers with scikit-learn-compatible interfaces, so they look like part of scikit-learn; scikit-learn itself only has the metrics `ndcg_score` and `dcg_score`, and no learning-to-rank estimator (@sec-recsys-ranking-lambdamart, @sec-recsys-ranking-code-lightgbm).
-:::
-
-::: {.callout-warning title="Mistake: computing the lambdas against the ideal ranking"}
-A tutorial I learned from computed each pair's NDCG change by swapping documents in the *ideal* ordering, once. Those lambdas never change, so the trees keep chasing the same targets. Real LambdaMART re-sorts by the current scores every round, computes $\lvert \Delta \text{NDCG}_{ij} \rvert$ at the current positions, and multiplies by RankNet's $\rho_{ij}$, so well-separated pairs stop pushing (@sec-recsys-ranking-lambdamart).
-:::
-
-::: {.callout-warning title="Mistake: putting a trainable layer before ListNet's softmax"}
-A Keras example I copied ended in `Dense(n_docs, activation="softmax")`. That softmax mixes the documents' scores with learned, position-specific weights, so the model can learn *where* relevant documents tend to sit in the input, and the per-document scores used at serving aren't what the loss trained. The softmax must be over the list's own scores, with no weights in between. While I'm at it: Plackett–Luce's three-item formula is the probability of *one* of the $3! = 6$ orderings, and the softmax is the exact probability of being ranked first, not an approximation of it (@sec-recsys-ranking-listwise).
+::: {.callout-warning title="Mistake: mixing up LambdaRank and LambdaMART, or computing the lambdas only once"}
+LightGBM calls its LambdaMART objective `lambdarank`, which invites putting LambdaRank among the tree methods. RankNet and LambdaRank were introduced with neural networks, and LambdaMART is LambdaRank's gradients with boosted trees. (LightGBM, XGBoost and CatBoost wrap their rankers in scikit-learn's interface, but scikit-learn itself has only the metrics, `ndcg_score` and `dcg_score`.) The lambdas have a trap of their own. A tutorial I learned from computed each pair's NDCG change once, by swapping documents in the *ideal* ordering, so the trees kept chasing the same targets. Real LambdaMART re-sorts by the current scores every round, and computes $\lvert \Delta \text{NDCG}_{ij} \rvert$ at the current positions (@sec-recsys-ranking-lambdamart, @sec-recsys-ranking-code-lightgbm).
 :::
 
 ::: {.callout-warning title="Mistake: thinking YouTube weighted positives because they were rare"}
 Weighting is the usual cure for imbalance, so I assumed that's what it was. YouTube weighted clicked impressions by watch time so that the model's odds would estimate *expected watch time*, and served the odds, $e^{s}$. Its labels were clicked versus not clicked, not watched versus not watched (@sec-recsys-ranking-wlr).
 :::
 
-::: {.callout-warning title="Mistake: reading the YouTube paper's \"normalize\" as standardizing"}
-"Normalize" usually means subtracting the mean and dividing by the standard deviation. In the paper it means a quantile transform: each value becomes the fraction of training values below it, spread evenly on $[0, 1)$, then fed with its square and square root (@sec-recsys-ranking-features).
-:::
-
-::: {.callout-warning title="Mistake: believing a billion IDs fit in 20 numbers"}
-It sounds like embeddings compress the whole vocabulary. Each ID gets its own row of numbers; the table has one row per ID, which is why embedding tables hold most of a ranker's parameters. YouTube made the rows wider for bigger vocabularies, cut huge vocabularies to the most frequent values, and shared one table across features of the *same* ID space, such as the impression's video and the last video watched, not across video IDs and search words (@sec-recsys-ranking-features).
-:::
-
 ::: {.callout-warning title="Mistake: concluding that deeper is better"}
 YouTube's depth plot rises left to right, which looks like a rule. But with every feature, most of the gain came from the first hidden layer, and the authors stopped when the gains flattened. Features did more than depth: adding them lifted MAP from about 6.4% to 10.8% before any hidden layer, and all four layers then added about 2 points (@sec-recsys-ranking-labels).
 :::
 
-::: {.callout-warning title="Mistake: oversimplifying trees for ranking"}
-My notes said boosted trees "handle sparse categorical features", "can't be updated" and are "computationally expensive". Trees handle low- and medium-cardinality categories well but are weak on millions of IDs, because they learn no embeddings. They can be updated: libraries add trees to a trained model or refresh its leaf values, though they can't update their splits online. And they're cheap to train and fast to serve; their real cost is that serving grows with trees times depth (@sec-recsys-ranking-gbdt).
-:::
-
-::: {.callout-warning title="Mistake: saying Wide & Deep only learns pairwise crosses"}
-Its showcase cross is a pair, installed app $\times$ impression app. But a cross-product transformation can join any number of features, with $c_{ki} \in \{0, 1\}$ (not the open interval $(0, 1)$), and the deep part learns higher-order interactions implicitly. DCN's real motivation was that the crosses had to be chosen by hand (@sec-recsys-ranking-wide-deep).
+::: {.callout-warning title="Mistake: expecting boosted trees to learn from millions of IDs"}
+Tree libraries accept categorical features directly, so handing them the user and item IDs too seems free. They handle low- and medium-cardinality categories well but are weak on millions of IDs, because they learn no embeddings. A second slip is as common: saying trees can't be updated. Libraries add trees to a trained model or refresh its leaf values, though they can't update their splits online (@sec-recsys-ranking-gbdt).
 :::
 
 ::: {.callout-warning title="Mistake: misreading DCN-V2's cross layer"}
-My notes said an identity matrix crosses a user feature with a query feature. With $\mathbf{W} = \mathbf{I}$, $\mathbf{x}_0 \odot \mathbf{W}\mathbf{x} = (u^2, q^2)$: each feature with itself; the user-query cross needs off-diagonal weights. The operation is the element-wise (Hadamard) product, not a "cross product". I also thought DCN's problem was its cost, since "one more layer per degree" sounds expensive. The real problem is the opposite: a DCN layer has only $2 d_0$ parameters, so its crossing is $\mathbf{x}_0$ times one number, and the deep part ends up with most of the capacity. DCN-V2 still adds one degree per layer and still crosses with $\mathbf{x}_0$; what it changed is the weight, a full or low-rank matrix instead of a vector. Its mixture of experts is a soft, input-dependent blend of low-rank experts inside each layer, not a choice of one network; and unlike LoRA, which learns a low-rank *update* to frozen weights, DCN-V2 factors the weight itself (@sec-recsys-ranking-dcn).
+Two parts of it are easy to misread. The first is the matrix. My notes said an identity matrix crosses a user feature with a query feature. But with $\mathbf{W} = \mathbf{I}$, $\mathbf{x}_0 \odot \mathbf{W}\mathbf{x} = (u^2, q^2)$: each feature with itself. The user-query cross needs off-diagonal weights. The second is what was wrong with DCN. "One more layer per degree" sounds expensive, so I thought the problem was its cost. It's the opposite: a DCN layer has only $2 d_0$ parameters, so its crossing is $\mathbf{x}_0$ times one number, and the deep part ends up with most of the capacity (@sec-recsys-ranking-dcn).
 :::
 
 ::: {.callout-warning title="Mistake: treating incremental training as the cure for delayed labels"}

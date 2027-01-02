@@ -117,7 +117,7 @@ The working title is a placeholder: *The MLE Interview Handbook* (decision in §
 - System design is self-contained, so someone preparing only for an ML system-design round can start at Part VI.
 - Readers see the foundations first, but **we write them last.** They are partly assembled from detours in later chapters, so writing them last avoids duplication.
 
-**Size.** The first estimate was 500–600 printed pages at 7×10 in. Full depth (decision 10) makes chapters much longer. All 40 chapters, written by 21 Nov 2026, run 40–134 printed pages, 77 on average, and the book PDF has reached 3,310 pages, 180 of them references. (The first projection, 1,600–2,000, assumed about 4 printed pages per page of notes, but chapters with few pages of notes still run full length.) A KDP paperback at 7×10 in tops out at 828 pages (black ink, white paper). So the print edition will need either the compact edition or a split into four or more volumes along part boundaries. Decide this together with the publishing route.
+**Size.** The first estimate was 500–600 printed pages at 7×10 in. Full depth (decision 10) makes chapters much longer. All 40 chapters run 40–134 printed pages, 78 on average, and on 1 Jan 2027 the book PDF reached 3,334 pages, 180 of them references. (The first projection, 1,600–2,000, assumed about 4 printed pages per page of notes, but chapters with few pages of notes still run full length.) A KDP paperback at 7×10 in tops out at 828 pages (black ink, white paper). So the print edition will need either the compact edition or a split into four or more volumes along part boundaries. Decide this together with the publishing route.
 
 ## 3. Chapter anatomy and house style
 
@@ -271,7 +271,7 @@ Claude writes, so your time per chapter is mostly the review in step 8: roughly 
    - the original paper for each named method (Attention Is All You Need, RoFormer, BERT, GPT-2/3, FlashAttention, PagedAttention, ZeRO, speculative decoding, Wide & Deep, DCN-V2, YouTube DNN, ItemSage …)
    - official docs (PyTorch, scikit-learn, FAISS, Kafka)
 4. **Executable code.** Every listing runs during the build (`freeze: auto` caches the results), and CI fails on any error. The environment is pinned.
-5. **Freshness pass** for systems and LLM chapters. Stamp each with a "last verified" date, and check versions against current docs. Examples: Kafka 4.x removed ZooKeeper; MLflow aliases replaced stages; `torchtext` is discontinued; scikit-learn's `estimator=` replaced `base_estimator`.
+5. **Freshness pass** for systems and LLM chapters. Stamp each with a "last verified" date, and check versions against current docs. Examples: Kafka 4.x removed ZooKeeper; MLflow aliases replaced stages; `torchtext` is discontinued; scikit-learn's `estimator=` replaced `base_estimator`. Chapters 7 to 28, written before the house rule of 31 Oct 2026, were re-checked on 1 Jan 2027 and got the line (*Last checked*) wherever they state facts that date, which turned out to be every one of them.
 6. **Fresh-eyes review.** A separate Claude session reviews each finished chapter *without* the notes, so it can't be anchored by them. Human reviewers read before v1.
 7. **After launch:** a public errata page and versioned releases (v1.0.x).
 
@@ -361,7 +361,7 @@ The options considered:
 | 6 | Web edition | Open, decide later. CI builds every format but publishes nothing. |
 | 7 | Code stack | **Decided:** Python 3.12, NumPy, SciPy, pandas, scikit-learn, statsmodels, matplotlib, PyTorch. |
 | 8 | Weekly time budget | Open ("we'll see"). The pace adjusts to how quickly drafts get reviewed (§7). |
-| 9 | Pilot chapter | **Decided: Decision trees.** Drafted on 26 Oct 2026, then rewritten in the voice of decision 11. Awaiting the author's review. |
+| 9 | Pilot chapter | **Decided: Decision trees.** Drafted on 26 Oct 2026, then rewritten in the voice of decision 11. Approved on 1 Jan 2027. |
 | 10 | Depth | **Decided (26 Oct 2026): full depth in v1.** Chapters keep every technical detail, even when that makes them long. A compact edition can come later. Reconfirmed on 27 Oct 2026, after chapters 7 and 8 came in at 54 and 65 pages. |
 | 11 | Voice | **Decided (26 Oct 2026):** easy to follow and clearly written by a person. Concrete examples come before terms, sentences are short, every formula is walked through with numbers, side topics go in collapsed *Going deeper* boxes, and all code is commented. The rules are in `STYLE.md` ("Readers" and "Voice"). |
 | 12 | A chapter on agentic systems | **Decided (16 Nov 2026):** the author asked for a Part VI chapter on building agentic workflows, with a worked example, because so many companies now build agents. It is chapter 39, `agentic-systems`, after Serving LLMs; the puzzles chapter becomes 40. Agents are absent from the notes, so the chapter's sources are a research dossier in `planning/chapters/agentic-systems/research/`: 29 topic files checked against primary sources on 16 Nov 2026, an outline, a draft bibliography and a must-know checklist. |
@@ -390,5 +390,5 @@ The options considered:
 
 1. ~~Decide the items in §10.~~ Done 24 Oct, apart from items 5, 6 and 8, which are left for later.
 2. ~~Setup (Stage 1).~~ Done 24 Oct, apart from the GitHub remote.
-3. **Pilot:** take Decision trees through all nine steps, then adjust the template and this timeline based on your review.
+3. ~~**Pilot:** take Decision trees through all nine steps, then adjust the template and this timeline based on your review.~~ Approved 1 Jan 2027.
 4. When you have an hour, skim `source-notes/BATCH_SUMMARIES.md` and resolve its **"pages needing a human look"** items. These are spots only you can read with certainty: a digit, a symbol, an overwritten word.

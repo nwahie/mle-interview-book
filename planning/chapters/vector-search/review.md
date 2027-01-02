@@ -93,3 +93,13 @@ The reviewer re-derived every formula and hand calculation (all correct), ran th
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 1 Nov 2026, together with chapters 30–32. The questions above are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Five extra figures the test reader wanted | Add the two sketches for ideas explained only in words | Two diagrams added: the HNSW neighbor-selection rule and IVF-PQ residuals, each with caption, alt text and a check of its numbers. |
+| Per-stage latency and cost for RAG | Keep orders of magnitude; link to chapter 38's latency section | Add a pointer to chapter 38's 'Measuring it: latency and throughput' in chapter 33's RAG serving text and in its cheat-sheet latency row. |
+| More RAG interview questions in chapter 33? | Fold the missing topics into existing questions | Extend Q4's follow-up answer with 'and if the fused results are worse than dense alone?' (equal-weight fusion can demote a fine-tuned retriever's right answer: weight toward it or add a reranker, and measure), add a cost-and-latency bullet to Q11 (cache frequent questions, retrieve fewer passages, use a smaller model for easy questions), and point personalization to chapter 34. |

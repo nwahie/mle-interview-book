@@ -79,3 +79,14 @@ The reviewer confirmed the rest: every cell runs and matches the reader copy; th
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 23–25. Half of question 5 is settled: the misfiled references were moved back into their sections on main (commit 43b5b99, no entry changed), and the merge tool now keeps new references in their branch's section. The AlexNet entry still has no pages, and the other questions are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Transfer learning demo shows mechanics, not a gain | Keep the mechanics demo and the unrun torchvision recipe | Nothing; the chapter stays as it was. |
+| Dated claims and a missing Last-checked line | Re-check the claims now and add the Last-checked line | Re-checked on 1 Jan 2027: the YOLO paragraph now covers versions after YOLOv5, and the opening box ends with a 'Last checked: January 2027' line. |
+| AlexNet reference entry has no page numbers | Leave the entry as it is | Nothing; the chapter stays as it was. |
+| Citing YOLOv5 as software | Keep the software citation with its DOI and GitHub link | Nothing; the chapter stays as it was. |

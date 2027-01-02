@@ -53,7 +53,8 @@ def link(ax, x0, y0, x1, y1, text=None, rad=0.0, color="0.3", ls="-", fs=6.5, dx
 **Why interviewers ask this:** text, speech, clicks and sensor readings all arrive as sequences, and recurrent networks were the standard way to model them for two decades. Their two weaknesses, gradients that vanish over long sequences and computation that runs one step at a time, are exactly what LSTMs, attention and transformers were invented to fix. So RNN questions test whether you understand why modern sequence models look the way they do.\
 **You should be able to:** write the recurrence of a plain RNN and unroll it; derive backpropagation through time and explain why gradients vanish or explode over long sequences; write the LSTM and GRU equations, say what each gate does and count their parameters; batch sequences of different lengths with padding and packing; explain teacher forcing, exposure bias, beam search and attention in an encoder–decoder; implement temperature, top-k and top-p sampling; explain why transformers replaced RNNs, and where recurrence is coming back.\
 **Prerequisites:** backpropagation and vanishing gradients in feedforward networks (@sec-nn-fundamentals); Adam and gradient clipping (@sec-dl-optimization); initialization and LayerNorm (@sec-norm-init)\
-**How often it comes up:** in most deep-learning rounds for NLP, speech and time-series roles, and as the lead-in to transformer questions · **Reading time:** about 130 minutes
+**How often it comes up:** in most deep-learning rounds for NLP, speech and time-series roles, and as the lead-in to transformer questions · **Reading time:** about 130 minutes\
+**Last checked:** January 2027. PyTorch's recurrent layers and padding tools were checked against the documentation of 2.14 (the version this book's code runs on) and 2.16 (the current release), torchtext's status and the `datasets` 5.2 calls against their repositories, and the claims about recurrent models in use against the papers and the models' own reports.
 :::
 
 ## The 60-second answer {#sec-rnn-sequences-short}
@@ -1971,7 +1972,7 @@ For the real dataset, only the loading and the tokenizing change. The listing be
 import re
 from datasets import load_dataset          # pip install datasets
 
-imdb = load_dataset("imdb")                # downloads about 80 MB
+imdb = load_dataset("stanfordnlp/imdb")    # downloads about 80 MB
 split = imdb["train"].train_test_split(test_size=0.2, seed=0)
 
 def tokenize(text):
@@ -2357,7 +2358,7 @@ Most bugs in recurrent-network code are silent: the code runs, the loss even fal
 - **Otherwise, use a transformer** (@sec-transformers) for text, and consider 1-D convolutions for fixed-size windows of audio or sensor data. Convolutions see a window of neighboring steps at once and train in parallel (@sec-cnn); stacks of them with growing gaps between their taps, *temporal convolutional networks*, matched or beat LSTMs across a range of sequence benchmarks [@bai2018empirical].
 
 ::: {.callout-important title="In production"}
-Recurrent networks still ship where latency, memory and streaming matter more than raw accuracy. Google's on-device speech recognizer for Pixel phones is a *recurrent neural network transducer*, an LSTM-based model that emits text as the audio streams in and runs on the phone twice as fast as real time [@he2019streaming]. Gboard's next-word prediction was trained with federated learning, on users' phones, using an LSTM with coupled input and forget gates and only 1.4 million parameters [@hard2018federated]. Google's neural translation system before transformers was an 8-layer LSTM encoder–decoder with attention and residual connections, decoded with length-normalized beam search [@wu2016google]. Serving recurrent models has its own profile: a request can't be split across time steps, so throughput comes from batching many requests' steps together, and the fixed-size state makes memory use predictable.
+Recurrent networks still ship where latency, memory and streaming matter more than raw accuracy. When Google put an all-neural speech recognizer on Pixel phones in 2019, it was a *recurrent neural network transducer*, an LSTM-based model that emits text as the audio streams in and ran on the phone twice as fast as real time [@he2019streaming]. By the Pixel 6, in 2021, Conformer layers, which mix attention with convolution, had replaced the LSTMs in its encoder [@prabhavalkar2024endtoend]. Gboard's next-word prediction was trained with federated learning, on users' phones, using an LSTM with coupled input and forget gates and only 1.4 million parameters [@hard2018federated]. Google's neural translation system before transformers was an 8-layer LSTM encoder–decoder with attention and residual connections, decoded with length-normalized beam search [@wu2016google]. Serving recurrent models has its own profile: a request can't be split across time steps, so throughput comes from batching many requests' steps together, and the fixed-size state makes memory use predictable.
 :::
 
 ## How it compares {#sec-rnn-sequences-compare}

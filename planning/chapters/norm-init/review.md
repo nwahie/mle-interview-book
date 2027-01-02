@@ -66,3 +66,13 @@ The reviewer confirmed the derivations (including the BatchNorm backward pass an
 
 - **Question 1** was answered by the author's "yes to all" (30 Oct 2026, relayed by the main session): keep the correction. Large weights make tanh gradients explode, and the Going-deeper box still gives the standard "vanish" answer. No change to the chapter.
 - Approved for merging by the author and merged into main on 30 Oct 2026, together with chapters 18–20. Questions 2–6 are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Keeping 'my notes' out of the main text | Yes, strictly; reword the remaining sentences too | Every sentence in the main text of chapters 10, 12, 17 and 18 that mentioned the notes is reworded; mentions stay only in Common mistakes. |
+| Powers-of-two batch sizes: which chapter keeps it? | Chapter 19 keeps it; chapter 21's box becomes a pointer | Chapter 19 keeps the explanation; this chapter's box is one sentence pointing to it. The duplicate entry raschka2022batch is deleted. |
+| Keep the toy pre-norm/post-norm figure? | Keep the figure with its caption | Nothing; the chapter stays as it was. |

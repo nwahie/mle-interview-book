@@ -97,3 +97,12 @@ They re-derived every formula and hand calculation and re-ran the leak and batch
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 1 Nov 2026, together with chapters 31–33. Question 3 is settled: after the merge, the Zomato and DoorDash talks (`jain2020zomato`, `luu2021scaling`) were taken off the "Still to add" list in the `references.bib` header. The other questions are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Zomato's latency target: 100 ms or 50? | Keep 100 ms, the speaker's own published figure | Nothing; the chapter stays as it was. |
+| DoorDash's 'hard limit on shards' claim | Say only what the public slides show | Done as described, plus the same claim in the 'What to notice' list ('the feature store became the bottleneck'). |

@@ -97,3 +97,13 @@ They also suggested adding that Optimizely offers CUPED (done). After both round
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 1 Nov 2026, together with chapters 30, 31 and 33. Question 6 is settled: `STYLE.md` now says not to put an inline `{python}` value inside math. The other questions are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Bayesian A/B testing: point to chapter 5? | Add a two-sentence pointer from chapter 32 to chapter 5 | A short passage after the list of p-value misreadings explains the Bayesian 'chance that B beats A' and links to chapter 5's Bayesian section. |
+| How the ranker's launch decision is told | Keep the judgment-call story as it is | Nothing; the chapter stays as it was. |
+| Name experimentation platforms, or describe features only? | Keep the four names, dated, and recheck before publication | Nothing; the chapter stays as it was. |

@@ -83,3 +83,15 @@ The reviewer confirmed the derivations, all hand numbers and paper claims listed
 Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 26, 28 and 29. At the merge, the attention recap box was checked against the final chapter 26 and aligned with it: scores are divided by $\sqrt{d_k}$, and the causal mask lets a position see itself and earlier positions. The sparse-attention box keeps the Sparse Transformer paper's $d$. The other questions are still open.
 
 After the merge, CI's epubcheck found that four list items in the unigram section began with `[...]:`, which Pandoc reads as link definitions. They rendered as empty bullets in every format, and a later "[hug, s]" became a broken link. They now read "[`hug`, `s`] has probability ...", and `tools/check_markdown.py` checks the whole book for the pattern.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Tiny GPT memorizes its short training text | Keep the short text and the stated caveat | Nothing; the chapter stays as it was. |
+| Keep LoRA in the forgetting experiment? | Keep LoRA in the figure, with both results stated | Nothing; the chapter stays as it was. |
+| A seed frequency the build doesn't compute | Drop the offline frequency; keep 'sometimes' and this run's result | Delete the closing clause 'in our tests with other random seeds, the beta = 0.1 run ended below the reference about one time in six' from that paragraph. |
+| Restore two notes' errors as mistake boxes? | Keep them as bullets; chapter 20 has the boxes | Nothing; the chapter stays as it was. |
+| Link chapter 27 to chapter 26's sections | Point seven in-text links at the matching chapter 26 sections | In chapters/pretrained-lms.qmd, change @sec-transformers to @sec-transformers-masks (line 490), @sec-transformers-block (lines 621, 760, 1605, 1689), @sec-transformers-architecture (975) and @sec-transformers-kv-cache (1036); keep the three general links (the prerequisites line, the families-figure note and the recap box). |

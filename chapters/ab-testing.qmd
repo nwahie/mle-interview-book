@@ -352,6 +352,9 @@ assert round(t_rev, 2) == 1.64 and round(p_rev, 2) == 0.10 and 318_000 < df_rev 
 assert np.isclose(stats.t.ppf(0.975, df_rev), 1.96, atol=1e-3) and round(stats.t.ppf(0.975, 15), 2) == 2.13
 welch_sp = stats.ttest_ind_from_stats(mean_b, sd_b, n_b, mean_a, sd_a, n_a, equal_var=False)
 assert np.isclose(welch_sp.statistic, t_rev) and np.isclose(welch_sp.pvalue, p_rev)
+# The chance that B beats A, with flat priors: the posterior of the difference is normal around the estimate
+chance_b = stats.norm.cdf(t_rev)
+assert round(100 * chance_b) == 95 and abs(chance_b - (1 - p_rev / 2)) < 1e-4   # 1 - one-sided p
 ```
 
 ```{python}
@@ -564,6 +567,8 @@ Each of these common readings is wrong:
 6. **"$p = 0.049$ and $p = 0.051$ are different results."** They're the same evidence. The 0.05 line is a convention for making decisions, not a law of nature.
 
 The American Statistical Association published a statement making the same points, after decades of misuse in science [@wasserstein2016asa].
+
+Some experimentation platforms report a Bayesian "chance that B beats A" instead of a p-value (@sec-hypothesis-tests-bayes shows how it's computed). With flat priors, which treat every possible value of the metric as equally likely beforehand, it comes out close to 1 minus the one-sided p-value. So our revenue result, with a $p$ of 0.10 (0.05 one-sided), would read as "a 95% chance that B beats A": the same evidence, and no stronger.
 
 Point 1 deserves a number, because it surprises people. Suppose that, as at many companies, only about one idea in ten actually improves the metric it targets [@kohavi2022intuition]. Run 1,000 experiments at $\alpha = 0.05$ with 80% power:
 

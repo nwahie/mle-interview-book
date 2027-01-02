@@ -41,7 +41,8 @@ def ellipse(ax, mean, cov, k=1.0, **kw):
 **Why interviewers ask this:** Naive Bayes is the classic first model for text, and "generative or discriminative?" is a standard breadth question. A few questions show whether you can turn Bayes' rule into a classifier, fit it by counting, and say what a modeling assumption buys you and what it costs.\
 **You should be able to:** explain the difference between generative and discriminative classifiers, with examples; fit Gaussian discriminant analysis by hand and show that its posterior is a logistic function; say when LDA, QDA or logistic regression is the better choice; use LDA to project data onto the directions that separate the classes; build a Naive Bayes spam filter with Laplace smoothing and compute its predictions in log space; explain why Naive Bayes classifies well but gives overconfident probabilities.\
 **Prerequisites:** Bayes' rule (@sec-prob-bayes), the multivariate Gaussian (@sec-linalg-mvn), and logistic regression and maximum likelihood (@sec-linear-models)\
-**How often it comes up:** in most ML breadth rounds, and in any round about text classification · **Reading time:** about 110 minutes
+**How often it comes up:** in most ML breadth rounds, and in any round about text classification · **Reading time:** about 110 minutes\
+**Last checked:** January 2027. The behavior of scikit-learn's discriminant analysis and Naive Bayes classes was checked against the documentation and source code of versions 1.9.1 (the one this book's code runs on) and 1.10.0 (released on 9 December 2026), and by running 1.9.1.
 :::
 
 ## The 60-second answer {#sec-generative-classifiers-short}
@@ -215,7 +216,7 @@ A generative classifier needs a model of $P(\mathbf{x} \mid y)$, and the right m
 - **continuous features**, such as measurements, are often modeled with a Gaussian. That gives Gaussian discriminant analysis;
 - **discrete features**, such as which words an email contains, are modeled with coin flips or dice. That gives Naive Bayes, the model behind the classic spam filters.
 
-GDA comes first. It uses the multivariate Gaussian, which @sec-linalg-mvn covers in depth. Here's what we need from it.
+GDA comes first. It uses the multivariate Gaussian, which @sec-linalg-mvn-mvn covers in depth. Here's what we need from it.
 
 #### The covariance matrix
 
@@ -1303,7 +1304,7 @@ for counts in ([0, 0, 3], [5, 1, 0, 0], [2, 2]):
 ```
 
 ::: {.callout-note title="Going deeper: smoothing is a prior" collapse="true"}
-My handwritten notes describe the $+1$ as "adding a prior", and that's exactly right. Before flipping the coin, suppose you believe every value of $\phi$ between 0 and 1 is equally likely: a uniform prior, which is the Beta distribution $\operatorname{Beta}(1, 1)$. After $h$ heads and $t$ tails, Bayes' rule gives the posterior $\operatorname{Beta}(h + 1, t + 1)$, whose mean is $(h + 1)/(h + t + 2)$, Laplace's estimate. (Laplace used this *rule of succession* to estimate the chance that the sun rises tomorrow.) The same estimate is also the most probable value, the MAP estimate, under a $\operatorname{Beta}(2, 2)$ prior. Additive smoothing with $\alpha$ is the posterior mean under $\operatorname{Beta}(\alpha, \alpha)$, and for a feature with $q$ values the prior is a Dirichlet distribution. @sec-estimation-optim compares MAP and maximum-likelihood estimates in general.
+You can also read the $+1$ as adding a prior. Before flipping the coin, suppose you believe every value of $\phi$ between 0 and 1 is equally likely: a uniform prior, which is the Beta distribution $\operatorname{Beta}(1, 1)$. After $h$ heads and $t$ tails, Bayes' rule gives the posterior $\operatorname{Beta}(h + 1, t + 1)$, whose mean is $(h + 1)/(h + t + 2)$, Laplace's estimate. (Laplace used this *rule of succession* to estimate the chance that the sun rises tomorrow.) The same estimate is also the most probable value, the MAP estimate, under a $\operatorname{Beta}(2, 2)$ prior. Additive smoothing with $\alpha$ is the posterior mean under $\operatorname{Beta}(\alpha, \alpha)$, and for a feature with $q$ values the prior is a Dirichlet distribution. @sec-estimation-optim compares MAP and maximum-likelihood estimates in general.
 :::
 
 ### Other kinds of Naive Bayes {#sec-generative-classifiers-nb-variants}
@@ -1869,7 +1870,7 @@ np.testing.assert_allclose(nb_raw.predict_proba(X_te), nb_scaled.predict_proba(X
 ```
 
 ::: {.callout-note title="Going deeper: scikit-learn's discriminant analysis and Gaussian Naive Bayes, in detail" collapse="true"}
-These are the details behind the advice above, checked in scikit-learn 1.9.
+These are the details behind the advice above, checked in scikit-learn 1.9 and unchanged in 1.10.
 
 - **Units and the `svd` solver.** In exact arithmetic, LDA's predictions don't change under *any* invertible linear transformation of the features, not only rescaling. In floating point, the default `svd` solver treats directions in which the classes have almost no spread as noise and drops them (its `tol` argument). Rescaling never triggers this, because the solver standardizes each feature first. But a transformation that mixes features of very different scales can, and then the predictions change: on the breast cancer data, mixing the 30 features at random moves LDA's probabilities by up to `{python} num(inv_gap, 2)`, while `tol=0` keeps them within $10^{-6}$.
 - **QDA's tolerance.** `QuadraticDiscriminantAnalysis` refuses to fit when any eigenvalue of a class's covariance falls below `tol` ($10^{-4}$), an absolute threshold. The iris flowers measured in decimeters instead of centimeters are enough to trigger it. Standardize, or lower `tol`. Its `reg_param` blends toward the identity, so it depends on units too.

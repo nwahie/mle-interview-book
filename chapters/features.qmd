@@ -22,7 +22,8 @@ num = lambda v, d=2: f"{v:.{d}f}".replace(f"-0.{'0' * d}", f"0.{'0' * d}")   # 0
 **Why interviewers ask this:** a model can only learn from the columns you give it, and on real projects most of the work goes into those columns. Questions like "How would you encode a zip code?", "Your validation AUC is 0.99. What do you check?" and "Which features does your model rely on?" show quickly whether you've shipped models on messy data.\
 **You should be able to:** pick an encoding for a categorical feature with 5 values or 50,000, and explain how target encoding leaks and how cross-fitting stops it; say which models need scaled features, and why; spot target, temporal and preprocessing leakage; explain filter, embedded and wrapper selection, and why L1 regularization selects features but L2 doesn't; compute permutation importance on held-out data and explain why it beats a tree's impurity importance; run recursive feature elimination and sequential selection, and say what each costs.\
 **Prerequisites:** decision trees and impurity (@sec-decision-trees), regularization (@sec-generalization), and cross-validation with pipelines (@sec-model-evaluation)\
-**How often it comes up:** in most ML breadth rounds, and in nearly every ML system-design round, where "What features would you use?" is a standard step · **Reading time:** about 2 hours
+**How often it comes up:** in most ML breadth rounds, and in nearly every ML system-design round, where "What features would you use?" is a standard step · **Reading time:** about 2 hours\
+**Last checked:** January 2027. The scikit-learn classes, defaults and API changes named in this chapter were checked against the documentation, release notes and source code of versions 1.9.1 (the one this book's code runs on) and 1.10.0 (released on 9 December 2026), and mlxtend 0.25.0 against its documentation.
 :::
 
 ## The 60-second answer {#sec-features-short}
@@ -1385,7 +1386,7 @@ $$
 0.971 - \left(\tfrac{5}{15} \times 0 + \tfrac{6}{15} \times 0.650 + \tfrac{4}{15} \times 0.811\right) = 0.971 - (0.260 + 0.216) = 0.495 .
 $$
 
-It's an easy calculation to slip on (my notes had 0.53), so check the weights: the answer is 0.495. If this node sat deeper in a tree and held 15 of the tree's 150 training examples, the split would add only a tenth as much, about 0.05, to feature $x_1$'s total, before the totals are scaled to sum to 1 (@eq-features-mdi).
+It's an easy calculation to slip on, so check the weights: the answer is 0.495. If this node sat deeper in a tree and held 15 of the tree's 150 training examples, the split would add only a tenth as much, about 0.05, to feature $x_1$'s total, before the totals are scaled to sum to 1 (@eq-features-mdi).
 
 **3. Target encoding, with and without the leak.** Six orders from three restaurants:
 
@@ -1711,13 +1712,14 @@ The cross-validated AUC is `{python} num(auc, 3)`. Each part earns its place: wi
 - **Permutation importance works on the pipeline's inputs.** Called on the fitted pipeline with the original DataFrame, `permutation_importance` shuffles the raw columns, so you get one importance per original feature, however many columns it turns into inside. The 24 hour columns count as one feature.
 
 ::: {.callout-note title="Going deeper: API changes that break old tutorials" collapse="true"}
-Much of the code you'll find online for these methods was written for older versions of scikit-learn. In version 1.9:
+Much of the code you'll find online for these methods was written for older versions of scikit-learn. Here's where things stand in version 1.9, which this book's code runs on, and in 1.10, released in December 2026:
 
-- **L1 logistic regression** is `LogisticRegression(l1_ratio=1, solver="saga")`. The older `penalty="l1"` was deprecated in version 1.8 and goes away in 1.10. The `liblinear` solver now refuses problems with three or more classes, so old examples that use it on wine or iris fail.
+- **L1 logistic regression** is `LogisticRegression(l1_ratio=1, solver="saga")`. The older `penalty="l1"` was deprecated in version 1.8 and removed in 1.10. The `liblinear` solver refuses problems with three or more classes, so old examples that use it on wine or iris fail, and 1.10 deprecates it for logistic regression altogether. From 1.10 you can leave the solver out: the new default, `solver="auto"`, picks one that can handle an L1 penalty.
+- **The strength of that penalty** is still `C` in 1.9. From 1.10 it's `alpha`, which equals `1/C`, so a larger value means a stronger penalty. `C` keeps working until 1.14, with a warning.
 - **Random forests** default to `max_features="sqrt"` for classification. The old `"auto"`, which meant the same thing, was removed in version 1.3.
 - **`OneHotEncoder`** takes `sparse_output`, which replaced `sparse`.
-- **`TargetEncoder`**'s `shuffle` and `random_state` arguments are deprecated; pass a splitter as `cv` instead.
-- **`IterativeImputer`** is still experimental, so you must first run `from sklearn.experimental import enable_iterative_imputer`.
+- **`TargetEncoder`**'s `shuffle` and `random_state` arguments are deprecated since 1.9 and go away in 1.11; pass a splitter as `cv` instead.
+- **`IterativeImputer`** is experimental in 1.9, so you must first run `from sklearn.experimental import enable_iterative_imputer`. From 1.10 you import it from `sklearn.impute` like any other class.
 :::
 
 ## Practical notes {#sec-features-practical}

@@ -103,3 +103,14 @@ Reran every listing in document order (each reproduced its printed output) and r
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 6 Nov 2026, together with chapters 4, 5 and 38. The questions above are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Source of the two-peaked rejection-sampling example | Keep the hedged credit as it is | Nothing; the chapter stays as it was. |
+| Citing Penney (1969) for Penney's game | Keep the Penney (1969) citation | Nothing; the chapter stays as it was. |
+| Changing-set section and the LeetCode problem list | Keep both as they are | Nothing; the chapter stays as it was. |
+| How often chapter 40's puzzles come up | Keep the line as written | Nothing; the chapter stays as it was. |

@@ -87,3 +87,17 @@ After both rounds of fixes: the chapter's cells pass; the 32 seed variants and 4
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 30 Oct 2026, together with chapters 18, 20 and 21. Question 5 is settled by the merge: one copy of each shared key survives, and the entries that both branches completed keep every field from both. GPT-3 has this branch's 31 authors and ch21's pages (1877–1901), and `pascanu2013difficulty`, `xiong2020layer` and `goyal2017accurate` carry ch21's URLs. The other questions are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Chapter 19's main path: box anything else? | Keep the main path as it is | Nothing; the chapter stays as it was. |
+| Your interview experience in chapter 19's questions | Keep the twelve; add stories in the later voice pass | Nothing; the chapter stays as it was. |
+| Starting-point recipes: add your experience? | Keep the table as published settings | Nothing; the chapter stays as it was. |
+| How to cite RMSProp | Keep the usual citation; add a note on authorship | The bibliography note is added, and one sentence where RMSProp is introduced says the slides credit the idea to Tieleman. |
+| Add p (parameter count) to the notation list | Leave p defined locally in each chapter | Nothing; the chapter stays as it was. |
+| Two unconfirmed details in the bibliography | Keep both details as they are | Nothing; the chapter stays as it was. |
+| Which chapter explains powers-of-two batch sizes? | Chapter 19 keeps it; chapter 21's box becomes a pointer | Chapter 19 keeps the explanation; chapter 21's box is one sentence pointing to it. The duplicate entry raschka2022batch is deleted. |

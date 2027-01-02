@@ -49,7 +49,8 @@ THETA6 = NEWTON6[-1]
 **Why interviewers ask this:** linear and logistic regression are the first models to try on almost any tabular problem, and the baselines every fancier model has to beat. Their derivations are also the most common whiteboard math in ML interviews, because a few lines show whether you know where a loss function comes from.\
 **You should be able to:** derive least squares as maximum likelihood under Gaussian noise; derive and solve the normal equations, and say what to do when they fail; derive the gradient of the logistic loss and of softmax cross-entropy; take a step of Newton's method for logistic regression by hand; write a distribution in exponential-family form, and pick the right GLM for counts, rates or skewed amounts.\
 **Prerequisites:** probability distributions (@sec-prob-bayes), matrix algebra (@sec-linalg-mvn), and maximum likelihood and gradient descent (@sec-estimation-optim)\
-**How often it comes up:** in almost every ML breadth round · **Reading time:** about 120 minutes
+**How often it comes up:** in almost every ML breadth round · **Reading time:** about 120 minutes\
+**Last checked:** January 2027. scikit-learn's solvers, penalties and defaults were checked against the documentation, release notes and source code of versions 1.9.1 (the one this book's code runs on) and 1.10.0 (released on 9 December 2026, with several changes to logistic regression), and statsmodels 0.15, XGBoost 3.5.0, LightGBM 4.7.0 and PyTorch 2.16 against their documentation.
 :::
 
 ## The 60-second answer {#sec-linear-models-short}
@@ -1779,7 +1780,7 @@ sm_exp = sm.GLM(y_exp, sm.add_constant(X_t), family=sm.families.Poisson(), expos
 np.testing.assert_allclose(np.r_[sk_exp.intercept_, sk_exp.coef_], sm_exp.params, atol=1e-6)
 ```
 
-The weights come out close to the true ones, 1.0, 0.5 and $-0.7$. Read as rate ratios: a day one standard deviation busier than usual brings about `{python} f"{np.exp(ours[1]):.2f}"` times as many tickets, and a weekend day about `{python} f"{np.exp(ours[2]):.2f}"` times as many, roughly half. Note the two defaults that bite people. scikit-learn's `LogisticRegression` and `PoissonRegressor` are both regularized unless you say otherwise, with `C=1` and `alpha=1` respectively. That's usually what you want for prediction, but it's not plain maximum likelihood, so their weights won't match a textbook fit or statsmodels until you turn the penalty off. @sec-generalization-practical explains the conventions behind `C` and `alpha`.
+The weights come out close to the true ones, 1.0, 0.5 and $-0.7$. Read as rate ratios: a day one standard deviation busier than usual brings about `{python} f"{np.exp(ours[1]):.2f}"` times as many tickets, and a weekend day about `{python} f"{np.exp(ours[2]):.2f}"` times as many, roughly half. Note the two defaults that bite people. scikit-learn's `LogisticRegression` and `PoissonRegressor` are both regularized unless you say otherwise, with `C=1` and `alpha=1` respectively. (From version 1.10, `LogisticRegression` takes `alpha=1` instead of `C=1`, with the same effect.) That's usually what you want for prediction, but it's not plain maximum likelihood, so their weights won't match a textbook fit or statsmodels until you turn the penalty off. @sec-generalization-practical explains the conventions behind `C` and `alpha`.
 
 ### Softmax regression from scratch
 
@@ -1971,7 +1972,7 @@ where $p$ is the model's output [@he2014practical]. Equivalently, add $\log w$ t
 
 **Sparse, high-dimensional data.** This is where linear models are hardest to beat, as the listing in @sec-linear-models-code showed. Text, one-hot encoded IDs and other sparse features can have millions of columns, almost all zero in each row, and specialized solvers such as LIBLINEAR train on hundreds of thousands of documents in seconds [@fan2008liblinear]. When the vocabulary is unbounded, the *hashing trick* maps features into a fixed number of columns with a hash function [@weinberger2009hashing], and @sec-features covers it in detail. With this many features, regularization isn't optional: L2 to keep the weights stable, or L1 to select features (@sec-generalization-regularization).
 
-**Choosing a solver.** For scikit-learn's `LogisticRegression`:
+**Choosing a solver.** For `LogisticRegression` in scikit-learn 1.9, the version this book's code runs on:
 
 | Situation | Solver |
 |---|---|
@@ -1981,6 +1982,8 @@ where $p$ is the model's output [@he2014practical]. Equivalently, add $\log w$ t
 | small two-class problems, especially with an L1 penalty | `liblinear` |
 | one-vs-rest instead of softmax | any solver, wrapped in `OneVsRestClassifier` |
 | data that doesn't fit in memory, or arrives as a stream | `SGDClassifier(loss="log_loss")`, with `partial_fit` |
+
+Version 1.10 makes most of that choice for you. Its new default, `solver="auto"`, still means `lbfgs` with an L2 penalty or none. With an L1 or elastic-net penalty, it picks one of two new coordinate-descent solvers, `newton-cd-gram` when there are at least as many examples as features and `newton-cd` otherwise. That release also deprecates `liblinear`, which goes away in 1.12.
 
 For statistical output, such as standard errors, p-values and an R-style summary table, use statsmodels: `sm.Logit`, `sm.OLS` or `sm.GLM` with a family. Remember that these array-based functions add no intercept unless you add the constant column yourself, with `sm.add_constant`. (statsmodels' formula interface, as in `smf.logit("y ~ x1 + x2", data)`, adds one for you.)
 
@@ -2107,7 +2110,7 @@ Naive Bayes, the generative cousin of logistic regression, is the subject of @se
 ::: {.callout-tip title="Q11 (hard). Explain Newton's method for logistic regression. Why don't we train deep networks this way?" collapse="true"}
 **Answer.** Newton's method updates $\boldsymbol\theta := \boldsymbol\theta - \mathbf{H}^{-1}\nabla J$, with the gradient $\frac{1}{n}\mathbf{X}^\top(\mathbf{h} - \mathbf{y})$ and the Hessian $\frac{1}{n}\mathbf{X}^\top\mathbf{W}\mathbf{X}$, where $W_{ii} = h_i(1 - h_i)$. Each step is a weighted least-squares solve with the working response $\tilde{\mathbf{y}} = \mathbf{X}\boldsymbol\theta + \mathbf{W}^{-1}(\mathbf{y} - \mathbf{h})$ (@eq-linear-models-irls), which is why it's called iteratively reweighted least squares. It converges quadratically near the optimum, usually in 5 to 10 steps, and it isn't bothered by badly scaled features. But each step costs $O(nd^2 + d^3)$ time and $O(d^2)$ memory, which is fine for hundreds of features and hopeless for millions. Deep networks have millions or billions of weights, so the Hessian can't even be stored. Their losses are non-convex, so Newton's method can head for saddle points or maxima. And minibatch estimates of curvature are noisy. So deep learning uses first-order methods, such as SGD and Adam, which need only gradients (@sec-dl-optimization).
 
-**Likely follow-up.** *What's L-BFGS?* A quasi-Newton method. It approximates the inverse Hessian from the last few gradient differences, so it needs only $O(md)$ memory for $m$ stored pairs. It's scikit-learn's default solver for logistic regression.
+**Likely follow-up.** *What's L-BFGS?* A quasi-Newton method. It approximates the inverse Hessian from the last few gradient differences, so it needs only $O(md)$ memory for $m$ stored pairs. It's what scikit-learn uses for logistic regression by default.
 :::
 
 ::: {.callout-tip title="Q12 (hard). What is a GLM, and why do linear, logistic and Poisson regression share one update rule?" collapse="true"}

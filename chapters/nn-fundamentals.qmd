@@ -43,7 +43,8 @@ def tiny_forward(W1, b1, W2, b2, x=X_TINY):
 **Why interviewers ask this:** every deep-learning model, from a recommender's ranking network to a transformer, is built from the pieces in this chapter: layers, activations, losses and gradients. Backpropagation is the classic deep-learning whiteboard derivation, and a few questions about it quickly show whether you understand what your framework does when you call `loss.backward()`.\
 **You should be able to:** explain why a network needs non-linear activations, and pick one; write the forward pass of a multilayer perceptron in matrix form and count its parameters; derive backpropagation for a small network by hand, and in matrix form for any depth; implement it in NumPy and check it with finite differences; explain forward- and reverse-mode automatic differentiation and what PyTorch's autograd does; say what the universal approximation theorem promises and what it doesn't; explain why gradients vanish in deep sigmoid networks.\
 **Prerequisites:** logistic and softmax regression, and gradient descent (@sec-linear-models); matrix multiplication and the chain rule (@sec-linalg-mvn, @sec-estimation-optim)\
-**How often it comes up:** in almost every deep-learning round · **Reading time:** about 120 minutes
+**How often it comes up:** in almost every deep-learning round · **Reading time:** about 120 minutes\
+**Last checked:** January 2027. The PyTorch behavior and defaults described here (activations, losses and autograd) were checked against the documentation of PyTorch 2.14, the version this book's code runs on, and 2.16, the current release, and by running them on 2.14.
 :::
 
 ## The 60-second answer {#sec-nn-fundamentals-short}
@@ -154,7 +155,7 @@ Let's line up the models you already know. Each one predicts $y$ from an input $
 
 Being linear in $\boldsymbol\theta$ is a big deal. It's why least squares has a closed-form solution and why the log loss of logistic regression is convex, with no local minima to get stuck in. But it also means someone has to choose $\phi$ before training starts.
 
-The natural next question: what if the model were non-linear in *both* the parameters and the input? You could write down any formula with the parameters buried inside it, such as $h_{\boldsymbol\theta}(\mathbf{x}) = \sqrt{\theta_1^3 x_2 + \sqrt{\theta_5 - \theta_4 x_1^2}}$, an example from my notes. A model like that can, in principle, capture more intricate patterns. But an arbitrary formula is a poor model. You'd have no idea which formula to pick, and this one isn't even defined when a square root gets a negative number. Neural networks are a particular, well-behaved family of models that are non-linear in both: compositions of simple layers, each one easy to compute and to differentiate.
+The natural next question: what if the model were non-linear in *both* the parameters and the input? You could write down any formula with the parameters buried inside it, such as $h_{\boldsymbol\theta}(\mathbf{x}) = \sqrt{\theta_1^3 x_2 + \sqrt{\theta_5 - \theta_4 x_1^2}}$. A model like that can, in principle, capture more intricate patterns. But an arbitrary formula is a poor model. You'd have no idea which formula to pick, and this one isn't even defined when a square root gets a negative number. Neural networks are a particular, well-behaved family of models that are non-linear in both: compositions of simple layers, each one easy to compute and to differentiate.
 
 Whatever the model, the training recipe stays the same. Take training examples $\{(\mathbf{x}^{(i)}, y^{(i)})\}_{i=1}^n$ with $\mathbf{x}^{(i)} \in \mathbb{R}^d$ and $y^{(i)} \in \mathbb{R}$, a model $h_{\boldsymbol\theta}: \mathbb{R}^d \to \mathbb{R}$, and a cost such as the mean squared error,
 
@@ -1458,7 +1459,7 @@ All three agree, and the loss falls from 0.693 to 0.497 after one step, as compu
 
 ## In code {#sec-nn-fundamentals-code}
 
-My notes end with a to-do: "Revisit implementation of neural net!" Here it is. We'll build an MLP in NumPy with a hand-written backward pass, check its gradients with finite differences, train it on a dataset no linear model can handle, and then build the same network in PyTorch and confirm that autograd computes the same gradients.
+Now let's turn the equations into a working network. We'll build an MLP in NumPy with a hand-written backward pass, check its gradients with finite differences, train it on a dataset no linear model can handle, and then build the same network in PyTorch and confirm that autograd computes the same gradients.
 
 ### An MLP in NumPy
 
@@ -1806,7 +1807,7 @@ Networks are sensitive to the scale of their inputs, unlike trees. A feature mea
 
 ### When an MLP is the right tool
 
-- **On tabular data, try gradient-boosted trees first.** On typical medium-sized tabular datasets, tree ensembles (@sec-ensembles) usually match or beat MLPs [@grinsztajn2022why]. An MLP can still be worth it when you have a lot of data, or when it's part of a bigger network.
+- **On tabular data, try gradient-boosted trees first.** On typical medium-sized tabular datasets, tree ensembles (@sec-ensembles) usually match or beat MLPs [@grinsztajn2022why]. (With a large tuning budget and ensembling, neural networks have since caught up [@erickson2025tabarena].) An MLP can still be worth it when you have a lot of data, or when it's part of a bigger network.
 - **On images, text and audio, use an architecture that knows the structure.** A plain MLP on raw pixels treats neighboring pixels as unrelated, so it has to learn the same pattern separately at every position. Convolutions (@sec-cnn) and attention (@sec-transformers) build that structure in.
 - **As a component, MLPs are everywhere.** Every transformer layer contains a two-layer MLP, its feed-forward block. Recommender systems score candidates with MLP towers and ranking heads (@sec-recsys-retrieval). Many classification models end in a small MLP head.
 

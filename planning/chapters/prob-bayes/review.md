@@ -80,3 +80,15 @@ After all fixes, the chapter runs in document order with every assert passing, a
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 16 Nov 2026, together with chapters 2, 3 and 6. The merge kept one copy of `simpson1951interpretation`, which chapter 6 also added, with this chapter's longer journal name (*Series B (Methodological)*). The questions above are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Two base-rate studies left out | Leave both out | Nothing; the chapter stays as it was. |
+| Beta example taken from an uncredited video | Keep it exactly as it is | Nothing; the chapter stays as it was. |
+| Simpson's paradox: add the kidney-stone study? | Keep the couriers only | Nothing; the chapter stays as it was. |
+| Two references without page ranges | Leave them without pages | Nothing; the chapter stays as it was. |
+| Waiting-time paradox box: collapsed or open | Keep it collapsed | Nothing; the chapter stays as it was. |

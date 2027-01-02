@@ -99,3 +99,11 @@ After both rounds of fixes the chapter runs in about 7 s with every check passin
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 1 Nov 2026, together with chapters 30, 32 and 33. The merge kept one copy of `benjamini1995controlling`, which chapter 32 also added. The EPUB catch from this chapter (a pandas DataFrame left as a cell's value) and the note that printed output must fit 72 characters are now rules in `STYLE.md`. The questions above are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| An unread citation: Siddiqi on PSI | Keep it as is | Nothing; the chapter stays as it was. |

@@ -26,10 +26,11 @@ def pct(v, digits=0):
 ```
 
 ::: {.callout-note appearance="minimal"}
-**Why interviewers ask this:** convolutional networks still run most of the computer vision in production, from photo search and document scanning to medical imaging and self-driving perception, and they're the usual choice wherever compute is tight, from phones to cameras. A few questions about them quickly show whether you can reason about shapes, parameter counts and compute, and whether you know *why* each famous architecture looks the way it does.\
+**Why interviewers ask this:** convolutional networks still run much of the computer vision in production, from photo search and document scanning to medical imaging and self-driving perception, and they're the usual choice wherever compute is tight, from phones to cameras. A few questions about them quickly show whether you can reason about shapes, parameter counts and compute, and whether you know *why* each famous architecture looks the way it does.\
 **You should be able to:** compute a convolution by hand and its output size for any padding, stride and dilation; count a layer's parameters and multiply-adds; explain sparse connectivity, weight sharing and the receptive field; tell equivariance from invariance; say what LeNet, AlexNet, VGG, Inception, ResNet, MobileNet and EfficientNet each changed, and why; set up transfer learning (what to freeze, which learning rates, what to do with BatchNorm); compute IoU, run non-maximum suppression and compute average precision; compare two-stage and one-stage detectors; explain FCN and U-Net segmentation.\
 **Prerequisites:** MLPs and backpropagation (@sec-nn-fundamentals), BatchNorm (@sec-norm-init); optimizers (@sec-dl-optimization) and augmentation (@sec-dl-regularization) help\
-**How often it comes up:** in most deep-learning rounds, and in every computer-vision round · **Reading time:** about 150 minutes
+**How often it comes up:** in most deep-learning rounds, and in every computer-vision round · **Reading time:** about 150 minutes\
+**Last checked:** January 2027. PyTorch's behavior was checked against the documentation of 2.14 (the version this book's code runs on) and 2.16 (the current release); torchvision 0.29's models, weights and accuracy table against its documentation and source code; cuDNN's convolution algorithms against NVIDIA's reference; and the claims about YOLO versions and COCO's leading detectors against Ultralytics' documentation and the papers themselves.
 :::
 
 ## The 60-second answer {#sec-cnn-short}
@@ -1274,7 +1275,7 @@ Why run two stages at all? A **one-stage** detector predicts boxes and classes f
 
 YOLO ran at 45 images per second, real time, when Faster R-CNN managed 5 to 7. It was less accurate, especially on small objects and on groups of objects inside one cell, so it suited applications where speed matters most, such as driving or video. Later versions closed most of the gap.
 
-Modern YOLO-style detectors predict far more boxes. YOLOv5, for example, takes a $640 \times 640$ image and predicts from three feature maps, with strides 8, 16 and 32 [@jocher2020yolov5]. The stride-8 map is $80 \times 80$, and that map *is* the grid: each of its 6,400 cells looks after an $8 \times 8$-pixel patch of the input. Each cell has three anchors, and each anchor predicts 85 numbers: 4 box coordinates, 1 objectness score, and 80 class scores for the 80 COCO categories. With the $40 \times 40$ and $20 \times 20$ maps for larger objects, that's $3 \times (6{,}400 + 1{,}600 + 400) = 25{,}200$ candidate boxes per image. A detector predicts a fixed number of boxes, and the number is large.
+Later YOLO-style detectors predict far more boxes. YOLOv5 (2020), for example, takes a $640 \times 640$ image and predicts from three feature maps, with strides 8, 16 and 32 [@jocher2020yolov5]. The stride-8 map is $80 \times 80$, and that map *is* the grid: each of its 6,400 cells looks after an $8 \times 8$-pixel patch of the input. Each cell has three anchors, and each anchor predicts 85 numbers: 4 box coordinates, 1 objectness score, and 80 class scores for the 80 COCO categories. With the $40 \times 40$ and $20 \times 20$ maps for larger objects, that's $3 \times (6{,}400 + 1{,}600 + 400) = 25{,}200$ candidate boxes per image. A detector predicts a fixed number of boxes, and the number is large. Newer versions keep the three grids but drop the anchors: since YOLOv8 (2023), each cell predicts one box and no separate objectness score, which makes 8,400 candidates. The latest, YOLO26 as of January 2027, can also skip the duplicate removal described below, with a second head trained to predict each object only once [@jocher2026yolo26].
 
 **SSD** (single shot detector) attaches predictions to six feature maps of decreasing resolution, each with its own *default boxes*, its name for anchors, so small objects are caught on fine maps and large ones on coarse maps. It matched Faster R-CNN's accuracy on PASCAL VOC at 59 images per second [@liu2016ssd].
 
@@ -1288,7 +1289,7 @@ where $p_t$ is the probability the model gives the true class and $\gamma \geq 0
 
 #### Non-maximum suppression
 
-Every detector, one-stage or two-stage, ends up with several overlapping boxes around each object: neighboring anchors and grid cells all fire on the same dog. **Non-maximum suppression** (NMS) keeps the best one and removes its near-duplicates:
+Most detectors, one-stage or two-stage, end up with several overlapping boxes around each object: neighboring anchors and grid cells all fire on the same dog. **Non-maximum suppression** (NMS) keeps the best one and removes its near-duplicates:
 
 1. Drop every box whose score is below a threshold, such as 0.05 or 0.25.
 2. Sort the remaining boxes by score.

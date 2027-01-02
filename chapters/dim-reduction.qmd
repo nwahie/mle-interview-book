@@ -30,7 +30,8 @@ def pct(v, digits=1):
 **Why interviewers ask this:** principal component analysis is the dimensionality-reduction method everyone is expected to know, and its derivation, from "find the direction of most spread" to "take the top eigenvector", is a classic whiteboard question. Follow-ups about the SVD, about choosing the number of components and about reading a t-SNE plot show whether you can use it, not just recite it.\
 **You should be able to:** derive PCA as maximum variance with a Lagrange multiplier, and show that it also minimizes reconstruction error; compute PCA through the SVD and turn singular values into explained variance; choose the number of components, and say when to standardize first; explain why a full-covariance Gaussian breaks down when there are fewer examples than features, and how factor analysis fixes it; say what a t-SNE or UMAP plot can and can't tell you.\
 **Prerequisites:** matrices and eigenvectors (@sec-linalg-mvn), feature scaling (@sec-features) and least squares (@sec-linear-models)\
-**How often it comes up:** in most ML breadth rounds · **Reading time:** about 120 minutes
+**How often it comes up:** in most ML breadth rounds · **Reading time:** about 120 minutes\
+**Last checked:** January 2027. scikit-learn's PCA, factor analysis, kernel PCA and t-SNE were checked against the documentation of versions 1.9.1 (the one this book's code runs on) and 1.10.0 (released on 9 December 2026), and the way PCA picks its solver against the source code too. UMAP's defaults were checked against the documentation of umap-learn 0.6.1, and FAISS's index-factory notation against its wiki.
 :::
 
 ## The 60-second answer {#sec-dim-reduction-short}
@@ -45,7 +46,7 @@ Factor analysis is PCA's probabilistic cousin. It says each example is produced 
 
 ## Intuition {#sec-dim-reduction-intuition}
 
-Here's a question from the notes this chapter grew out of. You've measured the fuel economy of five cars twice, once in city driving and once on the highway, in miles per gallon (MPG):
+Here's a question to start with. You've measured the fuel economy of five cars twice, once in city driving and once on the highway, in miles per gallon (MPG):
 
 | Car | City MPG | Highway MPG |
 |---|---|---|
@@ -109,7 +110,7 @@ There are two ways to reduce dimensions. *Feature selection* keeps some of the o
 
 ### Clusters and subspaces
 
-The notes place the methods of this chapter in a small table, together with the clustering methods of @sec-clustering-em:
+This chapter's two main methods fit in a small table, together with the clustering methods of @sec-clustering-em:
 
 | | With a probability model | Without one |
 |---|---|---|
@@ -182,7 +183,7 @@ $$
 \hat{\mathbf{x}} = z_1\mathbf{v}_1 + \dots + z_k\mathbf{v}_k = \mathbf{V}_k\mathbf{V}_k^\top\mathbf{x},
 $$
 
-is the *reconstruction* of $\mathbf{x}$ from $k$ numbers. Here $\mathbf{V}_k$ is the $d \times k$ matrix made of the first $k$ columns of $\mathbf{V}$, so $\mathbf{V}_k^\top\mathbf{x}$ holds the $k$ kept coordinates and $\mathbf{V}_k$ maps them back. The *residual* $\mathbf{x} - \hat{\mathbf{x}} = z_{k+1}\mathbf{v}_{k+1} + \dots + z_d\mathbf{v}_d$ is what you lose, and its squared length is $z_{k+1}^2 + \dots + z_d^2$, the sum of the squared coordinates you dropped. For car 1 with $k = 1$, the reconstruction is $(-4, -4)$, or $(20, 27)$ with the mean added back, and the loss is $z_2^2 = 2$. The notes' larger example takes $d = 10{,}000$ features, the pixels of a $100 \times 100$ image, down to $k = 10$ coordinates, so each image is stored as 10 numbers and rebuilt from them.
+is the *reconstruction* of $\mathbf{x}$ from $k$ numbers. Here $\mathbf{V}_k$ is the $d \times k$ matrix made of the first $k$ columns of $\mathbf{V}$, so $\mathbf{V}_k^\top\mathbf{x}$ holds the $k$ kept coordinates and $\mathbf{V}_k$ maps them back. The *residual* $\mathbf{x} - \hat{\mathbf{x}} = z_{k+1}\mathbf{v}_{k+1} + \dots + z_d\mathbf{v}_d$ is what you lose, and its squared length is $z_{k+1}^2 + \dots + z_d^2$, the sum of the squared coordinates you dropped. For car 1 with $k = 1$, the reconstruction is $(-4, -4)$, or $(20, 27)$ with the mean added back, and the loss is $z_2^2 = 2$. On a larger scale, you could take $d = 10{,}000$ features, the pixels of a $100 \times 100$ image, down to $k = 10$ coordinates. Each image is then stored as 10 numbers and rebuilt from them.
 
 So PCA's question is this: which orthonormal directions should we keep, so that the coordinates we keep are as large as possible, and the ones we drop as small as possible, on average over the data? There are two ways to make that precise, and they lead to the same answer.
 
@@ -279,7 +280,7 @@ Why the constraint? Without it, there's no answer. Doubling $\mathbf{v}$ multipl
 
 **The idea.** Think of the unit vectors as the points of a circle, or of a sphere in more dimensions. We want the point of the circle where $\mathbf{v}^\top\boldsymbol\Sigma\mathbf{v}$ is largest. Its gradient, which works out to $2\boldsymbol\Sigma\mathbf{v}$, points in the direction in which the objective grows fastest. If that gradient has any part along the circle, we can slide $\mathbf{v}$ a little that way, stay on the circle, and gain variance, so $\mathbf{v}$ isn't the best yet. At the best point, the gradient has no part along the circle: it points straight out from the center, along $\mathbf{v}$ itself. In symbols, $\boldsymbol\Sigma\mathbf{v}$ must be a multiple of $\mathbf{v}$: $\boldsymbol\Sigma\mathbf{v} = \lambda\mathbf{v}$ for some number $\lambda$.
 
-Let's check that on the cars. At $\mathbf{v} = (1, 0)$, pointing along the city axis, $\boldsymbol\Sigma\mathbf{v} = (8.8, 7.2)$. That isn't a multiple of $(1, 0)$. Its second entry is a part along the circle, and it says "turn toward the highway axis". At $\mathbf{v} = (1, 1)/\sqrt{2}$, $\boldsymbol\Sigma\mathbf{v} = (16, 16)/\sqrt{2} = 16\,\mathbf{v}$, an exact multiple, so turning a little gains nothing. The same is true at the *worst* direction, $(1, -1)/\sqrt{2}$, where $\boldsymbol\Sigma\mathbf{v} = 1.6\,\mathbf{v}$. So the condition picks out the candidates, and we still have to compare them, which the derivation below does. A Lagrange multiplier turns this picture into a recipe, and the multiplier is the number $\lambda$ in $\boldsymbol\Sigma\mathbf{v} = \lambda\mathbf{v}$. (The method in general, with more constraints and with inequalities, belongs to @sec-estimation-optim. The CS229 lecture notes [@ma-ng-cs229-2026], which the notes behind this chapter follow, leave this step as an exercise in a footnote.) This derivation is one of the most frequently asked in ML interviews, so it's worth knowing cold.
+Let's check that on the cars. At $\mathbf{v} = (1, 0)$, pointing along the city axis, $\boldsymbol\Sigma\mathbf{v} = (8.8, 7.2)$. That isn't a multiple of $(1, 0)$. Its second entry is a part along the circle, and it says "turn toward the highway axis". At $\mathbf{v} = (1, 1)/\sqrt{2}$, $\boldsymbol\Sigma\mathbf{v} = (16, 16)/\sqrt{2} = 16\,\mathbf{v}$, an exact multiple, so turning a little gains nothing. The same is true at the *worst* direction, $(1, -1)/\sqrt{2}$, where $\boldsymbol\Sigma\mathbf{v} = 1.6\,\mathbf{v}$. So the condition picks out the candidates, and we still have to compare them, which the derivation below does. A Lagrange multiplier turns this picture into a recipe, and the multiplier is the number $\lambda$ in $\boldsymbol\Sigma\mathbf{v} = \lambda\mathbf{v}$. (The method in general, with more constraints and with inequalities, belongs to @sec-estimation-optim. The CS229 lecture notes [@ma-ng-cs229-2026] leave this step as an exercise in a footnote.) This derivation is one of the most frequently asked in ML interviews, so it's worth knowing cold.
 
 ::: {.callout-note title="Derivation: the first principal component"}
 **Set up the Lagrangian.** Subtract a multiple $\lambda$ of the constraint from the objective:
@@ -346,7 +347,7 @@ If two eigenvalues are equal, say $\lambda_1 = \lambda_2$, then every unit vecto
 :::
 
 ::: {.callout-note title="Going deeper: the linear algebra PCA needs" collapse="true"}
-This is a summary; @sec-linalg-mvn covers it properly.
+This is a summary; @sec-linalg-mvn-spectral and @sec-linalg-mvn-quadratic cover it properly.
 
 - An **eigenvector** of a square matrix $\mathbf{A}$ is a nonzero vector that $\mathbf{A}$ only stretches: $\mathbf{A}\mathbf{v} = \lambda\mathbf{v}$. The number $\lambda$ is its **eigenvalue**. The eigenvalues are the roots of $\det(\mathbf{A} - \lambda\mathbf{I}) = 0$, a polynomial in $\lambda$ of degree $d$, the *characteristic polynomial*.
 - A matrix is **symmetric** when $\mathbf{A}^\top = \mathbf{A}$, that is, entry $(i, j)$ equals entry $(j, i)$. The entries above the main diagonal mirror the ones below it; the diagonal itself can be anything. Every covariance matrix is symmetric, because the covariance of features $j$ and $l$ is the covariance of $l$ and $j$.
@@ -734,7 +735,7 @@ assert np.linalg.svd(np.eye(2))._fields == ("U", "S", "Vh")             # NumPy'
 Don't over-learn that lesson, though. When there are many more examples than features, and the features are few, forming the covariance is cheap: one pass over the data, $O(nd^2)$ time, and then the eigendecomposition of a small $d \times d$ matrix. Its accuracy is fine unless the singular values span many orders of magnitude, or a feature's mean is huge compared with its spread, and libraries take exactly this route for data of that shape. (For that second problem, center the data before forming $\mathbf{X}^\top\mathbf{X}$; the box below explains why it bites in scikit-learn.)
 
 ::: {.callout-note title="Going deeper: which solver scikit-learn's PCA picks" collapse="true"}
-With the default `svd_solver="auto"`, scikit-learn 1.9 checks these cases in order and takes the first that fits:
+With the default `svd_solver="auto"`, scikit-learn (1.9 and 1.10 alike) checks these cases in order and takes the first that fits:
 
 1. **`arpack`**, an iterative solver for a few components, for sparse input.
 2. **`covariance_eigh`**, the covariance route, for "tall and skinny" data: at most 1,000 features and at least ten times as many examples. It was added in version 1.5, and its documentation warns that it's less accurate when the singular values span many orders of magnitude. It also forms $\mathbf{X}^\top\mathbf{X}$ from the raw data and subtracts $n\boldsymbol\mu\boldsymbol\mu^\top$ afterward, which cancels badly when a feature's mean is large compared with its spread. With features near $10^8$ that vary by a few units, its variances come out wrong by a factor of several, and so do its components, while centering the data first, or passing `svd_solver="full"`, gives the right answer.
@@ -810,7 +811,7 @@ With the plain dot product as the kernel, this *is* ordinary PCA, computed throu
 
 ### Factor analysis: when there are fewer examples than features {#sec-dim-reduction-fa}
 
-PCA has no model of where the data come from. It solves a geometric problem, and that's often all you need. Sometimes, though, you want a *density*: a function $p(\mathbf{x})$ that says how probable a new point is. Anomaly detection needs one, to flag points with a low density. So do generative classifiers such as Gaussian discriminant analysis (@sec-generative-classifiers), which fit a Gaussian to each class. And there's a common situation in which the obvious density model, a single Gaussian, falls apart: when there are fewer examples than features. Think of 40 patients with 100 lab measurements each, or 200 images with 4,000 pixels. Fixing that is what factor analysis is for, and it's where the notes begin.
+PCA has no model of where the data come from. It solves a geometric problem, and that's often all you need. Sometimes, though, you want a *density*: a function $p(\mathbf{x})$ that says how probable a new point is. Anomaly detection needs one, to flag points with a low density. So do generative classifiers such as Gaussian discriminant analysis (@sec-generative-classifiers), which fit a Gaussian to each class. And there's a common situation in which the obvious density model, a single Gaussian, falls apart: when there are fewer examples than features. Think of 40 patients with 100 lab measurements each, or 200 images with 4,000 pixels. Fixing that is what factor analysis is for.
 
 #### When $n \ll d$, the Gaussian breaks {#sec-dim-reduction-singular}
 
@@ -824,7 +825,7 @@ Read it the way @sec-linear-models read the one-dimensional bell. The expression
 
 Maximum likelihood gives the obvious estimates: the sample mean $\hat{\boldsymbol\mu} = \frac{1}{n}\sum_i \mathbf{x}^{(i)}$ and the sample covariance $\hat{\boldsymbol\Sigma} = \frac{1}{n}\sum_i (\mathbf{x}^{(i)} - \hat{\boldsymbol\mu})(\mathbf{x}^{(i)} - \hat{\boldsymbol\mu})^\top$, the same matrix PCA uses. (@sec-linalg-mvn derives them.) The mean is fine. The covariance is where the trouble starts.
 
-**A tiny example from the notes.** Take $n = 2$ examples with $d = 3$ features each: $\mathbf{x}^{(1)} = (1, 2, 3)$ and $\mathbf{x}^{(2)} = (4, 5, 6)$. The mean is $(2.5, 3.5, 4.5)$, and the centered examples are $(-1.5, -1.5, -1.5)$ and $(1.5, 1.5, 1.5)$, one the negative of the other. So
+**A tiny example.** Take $n = 2$ examples with $d = 3$ features each: $\mathbf{x}^{(1)} = (1, 2, 3)$ and $\mathbf{x}^{(2)} = (4, 5, 6)$. The mean is $(2.5, 3.5, 4.5)$, and the centered examples are $(-1.5, -1.5, -1.5)$ and $(1.5, 1.5, 1.5)$, one the negative of the other. So
 
 $$
 \hat{\boldsymbol\Sigma} = \frac{1}{2}\left[(-1.5)^2 + 1.5^2\right]\begin{pmatrix} 1 & 1 & 1 \\ 1 & 1 & 1 \\ 1 & 1 & 1 \end{pmatrix} = \begin{pmatrix} 2.25 & 2.25 & 2.25 \\ 2.25 & 2.25 & 2.25 \\ 2.25 & 2.25 & 2.25 \end{pmatrix}.
@@ -832,29 +833,13 @@ $$
 
 Every row is the same. Its *rank*, the number of linearly independent rows, is 1, though it's a $3 \times 3$ matrix. Its determinant is 0, and it has no inverse, so @eq-dim-reduction-gaussian can't even be evaluated.
 
-**Why it always happens when $n \leq d$.** The sample covariance is a sum of $n$ matrices $(\mathbf{x}^{(i)} - \hat{\boldsymbol\mu})(\mathbf{x}^{(i)} - \hat{\boldsymbol\mu})^\top$. Each is a column times a row, so each has rank one, and a sum of $n$ rank-one matrices has rank at most $n$. Centering costs one more. The centered examples add up to zero, so any one of them is minus the sum of the others, and only $n - 1$ of them can be linearly independent. (The notes put it nicely: subtracting the mean introduces a linear dependency.) So the rank of $\hat{\boldsymbol\Sigma}$ is at most $n - 1$, and whenever $n \leq d$, that's less than $d$. In the example, it's $2 - 1 = 1$.
+**Why it always happens when $n \leq d$.** The sample covariance is a sum of $n$ matrices $(\mathbf{x}^{(i)} - \hat{\boldsymbol\mu})(\mathbf{x}^{(i)} - \hat{\boldsymbol\mu})^\top$. Each is a column times a row, so each has rank one, and a sum of $n$ rank-one matrices has rank at most $n$. Centering costs one more. The centered examples add up to zero, so any one of them is minus the sum of the others, and only $n - 1$ of them can be linearly independent. (Put another way, subtracting the mean introduces a linear dependency.) So the rank of $\hat{\boldsymbol\Sigma}$ is at most $n - 1$, and whenever $n \leq d$, that's less than $d$. In the example, it's $2 - 1 = 1$.
 
 Two details are easy to get wrong here. The rank of a matrix is *at most* the smaller of its numbers of rows and columns, not equal to it: $\begin{pmatrix} 1 & 2 \\ 2 & 4 \end{pmatrix}$ is $2 \times 2$ but has rank 1. And it's the data matrix that's $n \times d$. The covariance is always $d \times d$.
 
 **What "singular" means here.** A $d \times d$ matrix with rank below $d$ is called *singular*. It squashes some nonzero direction $\mathbf{w}$ to zero, $\hat{\boldsymbol\Sigma}\mathbf{w} = \mathbf{0}$, so it has a zero eigenvalue. (A zero *eigenvalue*, not a zero eigenvector: eigenvectors are nonzero by definition.) The variance of the data along $\mathbf{w}$ is $\mathbf{w}^\top\hat{\boldsymbol\Sigma}\mathbf{w} = 0$, so the data are completely flat in that direction. In the example, they lie on a line. The determinant of a matrix is the product of its eigenvalues, so a zero eigenvalue makes it zero. Then $\lvert\hat{\boldsymbol\Sigma}\rvert^{1/2}$ in the denominator of @eq-dim-reduction-gaussian is zero, and $\hat{\boldsymbol\Sigma}^{-1}$ doesn't exist. The fitted bell has been squashed flat onto the few directions the data happen to span.
 
-::: {.callout-note title="Going deeper: rank, determinants and inverses" collapse="true"}
-Three linear-algebra facts sit behind this section. @sec-linalg-mvn covers them properly.
-
-**Finding the rank by row reduction.** Subtract multiples of rows from other rows until the matrix is in *reduced row echelon form*, then count the nonzero rows. For example,
-
-$$
-\begin{pmatrix} 1 & 2 & 0 & 1 & 1 \\ 2 & 4 & 1 & 3 & 0 \\ 3 & 6 & 2 & 5 & 1 \\ -4 & -8 & 1 & 3 & 1 \end{pmatrix}
-\ \longrightarrow\
-\begin{pmatrix} 1 & 2 & 0 & 0 & 0 \\ 0 & 0 & 1 & 0 & 0 \\ 0 & 0 & 0 & 1 & 0 \\ 0 & 0 & 0 & 0 & 1 \end{pmatrix},
-$$
-
-with four nonzero rows, so the rank is 4. Notice that the result isn't an identity matrix with a column of zeros beside it. The second column is twice the first, row operations keep it that way, and so the 2 in the first row survives.
-
-**The determinant is the product of the eigenvalues.** The eigenvalues are the roots of the characteristic polynomial, so it factors as $\det(\mathbf{A} - \lambda\mathbf{I}) = (\lambda_1 - \lambda)(\lambda_2 - \lambda)\cdots(\lambda_d - \lambda)$. Set $\lambda = 0$, and $\det\mathbf{A} = \lambda_1\lambda_2\cdots\lambda_d$. So a matrix has a zero eigenvalue exactly when its determinant is zero. For $\sigma^2\mathbf{I}$, whose $d$ eigenvalues all equal $\sigma^2$, the determinant is $\sigma^{2d}$.
-
-**Why a zero determinant means no inverse.** The inverse can be written as $\mathbf{A}^{-1} = \operatorname{adj}(\mathbf{A})/\det\mathbf{A}$. The *adjugate* $\operatorname{adj}(\mathbf{A})$ is the transpose of the matrix of *cofactors*, $C_{ml} = (-1)^{m+l}M_{ml}$, where the minor $M_{ml}$ is the determinant of $\mathbf{A}$ with row $m$ and column $l$ deleted. (The sign is $(-1)^{m+l}$, with a sum in the exponent, not a product.) Dividing by $\det\mathbf{A}$ is impossible when it's zero. For a $2 \times 2$ matrix, the formula reads $\begin{pmatrix} a & b \\ c & e \end{pmatrix}^{-1} = \frac{1}{ae - bc}\begin{pmatrix} e & -b \\ -c & a \end{pmatrix}$. If the second column is twice the first, as in $\begin{pmatrix} a & 2a \\ c & 2c \end{pmatrix}$, the determinant is $2ac - 2ac = 0$.
-:::
+If this linear algebra is rusty, @sec-linalg-mvn-rank shows how to find a rank by row reduction, @sec-linalg-mvn-determinant explains what a determinant measures, and @sec-linalg-mvn-inverse shows why a zero determinant means there's no inverse.
 
 ```{python}
 #| include: false
@@ -892,16 +877,6 @@ np.testing.assert_allclose(S_tiny, np.full((3, 3), 2.25))
 assert np.linalg.matrix_rank(S_tiny) == 1 and abs(np.linalg.det(S_tiny)) < 1e-12
 np.testing.assert_allclose(np.linalg.eigvalsh(S_tiny), [0, 0, 6.75], atol=1e-12)
 assert np.linalg.matrix_rank(np.array([[1.0, 2], [2, 4]])) == 1
-# The rank example in the box, and its RREF
-A_rank = np.array([[1, 2, 0, 1, 1], [2, 4, 1, 3, 0], [3, 6, 2, 5, 1], [-4, -8, 1, 3, 1]], float)
-assert np.linalg.matrix_rank(A_rank) == 4
-A_minus3 = A_rank.copy()
-A_minus3[3, 3] = -3
-assert np.linalg.matrix_rank(A_minus3) == 3
-rref = np.array([[1, 2, 0, 0, 0], [0, 0, 1, 0, 0], [0, 0, 0, 1, 0], [0, 0, 0, 0, 1]], float)
-coef = np.linalg.lstsq(A_rank.T, rref.T, rcond=None)[0]   # each RREF row is a mix of A's rows
-np.testing.assert_allclose(A_rank.T @ coef, rref.T, atol=1e-10)
-assert np.linalg.det(rref[:, [0, 2, 3, 4]]) != 0           # and they span the same row space
 # det = product of eigenvalues
 A_sym = np.array([[4.0, 1, 0], [1, 3, 1], [0, 1, 2]])
 assert np.isclose(np.linalg.det(A_sym), np.prod(np.linalg.eigvalsh(A_sym)))
@@ -1103,7 +1078,7 @@ $$
 \end{aligned}
 $$ {#eq-dim-reduction-conditional}
 
-The mean moves toward what $\mathbf{x}_2$ suggests, in proportion to the cross-covariance. The covariance shrinks: you subtract $\boldsymbol\Sigma_{12}\boldsymbol\Sigma_{22}^{-1}\boldsymbol\Sigma_{21}$, which is never negative in any direction, so seeing $\mathbf{x}_2$ can only reduce your uncertainty about $\mathbf{x}_1$. (It stays the same only when the blocks are uncorrelated.) Notice also that the new covariance doesn't depend on the value of $\mathbf{x}_2$ you saw. For example, take two standardized features with correlation 0.8. Then $\boldsymbol\Sigma_{11} = \boldsymbol\Sigma_{22} = 1$ and $\boldsymbol\Sigma_{12} = 0.8$, so given $x_2$, the feature $x_1$ has mean $0.8\,x_2$ and variance $1 - 0.8^2 = 0.36$. @sec-linalg-mvn derives both facts.
+The mean moves toward what $\mathbf{x}_2$ suggests, in proportion to the cross-covariance. The covariance shrinks: you subtract $\boldsymbol\Sigma_{12}\boldsymbol\Sigma_{22}^{-1}\boldsymbol\Sigma_{21}$, which is never negative in any direction, so seeing $\mathbf{x}_2$ can only reduce your uncertainty about $\mathbf{x}_1$. (It stays the same only when the blocks are uncorrelated.) Notice also that the new covariance doesn't depend on the value of $\mathbf{x}_2$ you saw. For example, take two standardized features with correlation 0.8. Then $\boldsymbol\Sigma_{11} = \boldsymbol\Sigma_{22} = 1$ and $\boldsymbol\Sigma_{12} = 0.8$, so given $x_2$, the feature $x_1$ has mean $0.8\,x_2$ and variance $1 - 0.8^2 = 0.36$. @sec-linalg-mvn-conditional derives both facts.
 
 To use them, stack the factors and the features into one long vector, $(\mathbf{z}, \mathbf{x})$. It's Gaussian, with mean $(\mathbf{0}, \boldsymbol\mu)$ and covariance
 
@@ -1321,7 +1296,7 @@ Three practical differences from t-SNE matter.
 - **New points.** UMAP can place new points into an existing map, with a `transform` method, though it's slower than a linear method at it and assumes the new data look like the old.
 - **Settings.** Its two main settings are `n_neighbors`, default 15, which trades local detail against global structure, and `min_dist`, default 0.1, which controls how tightly points may pack together.
 
-The `umap-learn` package implements it with a scikit-learn-style interface [@mcinnes2018umapjoss]. It isn't one of the libraries this book's code uses, so there's no listing for it, but the call is the same as for t-SNE: `umap.UMAP(n_neighbors=15, min_dist=0.1).fit_transform(X)`.
+The `umap-learn` package implements it with a scikit-learn-style interface [@mcinnes2018umapjoss]. It isn't one of the libraries this book's code uses, so there's no listing for it, but the call is the same as for t-SNE: `umap.UMAP(n_neighbors=15, min_dist=0.1).fit_transform(X)`. (As of version 0.6, it warns that a future release will switch to a new layout pipeline by default. Pass `compatibility_layout=True` to keep the current one.)
 
 #### Reading the pictures honestly
 
@@ -1729,7 +1704,7 @@ The full-covariance Gaussian can't even be built. The diagonal model can, but it
 
 ### A linear autoencoder finds PCA's subspace
 
-An *autoencoder* is a neural network trained to reproduce its input through a narrow middle layer, the *bottleneck*, so it has to compress (@sec-autoencoders-vae). The notes call a fully connected autoencoder "fancy PCA". That's exactly right for one case: with no nonlinearities and squared error, an autoencoder with a $k$-unit bottleneck learns the same subspace as the top $k$ principal components [@bourlard1988auto; @baldi1989neural]. What it doesn't learn is PCA's particular basis: its weights can be any invertible mix of the principal directions, neither orthonormal nor ordered by variance. Let's check both claims in PyTorch.
+An *autoencoder* is a neural network trained to reproduce its input through a narrow middle layer, the *bottleneck*, so it has to compress (@sec-autoencoders-vae). It's tempting to call a fully connected autoencoder "fancy PCA". In one case, that's exactly right: with no nonlinearities and squared error, an autoencoder with a $k$-unit bottleneck learns the same subspace as the top $k$ principal components [@bourlard1988auto; @baldi1989neural]. What it doesn't learn is PCA's particular basis: its weights can be any invertible mix of the principal directions, neither orthonormal nor ordered by variance. Let's check both claims in PyTorch.
 
 ```{python}
 #| label: dim-reduction-linear-ae
@@ -2110,7 +2085,7 @@ The maps look like scatter plots, so their geometry looks meaningful. t-SNE and 
 
 ## Further reading {#sec-dim-reduction-reading}
 
-- The CS229 lecture notes [@ma-ng-cs229-2026] derive PCA as maximum variance in Chapter 12 and cover EM in Chapter 11. Factor analysis, with the restricted covariances and the Gaussian facts the notes behind this chapter use, isn't in their 2026 edition; it comes from the course's lectures and from earlier editions of its notes.
+- The CS229 lecture notes [@ma-ng-cs229-2026] derive PCA as maximum variance in Chapter 12 and cover EM in Chapter 11. Factor analysis, with the restricted covariances and the Gaussian facts this chapter uses, isn't in their 2026 edition; it comes from the course's lectures and from earlier editions of its notes.
 - @pearson1901lines introduced the line of closest fit by perpendicular distances, and @hotelling1933analysis named and developed principal components. @jolliffe2016principal is a readable modern review.
 - @bishop2006prml, Chapter 12, treats PCA, probabilistic PCA, factor analysis and kernel PCA together, and @murphy2022pml1, Chapter 20, covers dimensionality reduction more broadly, including t-SNE and UMAP. @hastie2009esl, Sections 14.5 and 14.7, covers principal components and factor analysis from the statistics side.
 - @tipping1999probabilistic derive probabilistic PCA, and @rubin1982em give EM for factor analysis.

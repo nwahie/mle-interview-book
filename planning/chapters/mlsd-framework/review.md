@@ -77,3 +77,13 @@ After the fixes: the chapter renders in 6.9 s, all asserts pass under 50 seeds, 
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 26, 27 and 29. Its diagrams were drawn before the Part VI diagram helpers existed, and keep their own matplotlib style for now. The questions above are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Invented numbers in the moderation walkthrough | Keep the numbers as stated assumptions | Nothing; the chapter stays as it was. |
+| How much LLM-application design in chapter 28 | Add a second board-level sketch for an LLM application | A new subsection, 'A third example, in brief: a support assistant', walks the eight steps; the old paragraph on LLM questions became its lead-in, and its last sentence points to chapter 39. |
+| Interview signals and time budgets: whose experience? | Keep them; bring your experience to the interview-loop chapter | Nothing; the chapter stays as it was. |

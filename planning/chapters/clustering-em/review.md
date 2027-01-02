@@ -94,3 +94,12 @@ A fresh subagent read the chapter as a backend engineer with rusty math, after a
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 29 Oct 2026. The hand-over questions in this log are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Credit for the star-and-quasar example | Keep it uncredited | Nothing; the chapter stays as it was. |
+| Keep the three additions beyond the plan? | Cut the spectral-clustering box | The spectral-clustering box, its check and the two references only it used are deleted; the other two additions stay. |

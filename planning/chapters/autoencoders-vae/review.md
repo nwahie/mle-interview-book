@@ -86,3 +86,13 @@ The reader scored the autoencoder half 4 to 5 out of 5 and the first VAE section
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 22, 23 and 25. The questions above are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| KL sparsity penalty: side box or main text | Keep the worked KL penalty in its side box | Nothing; the chapter stays as it was. |
+| Decoder noise 0.15 or binary cross-entropy | Keep sigma_x = 0.15 with squared error; BCE stays the alternative | Nothing; the chapter stays as it was. |
+| Fourteen mistake boxes, five repeat the text | Cut the five repeated boxes, leaving nine | Delete the five boxes named above from 'Common mistakes' in chapters/autoencoders-vae.qmd; their corrections stay in the main text and in coverage.md. |

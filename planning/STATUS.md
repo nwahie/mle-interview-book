@@ -20,7 +20,7 @@ Stages: **0** transcribed → **1** gathered → **2** atomized → **3** outlin
 | 11 | Linear models: least squares, logistic & softmax regression, GLMs (`linear-models`) | 15 | 9 | Claude | 2026-10-28 | approved and merged 28 Oct 2026; 69 printed pages; 3 open questions in review.md |
 | 12 | Generative classifiers: GDA & Naive Bayes (`generative-classifiers`) | 15 | 9 | Claude | 2026-10-29 | approved and merged 29 Oct 2026; 63 printed pages; open questions in review.md |
 | 13 | Kernel methods & SVMs (`kernels-svm`) | 9 | 9 | Claude | 2026-10-29 | approved and merged 29 Oct 2026; 63 printed pages; open questions in review.md |
-| 14 | Decision trees (`decision-trees`) | 10 | 8 | Claude | 2026-10-26 | **pilot**: rewritten in the new voice with commented code; verified, test-read and technically reviewed; awaiting your review |
+| 14 | Decision trees (`decision-trees`) | 10 | 9 | Claude | 2027-01-01 | approved 1 Jan 2027 (**pilot**, the model for the later chapters); 40 printed pages |
 | 15 | Ensembles: bagging, random forests, boosting & stacking (`ensembles`) | 16 | 9 | Claude | 2026-10-27 | approved and merged 27 Oct 2026; 66 printed pages; 2 open questions in review.md |
 | 16 | Clustering & mixture models: k-means, GMMs & EM (`clustering-em`) | 14 | 9 | Claude | 2026-10-29 | approved and merged 29 Oct 2026; 62 printed pages; open questions in review.md |
 | 17 | Dimensionality reduction: PCA, SVD & factor analysis (`dim-reduction`) | 14 | 9 | Claude | 2026-10-29 | approved and merged 29 Oct 2026; 67 printed pages; open questions in review.md |

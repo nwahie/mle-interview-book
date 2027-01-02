@@ -109,3 +109,13 @@ Every printed number reproduced and every hidden assert passed on their machine 
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 31 Oct 2026, together with chapters 22–24. The questions above are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| WGAN-GP penalty weight: 1 instead of 10 | Keep lambda = 1 with the current explanation only | Nothing; the chapter stays as it was. |
+| Three mistake boxes not from the notes | Keep all ten boxes, with the opener as written | Nothing; the chapter stays as it was. |
+| Name today's image generators in In production? | Keep the box generic, with no model names | Nothing; the chapter stays as it was. |

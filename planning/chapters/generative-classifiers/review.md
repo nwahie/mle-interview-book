@@ -72,3 +72,13 @@ After both reviews: all asserts pass, 37 perturbed runs and 48 seed variants giv
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 29 Oct 2026. The hand-over questions in this log are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Split chapter 12 into two chapters? | Keep one chapter with its roadmap and break marker | Nothing; the chapter stays as it was. |
+| Keep the Lowd & Meek citation? | Keep the citation as it is | Nothing; the chapter stays as it was. |
+| First person in the Laplace-smoothing box | Keep the line | Nothing; the chapter stays as it was. |

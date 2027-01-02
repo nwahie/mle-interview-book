@@ -87,3 +87,15 @@ Three things they would have flagged were already fixed in the source by the tim
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 16 Nov 2026, together with chapters 1, 2 and 3. The merge kept one copy of `simpson1951interpretation`, which chapter 1 also added, with chapter 1's longer journal name (*Series B (Methodological)*). The questions above are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Replaced examples in chapter 6 | Keep the swaps | Nothing; the chapter stays as it was. |
+| The name 'kiss of death' | Own answer: “DOnt say some regression courses, say it as I am saynig it as I am the writer of the book” | The sentence now says it in the author's voice: 'I call the other side of the same coin the *kiss of death*: …'. |
+| Seventeen Common mistakes boxes | Drop only the four that quote your notes' numbers | Four boxes removed (the two partial plots mixed up; collinearity thought to spoil only coefficients; a useless feature 'making the fit worse'; the base level 'changing significance'), leaving 13. coverage.md lists each, where its lesson lives in the main text, and what was cut. |
+| Order of the regression assumptions | Keep the order of importance | Nothing; the chapter stays as it was. |
+| How deep the regression diagnostics go | Keep one tool per problem in the main text | Nothing; the chapter stays as it was. |

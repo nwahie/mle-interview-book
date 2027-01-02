@@ -89,3 +89,14 @@ After all fixes, every cell and inline value runs in document order, all 24 shif
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 16 Nov 2026, together with chapters 1, 3 and 6. The questions above are still open, including question 1, whether chapter 17's box on rank, determinants and inverses should become a pointer here; chapter 17 is unchanged.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Chapter 17's duplicate linear-algebra boxes | Replace the rank box with a pointer; keep the PCA box | The rank box becomes one sentence linking sec-linalg-mvn-rank, -determinant and -inverse; the PCA box stays, with its link narrowed to sec-linalg-mvn-spectral and -quadratic; chapter 17's coverage.md entries for the box (errata E266, E271, E284) are re-pointed to chapter 2. |
+| Gaussian refreshers in chapters 12 and 17 | Keep both refreshers; link them to exact sections | The links become sec-linalg-mvn-mvn in chapter 12 and sec-linalg-mvn-conditional in chapter 17; the text stays. |
+| Letters for symmetric matrices in chapter 2 | Keep M, C and Ω, and S for singular values | Nothing; the chapter stays as it was. |
+| Unverified Bishop section number | Keep it as it is | Nothing; the chapter stays as it was. |

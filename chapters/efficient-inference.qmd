@@ -540,7 +540,7 @@ Look at the requests a real deployment receives, and you'll see the same beginni
 - **Hashing full blocks (vLLM).** Each full block gets a hash computed from the hash of the block before it and the tokens in the block, so the hash identifies the block's tokens *and everything before them*. A global table maps hashes to physical blocks. A new prompt is cut into blocks, their hashes are computed, and every leading block found in the table is reused, with its reference count raised. Unused cached blocks stay in memory until the pool needs them, and the least recently used ones are evicted first.
 - **A radix tree (SGLang).** SGLang's *RadixAttention* keeps a radix tree, a trie whose edges hold runs of tokens, mapping token sequences to their cached keys and values [@zheng2024sglang]. A new request walks the tree to find its longest cached prefix, and the least recently used leaves are evicted when memory runs short.
 
-Either way, only an *exact prefix* can be reused. The keys and values of token 500 depend on all 499 tokens before it, so a cache built for "system prompt, then question A" serves "system prompt, then question B" only up to the end of the system prompt. Change one token near the start, a timestamp in the system prompt for instance, and nothing after it can be reused. The practical rule follows: put what stays the same first (instructions, tools, documents) and what changes last (the user's message). Hosted model APIs follow the same rule and typically bill cached prompt tokens at a discount.
+Either way, only an *exact prefix* can be reused. The keys and values of token 500 depend on all 499 tokens before it, so a cache built for "system prompt, then question A" serves "system prompt, then question B" only up to the end of the system prompt. Change one token near the start, a timestamp in the system prompt for instance, and nothing after it can be reused. The practical rule follows: put what stays the same first (instructions, tools, documents) and what changes last (the user's message). Hosted model APIs follow the same rule and typically bill cached prompt tokens at a discount. Agent traffic is the extreme case: every call in a multi-turn conversation resends everything before it, so almost all of its input can be read from the cache; @sec-agentic-systems-context works out what that does to the bill.
 
 ### Batching: static, continuous and chunked {#sec-efficient-inference-batching}
 
@@ -719,7 +719,7 @@ assert np.array_equal((top16.astype(np.uint32) << 16).view(np.float32), bf_cv.fl
 ```
 
 | Format | Bits (sign, exponent, mantissa) | Largest value | Codes | Typical use in serving |
-|---|---|---|---|---|
+|----------------------|----------------|---------------|-------------|----------------------------------|
 | fp32 | 1, 8, 23 | $3.4 \times 10^{38}$ | about $4.3 \times 10^9$ | not used for LLM weights |
 | bf16 | 1, 8, 7 | $3.39 \times 10^{38}$ | 65,536 | the default for weights, activations and the cache |
 | fp16 | 1, 5, 10 | 65,504 | 65,536 | older models; risky for bf16-trained ones |

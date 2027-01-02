@@ -83,4 +83,4 @@ Also checked here: the boundary-point property holds for Gini as well as entropy
 
 ## Author review (step 9)
 
-_Pending._
+Approved by the author on 1 Jan 2027, as it is, on the decision sheet that gathered every chapter's open questions. It was the pilot: its voice, commented code, hidden asserts and review log set the pattern for every later chapter.

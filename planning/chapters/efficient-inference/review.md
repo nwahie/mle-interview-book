@@ -95,3 +95,14 @@ The brief: check every claim, number, derivation, code cell and citation against
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 6 Nov 2026, together with chapters 4, 5 and 39. After the merge, Umar Jamil's quantization video (`jamil2023quantization`) came off the "Still to add" list in the `references.bib` header. Chapter 8 got a short running head, set the same way as this chapter's, because its full title overflowed the header of even pages, as noted here. The other questions are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Mistake boxes that correct slips in your notes | Keep all four boxes | Nothing; the chapter stays as it was. |
+| A dollar price in chapter 38's cost step | Keep the $3 figure, labeled as an assumption | Nothing; the chapter stays as it was. |
+| Overlap with chapter 30 on running deployments | Keep it as it is | Nothing; the chapter stays as it was. |
+| Column widths of chapter 38's number-formats table | Set this table's column widths now | Change the dashes in the table's separator line so "Format" and "Typical use in serving" get more room and the three number columns less, then look at the PDF page. |

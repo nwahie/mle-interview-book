@@ -411,7 +411,7 @@ $$
 
 For 3 reorders from 10 customers, that's $\sqrt{0.21/10} = 0.145$. For 30 from 100, it's $\sqrt{0.21/100} = 0.046$, about three times smaller, which is the narrowing you saw in the figure. This is the familiar standard error of a proportion from @sec-clt-ci-se, and now you can see where it comes from: it's one case of a general rule. The same calculation gives $\mathcal{I}(\lambda) = 1/\lambda$ for the Poisson rate, so $\operatorname{SE}(\hat\lambda) = \sqrt{\lambda/n}$, and $\mathcal{I}(\mu) = 1/\sigma^2$ for a Gaussian mean, so $\operatorname{SE}(\hat\mu) = \sigma/\sqrt{n}$.
 
-In practice we don't know $\theta$, so we plug in $\hat\theta$. Often we also skip the expectation and use the *observed information*, the actual curvature $-\frac{d^2}{d\theta^2}\log L(\hat\theta)$ of our own data's log-likelihood at its peak. With several parameters, the information becomes a matrix: the negative of the log-likelihood's *Hessian*, the matrix of its second derivatives, with one entry for each pair of parameters. The standard errors are the square roots of the diagonal entries of its inverse. That's how statsmodels reports the standard errors of a logistic regression's weights, and @sec-regression-analysis builds tests and intervals on them. It's also the matrix that Newton's method uses (@sec-estimation-optim-newton), so when Newton's method finishes, the standard errors come almost for free.
+In practice we don't know $\theta$, so we plug in $\hat\theta$. Often we also skip the expectation and use the *observed information*, the actual curvature $-\frac{d^2}{d\theta^2}\log L(\hat\theta)$ of our own data's log-likelihood at its peak. With several parameters, the information becomes a matrix: the negative of the log-likelihood's *Hessian*, the matrix of its second derivatives, with one entry for each pair of parameters. The standard errors are the square roots of the diagonal entries of its inverse. That's how statsmodels reports the standard errors of a logistic regression's weights, and @sec-regression-analysis-coef builds tests and intervals on them. It's also the matrix that Newton's method uses (@sec-estimation-optim-newton), so when Newton's method finishes, the standard errors come almost for free.
 
 ::: {.callout-note title="Derivation: the score, the information, and why the MLE is normal" collapse="true"}
 Write $u(x;\, \theta) = \frac{\partial}{\partial\theta}\log p(x;\, \theta)$ for the score of one observation. Since $\frac{\partial}{\partial\theta}\log p = \frac{\partial p / \partial\theta}{p}$, we have $u\,p = \partial p/\partial\theta$.
@@ -482,7 +482,7 @@ The four properties come with fine print, and each piece of fine print is a clas
 - **A range that depends on the parameter.** The uniform example above: the MLE's error shrinks like $1/n$, and it isn't normal.
 - **Too many parameters.** Suppose you time each of $n$ delivery routes twice, each route with its own mean but the same noise variance $\sigma^2$. The MLE of $\sigma^2$ averages the squared deviations from each route's own mean, and it converges to $\sigma^2/2$, not $\sigma^2$, however many routes you add [@neyman1948consistent]. The number of parameters grows as fast as the data, so the data per parameter never grows.
 - **Parameters that can't be told apart.** In a mixture model, swapping the labels of two clusters gives the same likelihood, so the MLE isn't unique (@sec-clustering-em).
-- **A wrong model.** If no $\theta$ gives the true distribution, the MLE still converges, to the $\theta$ whose distribution is closest to the truth in KL divergence [@white1982maximum]. The standard errors from the Fisher information are then wrong, and *sandwich* (robust) standard errors fix them.
+- **A wrong model.** If no $\theta$ gives the true distribution, the MLE still converges, to the $\theta$ whose distribution is closest to the truth in KL divergence [@white1982maximum]. The standard errors from the Fisher information are then wrong, and *sandwich* (robust) standard errors fix them (@sec-regression-analysis-hetero).
 :::
 
 ```{python}
@@ -569,7 +569,7 @@ $$
 \arg\max_{\boldsymbol\theta}\, \log L(\boldsymbol\theta, \sigma^2) = \arg\min_{\boldsymbol\theta}\, \frac{1}{2}\sum_{i=1}^{n}\left(y^{(i)} - \boldsymbol\theta^\top\mathbf{x}^{(i)}\right)^2 .
 $$
 
-Note what the equation equates: the *locations* of the best $\boldsymbol\theta$, not the values. The log-likelihood is a decreasing, straight-line function of the sum of squared errors (a constant minus a multiple of it), not proportional to it, and its maximum is a different number from the smallest sum of squares. Note also that $\sigma^2$ dropped out: the best line is the same whatever the noise level. So you fit the line first and estimate the noise afterwards. Maximizing over $\sigma^2$ gives the average squared residual, $\hat\sigma^2 = \frac{1}{n}\sum_i (y^{(i)} - \hat{\boldsymbol\theta}^\top\mathbf{x}^{(i)})^2$, biased low for the same reason as before. Dividing by $n - d - 1$ instead of $n$, where $d$ is the number of features, removes the bias (@sec-regression-analysis). Setting the gradient of the squared error to zero gives the *normal equations*, whose solution is $\hat{\boldsymbol\theta} = (\mathbf{X}^\top\mathbf{X})^{-1}\mathbf{X}^\top\mathbf{y}$ when the inverse exists. @sec-linear-models-mle walks through this derivation with numbers, and @sec-linear-models-normal-equations solves the normal equations.
+Note what the equation equates: the *locations* of the best $\boldsymbol\theta$, not the values. The log-likelihood is a decreasing, straight-line function of the sum of squared errors (a constant minus a multiple of it), not proportional to it, and its maximum is a different number from the smallest sum of squares. Note also that $\sigma^2$ dropped out: the best line is the same whatever the noise level. So you fit the line first and estimate the noise afterwards. Maximizing over $\sigma^2$ gives the average squared residual, $\hat\sigma^2 = \frac{1}{n}\sum_i (y^{(i)} - \hat{\boldsymbol\theta}^\top\mathbf{x}^{(i)})^2$, biased low for the same reason as before. Dividing by $n - d - 1$ instead of $n$, where $d$ is the number of features, removes the bias (@sec-regression-analysis-ols). Setting the gradient of the squared error to zero gives the *normal equations*, whose solution is $\hat{\boldsymbol\theta} = (\mathbf{X}^\top\mathbf{X})^{-1}\mathbf{X}^\top\mathbf{y}$ when the inverse exists. @sec-linear-models-mle walks through this derivation with numbers, and @sec-linear-models-normal-equations solves the normal equations.
 
 **Other noise models give other losses.** Change the distribution, and maximum likelihood hands you a different loss:
 
@@ -598,7 +598,7 @@ assert np.isclose(-stats.poisson.logpmf(y_c, lam_t) - math.log(math.factorial(y_
 
 Back to the restaurant whose first 3 customers didn't reorder. Maximum likelihood says its reorder rate is 0, because the MLE trusts the data completely, accidents included. What we want is to combine the data with what we already know: that the middle half of the app's restaurants have reorder rates between 20% and 40%.
 
-Bayes' rule does exactly that, once we treat the parameter as uncertain and give it a *prior* distribution $p(\theta)$, which encodes our belief before seeing the data (@sec-prob-bayes covers priors and posteriors). After seeing the data $\mathcal{D}$, the belief becomes the *posterior*:
+Bayes' rule does exactly that, once we treat the parameter as uncertain and give it a *prior* distribution $p(\theta)$, which encodes our belief before seeing the data (@sec-prob-bayes-updating covers priors and posteriors). After seeing the data $\mathcal{D}$, the belief becomes the *posterior*:
 
 $$
 p(\theta \mid \mathcal{D}) = \frac{p(\mathcal{D} \mid \theta)\, p(\theta)}{p(\mathcal{D})} \;\propto\; L(\theta)\, p(\theta) .
@@ -752,7 +752,7 @@ The right side is the tangent line (or, in several dimensions, the tangent plane
 
 This has a consequence worth knowing by heart. If $\nabla f(\mathbf{x}^*) = \mathbf{0}$, the condition reads $f(\mathbf{y}) \geq f(\mathbf{x}^*)$ for every $\mathbf{y}$. **For a convex function, a point where the gradient is zero is a global minimum.** "The gradient vanishes" and "this is the best possible point" become the same statement.
 
-**The second-order condition: curvature is never negative.** For a twice-differentiable function there's a test you can actually compute. $f$ is convex if and only if its Hessian, the matrix of second derivatives, is *positive semidefinite* everywhere: $\mathbf{v}^\top\nabla^2 f(\mathbf{x})\,\mathbf{v} \geq 0$ for every vector $\mathbf{v}$ and every point $\mathbf{x}$. In words, the function curves upward, or at least not downward, in every direction. (@sec-linalg-mvn covers positive semidefinite matrices; one is PSD exactly when all its eigenvalues are nonnegative.) In one dimension, the test is $f''(x) \geq 0$. Some examples:
+**The second-order condition: curvature is never negative.** For a twice-differentiable function there's a test you can actually compute. $f$ is convex if and only if its Hessian, the matrix of second derivatives, is *positive semidefinite* everywhere: $\mathbf{v}^\top\nabla^2 f(\mathbf{x})\,\mathbf{v} \geq 0$ for every vector $\mathbf{v}$ and every point $\mathbf{x}$. In words, the function curves upward, or at least not downward, in every direction. (@sec-linalg-mvn-psd covers positive semidefinite matrices; one is PSD exactly when all its eigenvalues are nonnegative.) In one dimension, the test is $f''(x) \geq 0$. Some examples:
 
 - $x^2$ has $f'' = 2$, and $e^x$ has $f'' = e^x$: both convex;
 - $-\log x$ has $f'' = 1/x^2$, and $x\log x$ has $f'' = 1/x$ for $x > 0$: both convex, which makes $\log x$ concave;
@@ -1046,7 +1046,7 @@ $$
 \mathbf{e} \;\leftarrow\; (\mathbf{I} - \eta\mathbf{A})\,\mathbf{e} .
 $$
 
-Now look along the eigenvectors of $\mathbf{A}$, which are the axes of the bowl's elliptical contours (@sec-linalg-mvn). Along an axis with curvature $c$ (the matching eigenvalue), the error is multiplied by $1 - \eta c$ at every step, and nothing else happens to it. So:
+Now look along the eigenvectors of $\mathbf{A}$, which are the axes of the bowl's elliptical contours (@sec-linalg-mvn-quadratic). Along an axis with curvature $c$ (the matching eigenvalue), the error is multiplied by $1 - \eta c$ at every step, and nothing else happens to it. So:
 
 - **The steepest axis sets the speed limit.** With curvatures between $m$ and $M$, the steepest axis blows up unless $\lvert 1 - \eta M\rvert < 1$, that is, unless $\eta < 2/M$.
 - **The flattest axis sets the pace.** It shrinks by a factor of $1 - \eta m$ per step, which is close to 1 when $\eta$ has to be small.
@@ -2151,7 +2151,7 @@ And the optimizers of this chapter:
 ::: {.callout-tip title="Q6 (medium). Where does the standard error of a maximum-likelihood estimate come from?" collapse="true"}
 **Answer.** From the curvature of the log-likelihood at its peak. For large samples the MLE is approximately normal, centered on the true value, with variance $1/(n\,\mathcal{I}(\theta))$, where the Fisher information $\mathcal{I}(\theta)$ is the expected negative second derivative of one observation's log-likelihood. A sharply peaked log-likelihood means a lot of information and a small standard error. For a coin, $\mathcal{I}(p) = 1/(p(1 - p))$, which gives the familiar $\sqrt{\hat p(1 - \hat p)/n}$. With several parameters, you invert the matrix of negative second derivatives at the MLE and take square roots of its diagonal, which is what statsmodels reports. The Cramér–Rao bound says no unbiased estimator can have a smaller variance than $1/(n\,\mathcal{I})$.
 
-**Likely follow-up.** *When can't you trust those standard errors?* With small samples, with a true value on the edge of the parameter space, when the range of the data depends on the parameter, or when the model is wrong. For a wrong model, sandwich standard errors or the bootstrap are safer.
+**Likely follow-up.** *When can't you trust those standard errors?* With small samples, with a true value on the edge of the parameter space, when the range of the data depends on the parameter, or when the model is wrong. For a wrong model, sandwich standard errors (@sec-regression-analysis-hetero) or the bootstrap are safer.
 :::
 
 ::: {.callout-tip title="Q7 (medium). How does the learning rate affect gradient descent, and why does gradient descent zigzag?" collapse="true"}

@@ -124,3 +124,14 @@ A fresh subagent checked every claim without the notes. It read the reader copy 
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 5 Nov 2026, together with chapters 34, 36 and 37. The questions above are still open, including whether Figure 6 should move to chapter 34.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Twelve Common-mistakes boxes: trim to seven? | Merge down to about seven | Twelve boxes merged into seven; the slips only the notes made are stated correctly in the main text, and coverage.md maps every errata item to its new place. |
+| LambdaMART experiment: keep the centered-features twist? | Keep the experiment and its narrower lesson | Nothing; the chapter stays as it was. |
+| Where YouTube's Figure 6 result belongs | Keep it in chapter 35; link to it from chapter 34 | Add a pointer in chapter 34's YouTube case study, after its sentence on deeper towers and more features, to chapter 35's box for the numbers. |
+| Last 'Still to add' item: Vinija Jain's notes | Remove the line; the chapters cite the originals | The header of references.bib now says nothing is left to add, and that chapters 34-36 cite the papers Vinija Jain's notes summarize. |

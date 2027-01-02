@@ -35,7 +35,8 @@ pts = lambda v: f"{100 * v:.1f}"                                  # 0.022 -> "2.
 **Why interviewers ask this:** a model is only as good as the evidence that it works. "How did you validate it?" and "How do you know the new model is better?" show quickly whether you'd catch overfitting, leakage and plain noise before they reach production.\
 **You should be able to:** explain why a training score is optimistic and a test score slightly pessimistic; put a confidence interval on a test accuracy; run $k$-fold cross-validation and choose $k$; tune hyperparameters with grid or random search without leaking information, and break ties with the one-standard-error rule; test whether one classifier beats another with McNemar's test; say what nested cross-validation estimates and when you need it.\
 **Prerequisites:** overfitting and the bias–variance trade-off (@sec-generalization). Confidence intervals (@sec-clt-ci) and hypothesis tests (@sec-hypothesis-tests) help, but each idea is explained here as it comes up.\
-**How often it comes up:** in nearly every ML breadth round, and in most project deep-dives · **Reading time:** about 2 hours
+**How often it comes up:** in nearly every ML breadth round, and in most project deep-dives · **Reading time:** about 2 hours\
+**Last checked:** January 2027. The scikit-learn splitters, search tools, defaults and deprecations named in this chapter were checked against the documentation and release notes of versions 1.9.1 (the one this book's code runs on) and 1.10.0 (released on 9 December 2026), and by running 1.9.1. The functions from SciPy 1.18, statsmodels 0.15 and torchvision were checked against their documentation.
 :::
 
 ## The 60-second answer {#sec-model-evaluation-short}
@@ -862,7 +863,7 @@ assert len({tuple(sorted(d.items())) for d in with_dist}) < 10        # repeats 
 ::: {.callout-note title="Going deeper: smarter search" collapse="true"}
 Grid and random search treat every trial as independent. Two families of methods learn as they go.
 
-- **Successive halving** [@jamieson2016nonstochastic] starts many candidates on a small budget, such as a few hundred examples or a few boosting rounds. It keeps the best half (or third) and gives the survivors more budget, round after round. *Hyperband* [@li2018hyperband] runs successive halving several times with different starting budgets, which hedges against killing slow starters too early. scikit-learn provides `HalvingGridSearchCV` and `HalvingRandomSearchCV`. In version 1.9 they're still experimental, so you must first run `from sklearn.experimental import enable_halving_search_cv`.
+- **Successive halving** [@jamieson2016nonstochastic] starts many candidates on a small budget, such as a few hundred examples or a few boosting rounds. It keeps the best half (or third) and gives the survivors more budget, round after round. *Hyperband* [@li2018hyperband] runs successive halving several times with different starting budgets, which hedges against killing slow starters too early. scikit-learn provides `HalvingGridSearchCV` and `HalvingRandomSearchCV`. As of version 1.10 they're still experimental, so you must first run `from sklearn.experimental import enable_halving_search_cv`.
 - **Bayesian optimization** [@snoek2012practical] fits a cheap model of "score as a function of the hyperparameters" to the trials so far, and uses it to choose the most promising next trial. It pays off when each trial is expensive, such as training a deep network for hours. Optuna is a popular library for it.
 
 All of them still need a validation set or cross-validation to score the trials, and all of them suffer the winner's curse.
@@ -1743,7 +1744,7 @@ print(f"best CV accuracy: {search.best_score_:.2%}")
 print(f"test accuracy:    {search.score(X_bc_te, y_bc_te):.2%}")
 ```
 
-Once again the best CV score, the maximum over 40 candidates, is higher than the test score, as the winner's curse leads you to expect, though with one test set of 143 tumors the size of that gap is itself noisy. Look, too, at the best `C`: it sits near the top of its range, 1,000. When the winner lands at the edge of a range, widen the range and search again, because the best value may lie beyond it. (Older tutorials that tune `HistGradientBoostingClassifier` this way first import `sklearn.experimental.enable_hist_gradient_boosting`. Since scikit-learn 1.0, that import does nothing but print a warning.)
+Once again the best CV score, the maximum over 40 candidates, is higher than the test score, as the winner's curse leads you to expect, though with one test set of 143 tumors the size of that gap is itself noisy. Look, too, at the best `C`: it sits near the top of its range, 1,000. When the winner lands at the edge of a range, widen the range and search again, because the best value may lie beyond it. (Older tutorials that tune `HistGradientBoostingClassifier` this way first import `sklearn.experimental.enable_hist_gradient_boosting`. Since scikit-learn 1.0, that import does nothing but print a warning, and version 1.12 will remove it.)
 
 ```{python}
 #| include: false
@@ -1854,7 +1855,7 @@ assert "multi_class" not in inspect.signature(LogisticRegression).parameters
 
 Logistic regression has the best nested score, `{python} pct(nested_lr)`, against `{python} pct(nested_knn)` for $k$-nearest neighbors. That number estimates how well "logistic regression, with `C` tuned over these five values by 2-fold CV" does on new data. It isn't the accuracy of any particular model. Is it really better than $k$-nearest neighbors? Not necessarily. With five outer folds whose scores spread by more than a point, a gap of `{python} pts(nested_lr - nested_knn)` points is within the noise, and you'd need a test from @sec-model-evaluation-algorithms to settle it. Both beat the decision tree by a much wider margin. Between two algorithms that score about the same, the simpler and cheaper one is a reasonable pick, here logistic regression. The last two lines build the model you'd ship: `final.best_estimator_`, tuned and refit on all the data.
 
-(Older code passes `multi_class="multinomial"` to `LogisticRegression`. That argument was deprecated in scikit-learn 1.5 and has since been removed; the multinomial loss is already the default when there are more than two classes.)
+(Older code passes `multi_class="multinomial"` to `LogisticRegression`. That argument was deprecated in scikit-learn 1.5 and has since been removed; the multinomial loss is already the default when there are more than two classes. In version 1.10 and later you'd also tune `logisticregression__alpha`, which equals `1/C`, because `C` is deprecated there.)
 
 ## Practical notes {#sec-model-evaluation-practical}
 

@@ -987,7 +987,7 @@ Here $w_t$ is the video watched at time $t$, so the "class" is *which* of the mi
 - **Demographics and context.** Geographic region and device are embedded. Gender, whether the user is logged in, and age are fed as numbers scaled to $[0, 1]$. These give reasonable recommendations to new users, who have no history yet.
 - **Example age,** fed as $x$ and $x^2$, which the next paragraphs explain.
 
-Everything is concatenated into one wide vector and passed through a "tower" of fully connected ReLU layers, each half as wide as the one below. Deeper towers and more features both improved the offline metric, a mean average precision on held-out watches; the best model the paper reports used all the features and four hidden layers, 2048, 1024, 512 and 256 units wide.
+Everything is concatenated into one wide vector and passed through a "tower" of fully connected ReLU layers, each half as wide as the one below. Deeper towers and more features both improved the offline metric, a mean average precision on held-out watches; the best model the paper reports used all the features and four hidden layers, 2048, 1024, 512 and 256 units wide. The features helped more than the depth did: the "Features beat depth" box in @sec-recsys-ranking-labels has the numbers.
 
 ```{python}
 #| label: fig-recsys-retrieval-youtube
@@ -1405,6 +1405,8 @@ import torch.nn.functional as F
 ### A synthetic video app {#sec-recsys-retrieval-code-data}
 
 The app has 3,000 users and 1,500 videos in 12 genres, over 70 days. Each video has an *appeal*, drawn from a skewed distribution so that a few videos are far more popular than most, and a release day: half the videos are back catalog, there from day 0, and the rest are released over the 70 days. A video's popularity spikes when it's released and fades over about a week. Each user likes a few genres. Each watch picks a genre from the user's taste, or, half the time, stays in the genre of their previous watch, like a session; then it picks a video in that genre with a chance proportional to its appeal times its freshness on that day.
+
+That description is all the later sections need, and the next two listings only make it precise, so skim them on a first read.
 
 ```{python}
 #| label: recsys-retrieval-data

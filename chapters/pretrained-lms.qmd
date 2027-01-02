@@ -48,7 +48,8 @@ def link(ax, x0, y0, x1, y1, text=None, color="0.3", ls="-", fs=6.5, dx=0.0, dy=
 **Why interviewers ask this:** almost every NLP or LLM system starts from a pretrained model. Interviewers want to know whether you understand what pretraining taught it, which kind of model fits a task, and how to adapt it cheaply and safely: fine-tuning, LoRA, distillation, and the instruction tuning and preference training that turn a text predictor into an assistant.\
 **You should be able to:** train a BPE tokenizer by hand and explain WordPiece and the unigram model; compare causal and masked language modeling, including BERT's 80/10/10 rule; say how GPT-1, BERT, GPT-2, GPT-3 and BART differ and what in-context learning is; choose between feature extraction, full fine-tuning and LoRA, and work out LoRA's savings; compute a distillation loss; explain RLHF's reward model and KL penalty, and derive DPO from them.\
 **Prerequisites:** language models, perplexity and decoding (@sec-rnn-sequences); attention and the transformer block (@sec-transformers); AdamW and warmup (@sec-dl-optimization)\
-**How often it comes up:** in nearly every interview for NLP, LLM and applied-AI roles, and often in ML breadth rounds · **Reading time:** about 150 minutes
+**How often it comes up:** in nearly every interview for NLP, LLM and applied-AI roles, and often in ML breadth rounds · **Reading time:** about 150 minutes\
+**Last checked:** January 2027. The Hugging Face libraries were checked against their documentation and source code: transformers 5.27 (and 4.57, where the text compares versions), tokenizers 1.0 and 0.23, and datasets 5.2. PyTorch's `cross_entropy` was checked against the documentation of 2.14 (the version this book's code runs on) and 2.16 (the current release).
 :::
 
 ## The 60-second answer {#sec-pretrained-lms-short}
@@ -327,7 +328,7 @@ assert wordpiece_encode("unbelievably", wp_vocab) == ["un", "##believ", "##ably"
 assert wordpiece_encode("hugz", wp_vocab) == ["[UNK]"]
 ```
 
-`hugz` fails because no piece covers the final `z`, and the greedy rule doesn't back off; it gives up on the whole word. A real WordPiece vocabulary includes every single character, with and without `##`, so this is rare in practice. Notice that "unbelievable" and "unbelievably" share their first two pieces, [`un`, `##believ`]. Pieces often line up with meaningful parts of a word, such as prefixes and suffixes, which lets the model reuse what it knows about each part. But they don't have to. A real vocabulary of 30,000 pieces keeps common words, possibly including "unbelievable" itself, whole, and the split you get depends on what was frequent in the training text. In the Hugging Face library, `tokenizers.BertWordPieceTokenizer` trains and applies a WordPiece vocabulary.
+`hugz` fails because no piece covers the final `z`, and the greedy rule doesn't back off; it gives up on the whole word. A real WordPiece vocabulary includes every single character, with and without `##`, so this is rare in practice. Notice that "unbelievable" and "unbelievably" share their first two pieces, [`un`, `##believ`]. Pieces often line up with meaningful parts of a word, such as prefixes and suffixes, which lets the model reuse what it knows about each part. But they don't have to. A real vocabulary of 30,000 pieces keeps common words, possibly including "unbelievable" itself, whole, and the split you get depends on what was frequent in the training text. In Hugging Face's `tokenizers` library, `BertWordPieceTokenizer` trains and applies a WordPiece vocabulary, in versions before 1.0. Version 1.0, from December 2026, dropped that class and can't train yet, so its documentation says to train with 0.23 and load the saved file [@huggingface2026tokenizers].
 
 #### SentencePiece and the unigram model
 
@@ -487,7 +488,7 @@ $$
 \ell_{\text{CLM}} = -\frac{1}{T}\sum_{t=1}^{T} \log p_{\boldsymbol\theta}(x_t \mid x_1, \dots, x_{t-1}) .
 $$ {#eq-pretrained-lms-clm}
 
-Here $p_{\boldsymbol\theta}$ is the model's predicted distribution over the vocabulary, with parameters $\boldsymbol\theta$. This is called *causal* language modeling because each prediction depends only on the past. A transformer computes all $T$ predictions in one forward pass: the inputs are the tokens and the targets are the same tokens shifted left by one, and a *causal mask* stops each position from attending to later ones (@sec-transformers). Every position gives a training signal, so a sequence of 1,000 tokens provides about 1,000 prediction exercises. The exponential of this loss is the perplexity of @sec-rnn-sequences.
+Here $p_{\boldsymbol\theta}$ is the model's predicted distribution over the vocabulary, with parameters $\boldsymbol\theta$. This is called *causal* language modeling because each prediction depends only on the past. A transformer computes all $T$ predictions in one forward pass: the inputs are the tokens and the targets are the same tokens shifted left by one, and a *causal mask* stops each position from attending to later ones (@sec-transformers-masks). Every position gives a training signal, so a sequence of 1,000 tokens provides about 1,000 prediction exercises. The exponential of this loss is the perplexity of @sec-rnn-sequences.
 
 #### Masked language modeling
 
@@ -618,7 +619,7 @@ Two influential objectives try to fix masked language modeling's weaknesses. *EL
 
 OpenAI's first GPT, now called GPT-1, set out the recipe in 2018 [@radford2018gpt]. Training has two stages, which together make the method *semi-supervised*: self-supervised on unlabeled text, then supervised on labeled examples.
 
-**Stage 1, generative pretraining.** A transformer decoder learns causal language modeling (@eq-pretrained-lms-clm) on BooksCorpus [@zhu2015aligning], which GPT-1's paper describes as over 7,000 unique unpublished books. Books were chosen because they contain long stretches of contiguous text, which teach the model to use long-range context. The model is a stack of 12 decoder blocks, each with masked (causal) self-attention, a residual connection and LayerNorm, then a feed-forward network, another residual connection and LayerNorm (@sec-transformers explains the block). It has 768-dimensional states, 12 attention heads, a context of 512 tokens and a BPE vocabulary built with 40,000 merges. A *decoder* here means the transformer's decoder without the cross-attention, since there is no encoder to attend to. The model has two output heads on the same final states: one predicts the next token (text prediction), and one is added later for the task (the task classifier).
+**Stage 1, generative pretraining.** A transformer decoder learns causal language modeling (@eq-pretrained-lms-clm) on BooksCorpus [@zhu2015aligning], which GPT-1's paper describes as over 7,000 unique unpublished books. Books were chosen because they contain long stretches of contiguous text, which teach the model to use long-range context. The model is a stack of 12 decoder blocks, each with masked (causal) self-attention, a residual connection and LayerNorm, then a feed-forward network, another residual connection and LayerNorm (@sec-transformers-block explains the block). It has 768-dimensional states, 12 attention heads, a context of 512 tokens and a BPE vocabulary built with 40,000 merges. A *decoder* here means the transformer's decoder without the cross-attention, since there is no encoder to attend to. The model has two output heads on the same final states: one predicts the next token (text prediction), and one is added later for the task (the task classifier).
 
 **Stage 2, discriminative fine-tuning.** For each task, feed the labeled input through the pretrained model, take the final hidden state $\mathbf{h}$ of the last token, and add one new linear layer with weights $\mathbf{W}_y$ followed by a softmax: $P(y \mid \mathbf{x}) = \operatorname{softmax}(\mathbf{h}\mathbf{W}_y)$. Then train everything on the task's labeled examples.
 
@@ -757,7 +758,7 @@ GPT-2, in 2019, kept GPT-1's left-to-right objective and asked a new question: c
 - **More, and better, data.** *WebText* was built by following the links in Reddit posts that had received at least 3 karma, as a cheap human filter for quality: 45 million links, which became slightly over 8 million documents and 40 GB of text after removing duplicates and cleaning. Wikipedia pages were removed, because many test sets are drawn from Wikipedia.
 - **Byte-level BPE** with a vocabulary of 50,257 tokens (@sec-pretrained-lms-tokenization), against GPT-1's 40,478.
 - **A context of 1,024 tokens** instead of 512, which helps the model use long-range context and leaves room for a whole document plus a prompt.
-- **Rearranged LayerNorms.** LayerNorm moved to the input of each sub-block, an extra LayerNorm was added after the last block, and the weights of the residual layers were scaled down at initialization by $1/\sqrt{N}$, where $N$ is, here, the number of residual layers. These "pre-LN" changes make deep stacks easier to train (@sec-norm-init, @sec-transformers).
+- **Rearranged LayerNorms.** LayerNorm moved to the input of each sub-block, an extra LayerNorm was added after the last block, and the weights of the residual layers were scaled down at initialization by $1/\sqrt{N}$, where $N$ is, here, the number of residual layers. These "pre-LN" changes make deep stacks easier to train (@sec-norm-init, @sec-transformers-block).
 
 The parameter counts follow from @eq-pretrained-lms-block-params. A GPT-style model has $L$ blocks, a token embedding table of $|\mathcal{V}| \times d$, a position table of $n_{\text{ctx}} \times d$ and, in GPT-2, a final LayerNorm. The output layer reuses the token embeddings, so it adds nothing:
 
@@ -972,7 +973,7 @@ Loss falls smoothly with scale, but some abilities seem to appear suddenly: a ta
 
 ### BART and T5: pretraining encoder–decoders {#sec-pretrained-lms-bart}
 
-BERT understands but can't generate, because it never learned to write left to right. GPT generates but reads only leftward context. BART, from Facebook AI in 2019, combines the two shapes: a bidirectional encoder like BERT's and an autoregressive decoder like GPT's [@lewis2020bart]. It's a standard encoder–decoder transformer, whose decoder attends to the encoder's final states through cross-attention (@sec-transformers), and it's pretrained from scratch, not built from BERT's or GPT's weights. "BERT plus GPT" describes its shape, not its parts.
+BERT understands but can't generate, because it never learned to write left to right. GPT generates but reads only leftward context. BART, from Facebook AI in 2019, combines the two shapes: a bidirectional encoder like BERT's and an autoregressive decoder like GPT's [@lewis2020bart]. It's a standard encoder–decoder transformer, whose decoder attends to the encoder's final states through cross-attention (@sec-transformers-architecture), and it's pretrained from scratch, not built from BERT's or GPT's weights. "BERT plus GPT" describes its shape, not its parts.
 
 **Pretraining: corrupt, then reconstruct.** BART corrupts a document with a noise function and trains the decoder to write out the original, with the usual cross-entropy on every token of the original. It's a *denoising autoencoder* (@sec-autoencoders-vae) for text. Because the decoder writes the whole document from scratch, the corrupted input doesn't have to line up with the output token by token, so any corruption is allowed, even one that changes the length. The paper tried five, shown here on the document "the cat sat . the dog ran ." (two sentences):
 
@@ -1033,7 +1034,7 @@ BART's authors summed up the trade-off: an encoder that sees the whole input is 
 - **Every token trains the model.** Next-token prediction gives a loss at every position, while masked language modeling uses about 15%.
 - **One architecture, one objective, one interface.** Any task can be posed as text in, text out, as T5 showed, and a decoder can do it without a separate encoder.
 - **In-context learning** appeared in large decoders and made a single model usable for tasks it was never trained on.
-- **Generation is cheap.** A decoder caches the keys and values of past tokens and adds one token at a time (the KV cache, @sec-transformers).
+- **Generation is cheap.** A decoder caches the keys and values of past tokens and adds one token at a time (the KV cache, @sec-transformers-kv-cache).
 
 ::: {.callout-tip title="A good place to pause"}
 You've now seen how pretrained models are built: tokenizers, objectives and the GPT, BERT and BART families. The rest of the chapter is about adapting them: fine-tuning, distillation, parameter-efficient methods and alignment. On a first read, you can skip the collapsed boxes.
@@ -1602,7 +1603,7 @@ Preference training keeps changing; three directions are worth recognizing by na
 
 A question that comes up in interviews and in real projects: *can I fine-tune a 7-billion-parameter model on the GPU I have?* Let's work it out for LLaMA-7B, with full fine-tuning, LoRA and QLoRA.
 
-**Step 1: count the parameters.** LLaMA-7B has 32 blocks with $d = 4{,}096$ [@touvron2023llama]. Its feed-forward network uses three matrices (a gated design, @sec-transformers) with a hidden size of $\frac{2}{3} \cdot 4d$, which the released code rounds up to 11,008; the released tokenizer has 32,000 tokens; and the input and output embedding tables are separate. There are no biases, and each normalization layer has one gain vector. Per block:
+**Step 1: count the parameters.** LLaMA-7B has 32 blocks with $d = 4{,}096$ [@touvron2023llama]. Its feed-forward network uses three matrices (a gated design, @sec-transformers-block) with a hidden size of $\frac{2}{3} \cdot 4d$, which the released code rounds up to 11,008; the released tokenizer has 32,000 tokens; and the input and output embedding tables are separate. There are no biases, and each normalization layer has one gain vector. Per block:
 
 - attention: four $d \times d$ matrices, $4 \times 4{,}096^2 = 67{,}108{,}864$;
 - feed-forward: three $4{,}096 \times 11{,}008$ matrices, $3 \times 45{,}088{,}768 = 135{,}266{,}304$;
@@ -1686,7 +1687,7 @@ torch.set_num_threads(1)     # tiny models run fastest on one thread
 
 ### A tiny GPT
 
-The model is a stack of pre-LN transformer blocks, like GPT-2's, with token and position embeddings at the bottom and a final LayerNorm and a tied output layer at the top. @sec-transformers explains the block; here it's a means to an end. The four projections in the attention layer are separate `nn.Linear` layers, so that LoRA can wrap them later, and PyTorch's `F.scaled_dot_product_attention` applies the causal mask.
+The model is a stack of pre-LN transformer blocks, like GPT-2's, with token and position embeddings at the bottom and a final LayerNorm and a tied output layer at the top. @sec-transformers-block explains the block; here it's a means to an end. The four projections in the attention layer are separate `nn.Linear` layers, so that LoRA can wrap them later, and PyTorch's `F.scaled_dot_product_attention` applies the causal mask.
 
 ```{python}
 #| label: pretrained-lms-tiny-gpt
@@ -2143,7 +2144,7 @@ plt.show()
 
 Both runs start at a loss of exactly $\log 2 = 0.693$, because the policy starts as a copy of the reference. Both end with the unhelpful answer nearly gone, and not only for the six training questions: on the two held-out questions, the probability of "look it up." fell from `{python} f"{P_CURT_SFT_HELD[0]:.2f}"` and `{python} f"{P_CURT_SFT_HELD[1]:.2f}"` to at most `{python} f"{math.ceil(max(p.max().item() for p in P_HELD_DPO.values()) * 1000) / 1000:.3f}"`. The preference was about style, not about particular questions, so it carried over. But only so far: what carried over is avoiding that one reply. The held-out questions' helpful answers, which the model never saw, are as unlikely as before, with log-probabilities averaging `{python} f"{HELD_HELP_SFT.mean().item():.0f}"` before DPO and `{python} f"{HELD_HELP_DPO[0.5].mean().item():.0f}"` after it with $\beta = 0.5$. Suppressing a bad answer doesn't create a good one; the probability goes to whatever else the model can say.
 
-@fig-pretrained-lms-dpo shows how it got there. In both runs, the helpful answers' log-probability never rose by more than a nat, while that of "look it up." fell by more than ten: DPO satisfied its loss mostly by making the rejected answer unlikely, not by making the preferred ones likelier. Nothing in the loss stops the preferred answers' probability from falling, either, as long as the rejected answer's falls faster, and with $\beta = 0.1$ it sometimes does. This run ended with the helpful answers `{python} f"{abs(H1[-1, 0]):.2f}"` nats `{python} "above" if H1[-1, 0] > 0 else "below"` the reference; in our tests with other random seeds, the $\beta = 0.1$ run ended below the reference about one time in six.
+@fig-pretrained-lms-dpo shows how it got there. In both runs, the helpful answers' log-probability never rose by more than a nat, while that of "look it up." fell by more than ten: DPO satisfied its loss mostly by making the rejected answer unlikely, not by making the preferred ones likelier. Nothing in the loss stops the preferred answers' probability from falling, either, as long as the rejected answer's falls faster, and with $\beta = 0.1$ it sometimes does. This run ended with the helpful answers `{python} f"{abs(H1[-1, 0]):.2f}"` nats `{python} "above" if H1[-1, 0] > 0 else "below"` the reference.
 
 The value of $\beta$ sets how far the policy goes. The loss depends only on the margin $\beta(\Delta_w - \Delta_l)$, where $\Delta$ is how far an answer's log-probability has moved from the reference. With $\beta = 0.5$, a gap of about `{python} f"{H5[-1, 0] - H5[-1, 1]:.0f}"` nats already drives the loss close to zero, and the lines level off. With $\beta = 0.1$, the same loss needs a gap five times larger, so training keeps pushing: after 60 steps the rejected answer's log-probability is down by `{python} f"{-H1[-1, 1]:.0f}"` nats instead of `{python} f"{-H5[-1, 1]:.0f}"`, and the loss is still `{python} f"{H1[-1, 2]:.2f}"`. A small $\beta$ is a weak tie to the reference, in DPO as in RLHF.
 
@@ -2400,8 +2401,8 @@ The early models' numbers sit close together, so they're easy to swap. BERT has 
 "No task-specific training" is easy to stretch into "no instructions". GPT-2 still needed a prompt format that signals the task, such as "TL;DR:" after an article. And the "zero-shot classification" pipelines on model hubs work differently again: they use a model fine-tuned for natural language inference and score each label as a hypothesis (@sec-pretrained-lms-gpt2).
 :::
 
-::: {.callout-warning title="Mistake: believing sparse attention patterns are learned"}
-A set like $S_7 = \{1, 4, 7\}$ looks like something a model might have picked. In the Sparse Transformer and GPT-3, the patterns are fixed by design: $\{1, 4, 7\}$ is the strided pattern with stride 3. And the sets index sequence positions, not embedding dimensions, so each attended position contributes a whole key vector (@sec-pretrained-lms-gpt3).
+::: {.callout-warning title="Mistake: believing GPT-3's sparse attention patterns are learned"}
+A set like $S_7 = \{1, 4, 7\}$ looks like something a model might have picked. In the Sparse Transformer and GPT-3, the patterns are fixed by design: $\{1, 4, 7\}$ is the strided pattern with stride 3. And the sets index sequence positions, not embedding dimensions, so each attended position contributes a whole key vector (@sec-pretrained-lms-gpt3). (Some newer models, DeepSeek-V4 among them, do learn which positions to attend to [@deepseek2026v4].)
 :::
 
 ::: {.callout-warning title="Mistake: thinking BART's ablation tried every combination of noise"}

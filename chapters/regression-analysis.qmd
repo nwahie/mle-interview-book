@@ -567,7 +567,7 @@ where $s_y^2$ is the sample variance of $y$. For the students, $R^2_{\text{adj}}
 
 When does a new feature raise adjusted $R^2$? Exactly when its $t$-statistic in the bigger model is above 1 in absolute value (the box below proves it). For a feature that's pure noise, that happens about a third of the time, since $P(\lvert t \rvert > 1) = 0.32$ when there are many degrees of freedom. So adjusted $R^2$ is a lenient filter. It keeps many features that a 5% test, which needs $\lvert t \rvert$ of about 2, would drop.
 
-Some regression courses call the other side of the same coin the *kiss of death*: a feature whose $\lvert t \rvert$ is below 1 *raises* $s$ and lowers adjusted $R^2$. Be careful about what rises. SSE never goes up when you add a feature. What goes up is SSE divided by the residual degrees of freedom, which just lost one: the drop in SSE was too small to pay for it.
+I call the other side of the same coin the *kiss of death*: a feature whose $\lvert t \rvert$ is below 1 *raises* $s$ and lowers adjusted $R^2$. Be careful about what rises. SSE never goes up when you add a feature. What goes up is SSE divided by the residual degrees of freedom, which just lost one: the drop in SSE was too small to pay for it.
 
 ::: {.callout-note title="Derivation: adjusted $R^2$ rises exactly when $\lvert t \rvert > 1$" collapse="true"}
 Let a model have $\text{SSE}_0$ with $D + 1$ residual degrees of freedom. Add one feature, and the new model has $\text{SSE}_1 \leq \text{SSE}_0$ with $D$ degrees of freedom. Adjusted $R^2$ rises exactly when $s^2$ falls:
@@ -2587,20 +2587,8 @@ All three get called "the standard error". $s = \sqrt{\text{SSE}/(n - d - 1)}$ i
 An arch sits below zero at the ends, so it looks as if the errors' mean is off. With an intercept, the residuals always average exactly zero overall. An arch means they don't average zero *at each fitted value*: the mean isn't linear, and a curve or an interaction is missing (@sec-regression-analysis-residuals).
 :::
 
-::: {.callout-warning title="Mistake: mixing up the two partial plots"}
-Both involve "the other features", so their names and steps blur. An *added-variable plot* puts the residuals of $y$ on the other features against the residuals of $x_j$ on the other features, and its slope is $\hat\beta_j$. A *partial-residual plot* puts $e_i + \hat\beta_j x_{ij}$ against $x_j$, and is better for spotting a curve. In my notes, the explanations of the two auxiliary regressions had swapped places, and "the effect of $y$ on $x$" should have been the effect of $x$ on $y$ (@sec-regression-analysis-vif).
-:::
-
-::: {.callout-warning title="Mistake: thinking collinearity spoils nothing but the coefficients"}
-Predictions are fine, so it's tempting to call collinearity harmless otherwise. But the standard errors balloon, $t$-tests fail while the $F$-test passes, signs flip, coefficient-based feature importances become unreliable, and predictions break for new data that don't follow the old correlation. My notes also illustrated collinearity with population density as a feature for predicting population. Density is population divided by a nearly fixed land area, a copy of the target: that's leakage, not mere correlation (@sec-regression-analysis-vif).
-:::
-
 ::: {.callout-warning title="Mistake: treating SHAP values as a fix for collinearity"}
 SHAP values explain individual predictions, so they sound like a way to untangle correlated features. They explain a model that's already fit, and leave its coefficients unchanged; with correlated features they split the credit in a way that depends on how they're computed. The fixes are dropping, combining or regularizing features, or getting more varied data.
-:::
-
-::: {.callout-warning title="Mistake: saying a useless feature makes the fit worse"}
-When adjusted $R^2$ falls, it sounds as if the model explains less. In my notes, adding horsepower to a model of car prices by car type nudged $R^2$ from 0.74 to 0.75 but raised $s$ from 10,530 to 10,760, and I wrote that the unexplained variation went up. It didn't: SSE never rises when you add a feature, so the fit to the data can't get worse. What rises is the *estimated noise variance*, $s^2 = \text{SSE}/(n - d - 1)$, because a degree of freedom was spent and the drop in SSE didn't pay for it. That happens exactly when the new feature's $\lvert t \rvert < 1$ (@sec-regression-analysis-r2).
 :::
 
 ::: {.callout-warning title="Mistake: removing every high p-value at once"}
@@ -2621,10 +2609,6 @@ It sounds natural that each curvature needs a degree, and that collinearity betw
 
 ::: {.callout-warning title="Mistake: reading a dummy's $t$-test as a test of a different relationship"}
 The dummy separates two groups, so its test sounds like a test of whether the groups behave differently. Without interactions, the model forces one slope on every group, and the dummy's test compares only their levels at equal values of the other features. A difference in slope needs an interaction term (@sec-regression-analysis-dummies).
-:::
-
-::: {.callout-warning title="Mistake: thinking the base level changes what's significant"}
-Two printouts with different base levels show different p-values, which looks like a different conclusion. But changing the base only relabels the model: the fit is identical, and every pairwise comparison has the same estimate and p-value in both. In my notes, two printouts of car prices on horsepower and car type (five types, F1 to F5) couldn't both be right. With F1 as the base, F2's coefficient was 15,200 with $p = 0.0087$, so with F2 as the base, F1's had to be exactly $-15{,}200$ with the same p-value, and the intercept $15{,}406 + 15{,}200 = 30{,}606$. I'd also written "F1" where the significant dummy was F2, and listed three dummies where five types need four. To ask whether the category matters, use the joint $F$-test; for all the pairs, Tukey-adjusted comparisons. And a regression on dummies isn't a weaker cousin of ANOVA: it *is* one-way ANOVA (@sec-regression-analysis-dummies).
 :::
 
 ::: {.callout-warning title="Mistake: reading main effects in an interaction model at typical values"}

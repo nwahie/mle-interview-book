@@ -1,8 +1,8 @@
 % references.bib, seeded 2026-10-24 with the sources detected in the author's notes and
 % the verification references listed in PLAN.md §5. Check pages/DOIs when a chapter first cites an entry.
 %
-% Still to add once verified (talks and posts the notes draw on):
-%   Vinija Jain's recommender-system notes.
+% Nothing is left to add from the sources the notes draw on. Vinija Jain's recommender-system notes
+% have no entry of their own: chapters 34-36 cite the papers they summarize.
 
 % ---------------------------------------------------------------- course notes and books
 
@@ -3762,28 +3762,6 @@
   doi     = {10.1093/biomet/65.2.273}
 }
 
-@article{vonluxburg2007tutorial,
-  author  = {{von Luxburg}, Ulrike},
-  title   = {A Tutorial on Spectral Clustering},
-  journal = {Statistics and Computing},
-  volume  = {17},
-  number  = {4},
-  pages   = {395--416},
-  year    = {2007},
-  doi     = {10.1007/s11222-007-9033-z}
-}
-
-@article{shi2000normalized,
-  author  = {Shi, Jianbo and Malik, Jitendra},
-  title   = {Normalized Cuts and Image Segmentation},
-  journal = {IEEE Transactions on Pattern Analysis and Machine Intelligence},
-  volume  = {22},
-  number  = {8},
-  pages   = {888--905},
-  year    = {2000},
-  doi     = {10.1109/34.868688}
-}
-
 @article{dhillon2001concept,
   author  = {Dhillon, Inderjit S. and Modha, Dharmendra S.},
   title   = {Concept Decompositions for Large Sparse Text Data Using Clustering},
@@ -4416,6 +4394,14 @@
   booktitle = {Advances in Neural Information Processing Systems (NeurIPS), Datasets and Benchmarks Track},
   year      = {2025},
   url       = {https://arxiv.org/abs/2506.16791}
+}
+
+@inproceedings{purucker2026beyond,
+  author    = {Purucker, Lennart and Tschalzev, Andrej and Erickson, Nick and Blayer, Gioia and Holzm{\"u}ller, David and Arazi, Alan and Pfefferle, Alexander and Tajjar, Mustafa and Varoquaux, Ga{\"e}l and Hutter, Frank},
+  title     = {Beyond {IID}: How General Are Tabular Foundation Models, Really?},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS), Datasets and Benchmarks Track},
+  year      = {2026},
+  url       = {https://arxiv.org/abs/2606.30410}
 }
 
 @misc{grinsztajn2025tabpfn25,
@@ -6247,14 +6233,6 @@
   url       = {https://proceedings.mlr.press/v161/bachlechner21a.html}
 }
 
-@misc{raschka2022batch,
-  author       = {Raschka, Sebastian},
-  title        = {No, We Don't Have to Choose Batch Sizes As Powers Of 2},
-  howpublished = {Blog post},
-  year         = {2022},
-  url          = {https://sebastianraschka.com/blog/2022/batch-size-2.html}
-}
-
 @inproceedings{yun2019cutmix,
   author    = {Yun, Sangdoo and Han, Dongyoon and Oh, Seong Joon and Chun, Sanghyuk and Choe, Junsuk and Yoo, Youngjoon},
   title     = {{CutMix}: Regularization Strategy to Train Strong Classifiers with Localizable Features},
@@ -7091,6 +7069,16 @@
   doi       = {10.1109/ICASSP.2019.8682336}
 }
 
+@article{prabhavalkar2024endtoend,
+  author  = {Prabhavalkar, Rohit and Hori, Takaaki and Sainath, Tara N. and Schl{\"u}ter, Ralf and Watanabe, Shinji},
+  title   = {End-to-End Speech Recognition: A Survey},
+  journal = {IEEE/ACM Transactions on Audio, Speech, and Language Processing},
+  volume  = {32},
+  pages   = {325--351},
+  year    = {2024},
+  doi     = {10.1109/TASLP.2023.3328283}
+}
+
 @misc{olah2015understanding,
   author       = {Olah, Christopher},
   title        = {Understanding {LSTM} Networks},
@@ -7178,7 +7166,8 @@
   title        = {Lecture 6e---{rmsprop}: Divide the gradient by a running average of its recent magnitude},
   howpublished = {Lecture slides, Coursera: Neural Networks for Machine Learning},
   year         = {2012},
-  url          = {https://www.cs.toronto.edu/~tijmen/csc321/slides/lecture_slides_lec6.pdf}
+  url          = {https://www.cs.toronto.edu/~tijmen/csc321/slides/lecture_slides_lec6.pdf},
+  note         = {Slides by Geoffrey Hinton with Nitish Srivastava and Kevin Swersky, which credit the method to Tieleman, who never published it}
 }
 
 @inproceedings{smith2018dontdecay,
@@ -8432,6 +8421,14 @@
   url       = {https://openreview.net/forum?id=PxTIG12RRHS}
 }
 
+@misc{openai2025imagecard,
+  author       = {{OpenAI}},
+  title        = {Addendum to {GPT-4o} System Card: Native Image Generation},
+  howpublished = {System card, 25 March 2025},
+  year         = {2025},
+  url          = {https://openai.com/index/gpt-4o-image-generation-system-card-addendum/}
+}
+
 @article{efron2011tweedie,
   author  = {Efron, Bradley},
   title   = {{Tweedie's} Formula and Selection Bias},
@@ -8752,6 +8749,14 @@
   year         = {2020},
   doi          = {10.5281/zenodo.3908559},
   url          = {https://github.com/ultralytics/yolov5}
+}
+
+@misc{jocher2026yolo26,
+  author        = {Jocher, Glenn and Qiu, Jing and Liu, Mengyu and Lyu, Shuai and Akyon, Fatih Cagatay and Kalfaoglu, Muhammet Esat},
+  title         = {{Ultralytics YOLO26}: Unified Real-Time End-to-End Vision Models},
+  year          = {2026},
+  eprint        = {2606.03748},
+  archivePrefix = {arXiv}
 }
 
 @inproceedings{carion2020end,
@@ -10209,6 +10214,30 @@
   archivePrefix = {arXiv}
 }
 
+@misc{glm2026glm5,
+  author        = {{GLM-5 Team}},
+  title         = {{GLM-5}: from Vibe Coding to Agentic Engineering},
+  year          = {2026},
+  eprint        = {2602.15763},
+  archivePrefix = {arXiv}
+}
+
+@misc{deepseek2026v4,
+  author        = {{DeepSeek-AI}},
+  title         = {{DeepSeek-V4}: Towards Highly Efficient Million-Token Context Intelligence},
+  year          = {2026},
+  eprint        = {2606.19348},
+  archivePrefix = {arXiv}
+}
+
+@misc{kimi2026k3,
+  author        = {{Kimi Team}},
+  title         = {{Kimi K3}: Open Frontier Intelligence},
+  year          = {2026},
+  eprint        = {2607.24653},
+  archivePrefix = {arXiv}
+}
+
 @inproceedings{jiang2024megascale,
   author    = {Jiang, Ziheng and Lin, Haibin and Zhong, Yinmin and Huang, Qi and Chen, Yangrui and Zhang, Zhi and Peng, Yanghua and Li, Xiang and Xie, Cong and Nong, Shibiao and Jia, Yulu and He, Sun and Chen, Hongmin and Bai, Zhihao and Hou, Qi and Yan, Shipeng and Zhou, Ding and Sheng, Yiyao and Jiang, Zhuo and Xu, Haohan and Wei, Haoran and Zhang, Zhang and Nie, Pengfei and Zou, Leqi and Zhao, Sida and Xiang, Liang and Liu, Zherui and Li, Zhe and Jia, Xiaoying and Ye, Jianxi and Jin, Xin and Liu, Xin},
   title     = {{MegaScale}: Scaling Large Language Model Training to More Than 10,000 {GPUs}},
@@ -10496,6 +10525,15 @@
   howpublished = {Hugging Face LLM Course, Chapter 6},
   year         = {2021},
   url          = {https://huggingface.co/learn/llm-course/chapter6/6}
+}
+
+@misc{huggingface2026tokenizers,
+  author       = {{Hugging Face}},
+  title        = {Migrating to Tokenizers v1 (from 0.x)},
+  howpublished = {Tokenizers documentation, version 1.0.0},
+  year         = {2026},
+  url          = {https://huggingface.co/docs/tokenizers/v1.0.0/en/migration},
+  note         = {Accessed 1 January 2027}
 }
 
 @inproceedings{petrov2023language,
@@ -13352,7 +13390,7 @@
   howpublished = {OpenAI API documentation},
   year         = {2026},
   url          = {https://developers.openai.com/api/docs/deprecations},
-  note         = {Accessed 17 November 2026}
+  note         = {Accessed 1 January 2027}
 }
 
 @misc{openai2026filenames,
@@ -17900,15 +17938,6 @@
   howpublished = {Feast API reference, version 0.67},
   year         = {2026},
   url          = {https://feast.readthedocs.io/en/stable/_modules/feast/feature_view.html},
-  note         = {Accessed 1 November 2026}
-}
-
-@misc{mlflow2026workflow,
-  author       = {{MLflow Project}},
-  title        = {Model Registry Workflows},
-  howpublished = {MLflow documentation},
-  year         = {2026},
-  url          = {https://mlflow.org/docs/latest/ml/model-registry/workflow/},
   note         = {Accessed 1 November 2026}
 }
 

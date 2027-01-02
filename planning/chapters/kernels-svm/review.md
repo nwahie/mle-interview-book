@@ -85,3 +85,11 @@ After both reviews: all asserts pass; 25 perturbed runs and 24 seed variants giv
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 29 Oct 2026. The hand-over questions in this log are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| One book-wide fix for stranded headings | One rule in the LaTeX preamble for every heading | styles/preamble.tex now starts a new page when a section title has less than 8 lines below it, or 16 lines when a table follows directly; the five local workarounds in chapters 4, 13 and 19 are gone. |

@@ -231,3 +231,5 @@ Status after drafting (step 7): ✅ included (section) · 🔀 moved (→ chapte
 - [x] diagrams drawn with the Part VI helpers, copied unchanged: helpers copied unchanged from data-infra, plus a trapezoid stage helper after them; map, funnel, stages, two-tower, inbatch, youtube, hm drawn with them
 - [x] Last checked line; every product and system claim checked: header: Last checked November 2026 (implicit 0.7.3, Spark 4.3, TFRS 0.7.7, TorchRec 1.9, FAISS 1.15.1, OpenSearch 3.9, KServe 0.21, Merlin, the Hopsworks tutorial's history; paper claims against the papers)
 - [x] one notation for users, items and scores across chapters 34–36, recorded in the shared notes: shared notes file ch34-36-recsys-notation.md (ch36 follows it); used in intuition › follow and throughout
+
+Added on 1 Jan 2027, from the author's answers to the open questions; not from the notes: a sentence before the synthetic video app's listings that says readers can skim them (code › data), and a pointer from how › youtube to the "Features beat depth" box in chapter 35 (how › labels), which has Figure 6's numbers.

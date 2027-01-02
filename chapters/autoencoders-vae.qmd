@@ -46,7 +46,8 @@ def pct(v, digits=0):
 **Why interviewers ask this:** the autoencoder is the simplest network that learns without labels, and the variational autoencoder (VAE) is the cleanest example of a deep generative model trained by maximum likelihood. A few questions quickly show whether you can connect an architecture to a probabilistic objective: the evidence lower bound, the KL divergence and the reparameterization trick. Autoencoders also show up in applied work, in anomaly detection, in embeddings, and as the compression stage inside latent diffusion models.\
 **You should be able to:** explain what the bottleneck does, and why a linear autoencoder learns the same subspace as PCA; compute the output size of a transposed convolution and explain checkerboard artifacts; derive the evidence lower bound two ways and the closed-form KL term; explain the reparameterization trick and why its gradients are less noisy than the score-function estimator's; diagnose blurry samples and posterior collapse; build an anomaly detector from reconstruction error.\
 **Prerequisites:** PCA (@sec-dim-reduction), EM and its lower bound (@sec-clustering-em), MLPs and backpropagation (@sec-nn-fundamentals), convolutions (@sec-cnn)\
-**How often it comes up:** in most deep-learning rounds that touch generative models or representation learning, and in applied rounds on anomaly detection · **Reading time:** about 140 minutes
+**How often it comes up:** in most deep-learning rounds that touch generative models or representation learning, and in applied rounds on anomaly detection · **Reading time:** about 140 minutes\
+**Last checked:** January 2027. PyTorch's layer signatures, defaults and mixed-precision rules were checked against the documentation and source code of 2.14 (the version this book's code runs on) and 2.16 (the current release), and the MNIST listing against torchvision 0.29.
 :::
 
 ## The 60-second answer {#sec-autoencoders-vae-short}
@@ -2195,7 +2196,7 @@ with torch.no_grad():
 A few details in that loop are easy to get wrong:
 
 - **Per-image sums.** `F.mse_loss` averages over every element by default. Here we need one reconstruction number per image, to add to that image's KL, so `reduction="none"` keeps the per-pixel errors and `.view(len(features), -1).sum(dim=1)` adds up each image's 784. The result has shape `(batch,)`, one number per image, and so does the KL line: summing over a dimension removes it, unless you pass `keepdim=True`.
-- **The weight on reconstruction.** `noise`, the decoder's $\sigma_x$, sets the balance between the two terms, as in @sec-autoencoders-vae-likelihood. Many tutorials write `recon_weight * recon + kl` with a weight they tune by hand, which is the same knob. For BCE, the Bernoulli decoder, drop the final `nn.Sigmoid()` so the decoder outputs logits, and replace the `mse_loss` line with `F.binary_cross_entropy_with_logits(decoded, features, reduction="none")`, without the division. Working from logits is more numerically stable, and it's the version PyTorch allows under mixed precision, where `F.binary_cross_entropy` refuses to run.
+- **The weight on reconstruction.** `noise`, the decoder's $\sigma_x$, sets the balance between the two terms, as in @sec-autoencoders-vae-likelihood. Many tutorials write `recon_weight * recon + kl` with a weight they tune by hand, which is the same knob. For BCE, the Bernoulli decoder, drop the final `nn.Sigmoid()` so the decoder outputs logits, and replace the `mse_loss` line with `F.binary_cross_entropy_with_logits(decoded, features, reduction="none")`, without the division. Working from logits is more numerically stable, and it's the version PyTorch allows under mixed precision on NVIDIA GPUs, where `F.binary_cross_entropy` refuses to run.
 - **Names.** With the sigmoid in place, `decoded` holds pixel values between 0 and 1, so don't call them `logits`, which by convention are scores *before* the sigmoid: `nn.BCEWithLogitsLoss` applies its own sigmoid and would get the wrong input. And don't give the loss function and the loss value the same name: `loss = F.mse_loss` followed by `loss = loss(decoded, features)` works once, then fails on the second batch, because `loss` is now a tensor.
 - **Generation** runs under `model.eval()` and `torch.no_grad()`, and the random codes must be on the same device as the model.
 
@@ -2431,18 +2432,6 @@ With a single example in front of you, averaging its hidden units is the obvious
 Sparse autoencoders are often pitched for anomaly detection, so the two get linked. What makes reconstruction error flag anomalies is training on normal data with a model that can't copy. Sparsity is one way to stop the copying; a bottleneck or denoising works too.
 :::
 
-::: {.callout-warning title="Mistake: calling a transposed convolution a deconvolution, or a strided convolution"}
-It does run a convolution "backwards", and many papers use the name. But it multiplies by the transpose of the convolution's matrix, not its inverse, so it restores the shape and not the values. In the zero-insertion picture, the stride goes into the spacing between input pixels, and the kernel then slides with stride 1: a $2 \times 2$ map spread and padded to $7 \times 7$ gives $7 - 3 + 1 = 5$ outputs per row (@sec-autoencoders-vae-transposed).
-:::
-
-::: {.callout-warning title="Mistake: relying on positional arguments in Conv2d and ConvTranspose2d"}
-Positional arguments save typing, and the first line of a model often uses keywords in a different order. But `nn.Conv2d(32, 64, (2, 2), (3, 3), 1)` means kernel $2 \times 2$ and stride 3, because the positional order is `in_channels, out_channels, kernel_size, stride, padding`. Spell them out with keywords, and note the plural and the underscores: `in_channels`, `out_channels`, `kernel_size`.
-:::
-
-::: {.callout-warning title="Mistake: saying the ELBO is easy to optimize because it's concave"}
-The log is concave, and that's in the derivation, so the claim sounds plausible. But the log's concavity only makes Jensen's inequality point the right way. With neural networks inside, the ELBO isn't concave in the weights. It's easier to work with than $\log p(\mathbf{x})$ because its expectation sits outside the log and runs over the encoder's distribution, so single samples give unbiased estimates and the reparameterization trick gives low-variance gradients (@sec-autoencoders-vae-elbo).
-:::
-
 ::: {.callout-warning title="Mistake: calling the reconstruction term the ELBO"}
 The reconstruction term is the part that looks like a loss, so it's easy to give it the name. The ELBO is both terms together, $\mathbb{E}_q[\log p(\mathbf{x} \mid \mathbf{z})] - D_{\mathrm{KL}}(q \,\|\, p(\mathbf{z}))$, and the VAE loss is its negative. And the quantity it bounds is $\log p(\mathbf{x}) = \log \mathbb{E}_{\mathbf{z} \sim p(\mathbf{z})}[p(\mathbf{x} \mid \mathbf{z})]$, with the expectation over the *prior*, which is intractable, not merely awkward.
 :::
@@ -2451,16 +2440,8 @@ The reconstruction term is the part that looks like a loss, so it's easy to give
 Diagrams label the bottleneck "$\mathcal{N}(0, 1)$", which suggests it. But each image gets its own Gaussian, $\mathcal{N}(\boldsymbol\mu(\mathbf{x}), \operatorname{diag}\boldsymbol\sigma^2(\mathbf{x}))$, usually narrow and far from the origin. It's the pool of all of them that should resemble the prior, and it only does so roughly, which is why some prior samples decode poorly (@sec-autoencoders-vae-failures).
 :::
 
-::: {.callout-warning title="Mistake: botching the multivariate Gaussian"}
-The one-dimensional density is so familiar that it's tempting to stretch it. In $k$ dimensions the normalizing constant is $(2\pi)^{k/2}\lvert\boldsymbol\Sigma\rvert^{1/2}$, not $\sqrt{2\pi\lvert\boldsymbol\Sigma\rvert}$. The off-diagonal covariance is $\rho_{12}\sigma_1\sigma_2$, not $\sigma_1\sigma_2$, which would make the matrix singular. And unit variances say nothing about the covariances: the VAE's diagonal covariance is a modeling choice, not a consequence of anything (@sec-autoencoders-vae-vae).
-:::
-
 ::: {.callout-warning title="Mistake: calling mu and sigma weights, and sampling the encoder to generate"}
 Gradients do flow through $\boldsymbol\mu$ and $\boldsymbol\sigma$, which makes them feel like parameters. They're encoder outputs that change with every input; the weights sit inside the encoder, and $\boldsymbol\epsilon$ is never learned. And $\mathbf{z} = \boldsymbol\mu + \boldsymbol\sigma \odot \boldsymbol\epsilon$ is the training-time trick. To generate, sample $\mathbf{z}$ from the prior and run only the decoder (@sec-autoencoders-vae-reparam).
-:::
-
-::: {.callout-warning title="Mistake: using half of the binary cross-entropy"}
-The general cross-entropy $-\sum p\log q$ looks like it applies to one pixel as $-x\log\hat x$. For a binary variable it needs both outcomes, $-[x\log\hat x + (1 - x)\log(1 - \hat x)]$. The half version is smallest at $\hat x = 1$ whatever the target, and its numbers point the wrong way: with $x = 0.8$, it gives 0.285 for $\hat x = 0.7$ and 0.084 for 0.9, preferring the overshoot, while the full formula gives 0.526 and 0.545 and charges more for 0.9 (@sec-autoencoders-vae-likelihood). And neither BCE nor squared error is "not ideal" in general: each is the likelihood of a different noise model.
 :::
 
 ::: {.callout-warning title="Mistake: copying VAE code that only runs on one machine"}

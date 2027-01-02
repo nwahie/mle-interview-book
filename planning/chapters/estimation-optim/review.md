@@ -96,3 +96,13 @@ After all fixes: every cell and inline value runs in document order; all 24 shif
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 16 Nov 2026, together with chapters 1, 2 and 6. With those chapters merged, the section-level links of question 4 can now be made; they haven't been yet. The questions above are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| One symbol, lambda, for three things | Keep λ for all three, with the symbols box | Nothing; the chapter stays as it was. |
+| Uniform(0, θ) example: box or main text | Keep it as a collapsed Going deeper box | Nothing; the chapter stays as it was. |
+| Section-level links to chapters 1, 2, 6 | Point the five links to sections; link the sandwich mentions | The links become sec-prob-bayes-updating, sec-linalg-mvn-psd, sec-linalg-mvn-quadratic, sec-regression-analysis-coef and sec-regression-analysis-ols, and sec-regression-analysis-hetero is added after 'sandwich standard errors'; the prerequisites line keeps its chapter links, and a render checks every link resolves. |

@@ -92,3 +92,14 @@ After the fixes: Vale 0 errors and 0 warnings, both checks pass, every inline va
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 6 Nov 2026, together with chapters 4, 38 and 39. The merge kept one copy each of `student1908probable` and `wasserman2004all`, which chapter 4 also added. The questions above are still open, including whether `@sec-ab-testing` should link to the Bayesian box.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| The nightly training job as running example | Keep the nightly training job | Nothing; the chapter stays as it was. |
+| Point the A/B chapter to Bayesian testing | Add a one-sentence pointer in chapter 32 | Done in chapter 32, after its list of p-value misreadings. |
+| Tukey and Holm disagree on the ads | Keep the data and the Tukey-versus-Holm lesson | Nothing; the chapter stays as it was. |
+| 67 citations: the right balance? | Keep every citation; name lists stay in boxes | Nothing; the chapter stays as it was. |

@@ -62,7 +62,8 @@ GOOD_START, STUCK_START = BLOBS3[[2, 9, 100]], BLOBS3[[0, 5, 85]]
 **Why interviewers ask this:** clustering is the standard unsupervised-learning question, and k-means is one of the most common "implement it from scratch" exercises. The EM algorithm tests something deeper: whether you can reason about hidden variables, likelihoods and lower bounds, the same ideas that sit under variational autoencoders.\
 **You should be able to:** run k-means by hand and prove that it stops; explain k-means++ and why it samples by squared distance; choose the number of clusters, and say why the k-means objective can't choose it for you; write down a Gaussian mixture, compute its responsibilities with Bayes' rule and derive its updates; derive EM from Jensen's inequality and show the likelihood never goes down; say when to use DBSCAN or hierarchical clustering instead, and how to evaluate a clustering.\
 **Prerequisites:** Bayes' rule (@sec-prob-bayes), the multivariate Gaussian (@sec-linalg-mvn), and maximum likelihood, the sigmoid and log-odds (@sec-linear-models). Helpful: Gaussian discriminant analysis (@sec-generative-classifiers) and Lagrange multipliers (@sec-estimation-optim)\
-**How often it comes up:** k-means in most ML breadth rounds and in coding rounds; EM in theory-heavy and research rounds · **Reading time:** about 120 minutes
+**How often it comes up:** k-means in most ML breadth rounds and in coding rounds; EM in theory-heavy and research rounds · **Reading time:** about 120 minutes\
+**Last checked:** January 2027. The defaults of scikit-learn's clustering and mixture classes were checked against the documentation of versions 1.9.1 (the one this book's code runs on) and 1.10.0 (released on 9 December 2026), and the stopping rules of its k-means and Gaussian mixtures against the source code too. The k-means facts about Spark 4.3, R and FAISS were checked against their documentation.
 :::
 
 ## The 60-second answer {#sec-clustering-em-short}
@@ -1417,26 +1418,6 @@ DBSCAN has weaknesses of its own:
 - **Cost.** Each point needs its neighbors within `eps`. With a spatial index in low dimensions and a small `eps`, that's often close to $O(n \log n)$ in practice; in the worst case it's $O(n^2)$ [@schubert2017dbscan].
 
 *HDBSCAN* [@campello2013density] removes the first two problems. In effect, it runs DBSCAN at every value of `eps` at once, builds a tree of clusters as the density threshold changes, and keeps the clusters that persist over the widest range of densities. You set a minimum cluster size instead of `eps`, and it handles clusters of different densities. scikit-learn has had it since version 1.3, as `HDBSCAN`.
-
-```{python}
-#| include: false
-from sklearn.cluster import SpectralClustering
-ari_spec = {g: adjusted_rand_score(y_moon, SpectralClustering(2, affinity="rbf", gamma=g, random_state=0).fit_predict(X_moon))
-            for g in (10, 50)}
-assert ari_spec[50] > 0.95 and ari_spec[10] < ari_spec[50] - 0.05
-```
-
-::: {.callout-note title="Going deeper: spectral clustering" collapse="true"}
-*Spectral clustering* is another standard answer for clusters that aren't round blobs [@vonluxburg2007tutorial]. It works in three steps:
-
-1. Build a *similarity graph* over the points: connect each point to its nearest neighbors, or weight every pair by a Gaussian of their distance, $e^{-\gamma \lVert \mathbf{x} - \mathbf{x}' \rVert^2}$.
-2. Compute the eigenvectors of the graph's *Laplacian*, a matrix built from the similarities, for its $K$ smallest eigenvalues. Each point gets new coordinates: its entries in those $K$ eigenvectors.
-3. Run k-means on the new coordinates.
-
-Why does it work? Points that are well connected in the graph get similar coordinates, even when they're far apart in the original space, like the two ends of a moon. The eigenvectors give an approximate solution to a graph-cutting problem: split the graph into $K$ pieces while cutting as little similarity as possible, relative to the pieces' sizes. That problem, the *normalized cut*, is hard to solve exactly, and the eigenvectors solve a relaxed version of it [@shi2000normalized].
-
-The catch is the graph. On the two moons without the stray points, a Gaussian similarity with $\gamma = 50$ separates them with an ARI of `{python} f"{ari_spec[50]:.2f}"`. With $\gamma = 10$, the similarities reach across the gap between the moons, and the ARI drops to `{python} f"{ari_spec[10]:.2f}"`. So the kernel width, or the number of neighbors, matters as much as `eps` does for DBSCAN. It's also expensive: the dense eigenvector computation costs $O(n^3)$ time and $O(n^2)$ memory, so large datasets need a sparse graph and iterative solvers. scikit-learn has it as `SpectralClustering`.
-:::
 
 ### Evaluating a clustering {#sec-clustering-em-evaluation}
 

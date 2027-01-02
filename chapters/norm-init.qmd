@@ -42,7 +42,8 @@ def spread_by_layer(weight_std, act, depth=30, width=256, n=512, seed=0):
 **Why interviewers ask this:** every deep network you'll train starts from a deliberate initialization and almost always contains normalization layers. Questions about them show whether you understand why deep networks are hard to train in the first place: signals and gradients that shrink or blow up as they pass through many layers.\
 **You should be able to:** explain vanishing and exploding gradients with the variance of a sum; derive Xavier and He initialization; say what BatchNorm computes during training and at inference, and why tiny batches break it; compare BatchNorm, LayerNorm, GroupNorm and RMSNorm; explain why transformers use LayerNorm, and why most of them now put it before each sublayer; spot the classic bugs, such as zero initialization, a forgotten `model.eval()` and a mixed-up momentum convention.\
 **Prerequisites:** gradient descent and feature scaling (@sec-linear-models), backpropagation and activation functions (@sec-nn-fundamentals)\
-**How often it comes up:** in most deep learning rounds · **Reading time:** about 110 minutes
+**How often it comes up:** in most deep learning rounds · **Reading time:** about 110 minutes\
+**Last checked:** January 2027. PyTorch's initializers, normalization layers and defaults were checked against the documentation and source code of 2.14 (the version this book's code runs on) and 2.16 (the current release), Keras's against version 3.16, and the normalization today's language models use against their code in Hugging Face's transformers 5.27.
 :::
 
 ## The 60-second answer {#sec-norm-init-short}
@@ -1680,9 +1681,7 @@ Most training failures in deep networks show up in the numbers long before they 
 - LayerNorm works at any batch size and behaves the same in training and inference, so it's also a good choice for MLPs in reinforcement learning or online learning, where batches are small or correlated.
 
 ::: {.callout-note title="Going deeper: why are batch sizes powers of two?" collapse="true"}
-A common explanation is that "the number of processing cores on a GPU is a power of 2". That isn't true: an NVIDIA A100, for example, has 108 streaming multiprocessors [@nvidia2023matmul]. The real hardware argument is about matrix shapes. Tensor Cores, the units that do most of the arithmetic in modern GPUs, run fastest when matrix dimensions are multiples of 8 for 16-bit floats, or of 64 on an A100, and the batch size is one of those dimensions. Powers of two satisfy that, but so do 24, 40 or 96.
-
-How much does it matter? @raschka2022batch timed training with batch sizes of 127, 128 and 129, and 511, 512 and 513, on V100 GPUs, and found no difference that mattered. Larger changes in batch size changed the time per epoch mainly because they changed the number of batches. So choose the batch size for the training dynamics and the memory you have (@sec-dl-optimization). Powers of two remain a convenient grid for a search, not a requirement.
+Mostly out of habit: GPU core counts usually aren't powers of two, and batches of 127, 128 and 129 train at nearly the same speed (@sec-dl-optimization-batch-size has the hardware facts and the timings).
 :::
 
 ## How it compares {#sec-norm-init-compare}
@@ -1827,7 +1826,7 @@ Both sound like "stop training". `torch.no_grad()` only stops gradient tracking,
 :::
 
 ::: {.callout-warning title="Mistake: choosing powers-of-two batch sizes because GPUs have power-of-two cores"}
-Powers of two are everywhere in computing, so the explanation sounds right. GPU core counts aren't powers of two, and measured speed differences between 127, 128 and 129 are negligible; Tensor Cores care about multiples of 8 (@sec-norm-init-practical).
+Powers of two are everywhere in computing, so the explanation sounds right. GPU core counts aren't powers of two, and measured speed differences between 127, 128 and 129 are negligible; Tensor Cores care about multiples of 8 (@sec-dl-optimization-batch-size).
 :::
 
 ## Cheat sheet {#sec-norm-init-cheatsheet}

@@ -2242,11 +2242,6 @@ Every row looks like an observation, and $n$ rows make the standard error small.
 Overlap looks like a visual test of a difference. It's a much stricter one than a test at the same level: two intervals with equal standard errors can overlap while the difference between them has a p-value well below 0.05. Build the interval for the difference itself, paired if the estimates share their units (@sec-clt-ci-duality).
 :::
 
-```{=latex}
-% Keep the heading with its table: new page if < 12 lines left
-\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<12\baselineskip\newpage\fi
-```
-
 ## Cheat sheet {#sec-clt-ci-cheatsheet}
 
 | Concept | Formula or fact |

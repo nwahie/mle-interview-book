@@ -55,7 +55,8 @@ pct = lambda v, d=1: f"{100 * v:.{d}f}%"       # 0.6005 -> "60.1%"
 **Why interviewers ask this:** most of an ML engineer's work happens around the model, not inside it: deciding what to predict, finding labels, getting predictions to users in time and knowing when they stop working. An open-ended design question tests all of that in under an hour.\
 **You should be able to:** run a 45- or 60-minute design round from requirements to monitoring without losing the clock; turn a business goal into an ML objective, a label and a metric, and say where the proxy breaks; spot leakage, label delay and feedback loops in a data plan; size a system with back-of-the-envelope numbers (requests per second, storage, bandwidth, memory, cost); choose between batch and online serving and split a latency budget; talk through a complete design, such as harmful-content detection, from first question to monitoring plan.\
 **Prerequisites:** splits and leakage (@sec-model-evaluation, @sec-features), and metrics, thresholds and calibration (@sec-metrics-imbalance). The models you'd propose are covered in Parts III to V, but this chapter doesn't assume you've read them.\
-**How often it comes up:** in most ML engineer interview loops, usually as a round of its own, and it counts for more at senior levels · **Reading time:** about 100 minutes
+**How often it comes up:** in most ML engineer interview loops, usually as a round of its own, and it counts for more at senior levels · **Reading time:** about 100 minutes\
+**Last checked:** January 2027. What Meta says about prevalence and its review queue, and Google's rules for ML engineering, were checked against their own pages, and GPU memory sizes against NVIDIA's. Traffic figures and the costs of servers, GPUs and people are round assumptions; the support assistant's token prices are the mid tier in @sec-agentic-systems, as of November 2026.
 :::
 
 ## The 60-second answer {#sec-mlsd-framework-short}
@@ -758,7 +759,7 @@ If each response carries 20 videos with 2 KB of metadata each, a response is 40 
 
 #### Model and cache memory
 
-A model's weights take up its number of parameters times the bytes per parameter: 4 bytes in 32-bit floating point (fp32), 2 in 16-bit floating point (fp16 or bf16), and 1 as 8-bit integers (int8). Embedding tables are often the biggest part of a recommender. One 64-number fp32 vector per user takes $50 \times 10^6 \times 64 \times 4$ bytes, or 12.8 GB, and one per video, for a catalog of 10 million videos, adds 2.56 GB. That fits in one server's memory. A user base ten times larger, 128 GB, would still fit a big server but not one GPU, which is when tables get split across machines or stored in fp16. For comparison, BERT-base, a text model with 110 million parameters [@devlin2019bert], takes 440 MB in fp32.
+A model's weights take up its number of parameters times the bytes per parameter: 4 bytes in 32-bit floating point (fp32), 2 in 16-bit floating point (fp16 or bf16), and 1 as 8-bit integers (int8). Embedding tables are often the biggest part of a recommender. One 64-number fp32 vector per user takes $50 \times 10^6 \times 64 \times 4$ bytes, or 12.8 GB, and one per video, for a catalog of 10 million videos, adds 2.56 GB. That fits in one server's memory. A user base ten times larger needs 128 GB. That still fits a big server, but not an 80 GB GPU such as the H100 [@nvidia2023h100], and it would nearly fill a 141 GB H200 [@nvidia2026h200], which is when tables get split across machines or stored in fp16. For comparison, BERT-base, a text model with 110 million parameters [@devlin2019bert], takes 440 MB in fp32.
 
 A *cache* keeps frequently used data in memory, so you don't recompute or refetch it. Size it from the *hot set*. If the 1 million most-watched videos get most of the traffic, and each cached entry (features and metadata) takes 2 KB, the cache needs about 2 GB. That's small enough to keep a copy on every server.
 
@@ -1388,7 +1389,7 @@ The eight steps don't change, but where the depth goes does. This table shows wh
 | Ads and click prediction | probabilities set prices, so calibration matters; delayed conversions | calibration, freshness, label delay | @sec-metrics-imbalance, @sec-recsys-ranking |
 | Fraud, abuse, moderation | rare positives; adversaries; human review; slow labels | thresholds and costs, feedback loops, audits | @sec-metrics-imbalance, this chapter's walkthrough |
 | Forecasting and arrival times | regression; lopsided costs; seasonality | quantile losses, time splits, fresh features | @sec-metrics-imbalance-regression, @sec-feature-stores-serving |
-| Applications of large language models | retrieval quality; cost per call; hard to evaluate | retrieval, serving cost, evaluation sets | @sec-vector-search, @sec-efficient-inference, @sec-pretrained-lms |
+| Applications of large language models | retrieval quality; cost per call; hard to evaluate | retrieval, serving cost, evaluation sets | @sec-vector-search, @sec-efficient-inference, @sec-pretrained-lms, @sec-agentic-systems |
 
 ### A second example, in brief: a video feed
 
@@ -1405,9 +1406,30 @@ Feeds and recommendations are among the most common prompts, and three later cha
 
 The steps are the same; the depth moves to retrieval, ranking and the feedback loop. @sec-recsys-retrieval, @sec-recsys-ranking and @sec-recsys-advanced take each in turn.
 
-### Questions about applications of large language models
+### A third example, in brief: a support assistant
 
-A prompt like *Design a support assistant that answers from our help center* follows the same eight steps, with different weight on each. Framing asks whether prompting a hosted model, retrieving relevant documents into the prompt (retrieval-augmented generation) or fine-tuning fits the problem. Data becomes the documents to retrieve from, plus a set of test questions with good answers. Offline evaluation is the hard part: there's rarely one right answer, so teams combine human ratings with automatic checks, including a second model acting as a judge. Serving is dominated by the cost of each request and by latency, measured as the time to the first token and tokens per second. @sec-vector-search, @sec-pretrained-lms and @sec-efficient-inference cover the pieces.
+Prompts about applications of large language models follow the same eight steps, but the work shifts. You rarely train the model; you decide what it reads, and you test what it writes. Here's the board summary of *Design a support assistant that answers from our help center*, set in the food-delivery app of @sec-features:
+
+1. **Requirements.** The goal is a correct answer without a wait for a person. Answers only: no order lookups, no refunds. Nobody checks an answer before the customer acts on it, so "I don't know, let me get you a person" must be a valid output. Say 10 million orders a day and a question on one in ten: a million questions, about 12 a second, 35 at peak. First words within two seconds.
+2. **Framing.** Find the passages that answer the question, then write a short answer from them and cite them: *retrieval-augmented generation* (RAG). Fine-tuning would teach a tone, not this week's refund rules. Aim for questions resolved, not chats that never reach a person, which include the customers who gave up.
+3. **Data.** Help articles, split into a few thousand passages; watch for stale or contradictory ones. A few hundred test questions from search logs and past chats, stripped of personal details, each with the passage that answers it. Include some that no article answers.
+4. **Features.** The prompt: instructions, the top few passages, the conversation so far, the customer's language and country. The same code builds it in tests and in production.
+5. **Model.** Baseline: keyword search that shows the best article. Version 1 adds embedding search and a hosted language model, told to answer only from the passages or say they don't cover the question. Then a re-ranker, if the right passage is found but ranked too low.
+6. **Offline evaluation.** The hard part, since there's rarely one right answer. Recall at $k$ for retrieval; for answers, whether they're right and whether the passages support every claim. People grade a sample, and a second model, checked against them, grades the rest (@sec-vector-search-evaluation).
+7. **Serving.** The index updates as articles change; retrieval and generation run online, with the words streamed. Say an answer reads 3,000 tokens and writes 200, at \$2 and \$10 per million: that's \$0.006 + \$0.002, under a cent. A question that reaches a person, for ten minutes at \$30 an hour, costs \$5. So pick the model that resolves the most questions, not the cheapest. If it times out, show the baseline's article.
+8. **Monitoring.** Questions resolved (no repeat within a day or two), hand-offs, time to first token. A weekly human check of random answers, since customers can't tell a confident wrong one from a right one. Launch as drafts for the support team, then a canary, then an A/B test.
+
+```{python}
+#| include: false
+avg_ask, peak_ask = qps(10e6, 0.1)                             # 10M orders a day, a question on one in ten
+assert 10e6 * 0.1 == 1e6 and round(avg_ask) == 12 and round(peak_ask) == 35
+read_cost, write_cost = 3_000 * 2 / 1e6, 200 * 10 / 1e6        # dollars per answer, at $2 and $10 per million
+assert np.isclose(read_cost, 0.006) and np.isclose(write_cost, 0.002)
+assert np.isclose(10 / 60 * 30, 5)                             # ten minutes at $30 an hour
+assert 10 / 60 * 30 > 500 * (read_cost + write_cost)           # so resolving more beats cheaper tokens
+```
+
+The steps are the same; the depth moves to retrieval and evaluation. @sec-vector-search-rag builds the pipeline, and @sec-pretrained-lms and @sec-efficient-inference cover adapting and serving the model. When the assistant must also act, by looking up an order or issuing a refund, the design becomes an agent; @sec-agentic-systems works through that version of the support prompt in the same 45-minute format.
 
 ### Using the whiteboard
 

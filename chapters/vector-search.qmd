@@ -915,7 +915,62 @@ assert 768 * 4 // 96 == 32 and 768 * 4 // 8 == 384 and 256 ** 8 == 2 ** 64 and 8
 assert round(10 ** 9 * 768 * 4 / 1e12, 1) == 3.1
 ```
 
-**IVF-PQ.** PQ alone still scans every code. Combine it with IVF and you get the workhorse of billion-scale search, called IVFADC in the original paper [@jegou2011pq]. The coarse k-means picks the cells as before; inside each cell, PQ encodes not the vector itself but its *residual*, the vector minus its cell's centroid. Residuals are small and centered, so the same number of bytes describes them more accurately. A query scans the codes in `nprobe` cells with ADC tables built for each cell. Because PQ distances are approximate, the true nearest neighbor may be ranked 20th, so systems often *re-rank*: take the top 100 or so by PQ distance and recompute their exact distances from the full vectors. FAISS adds this step with the suffix `RFlat` (`IVF4096,PQ64,RFlat`), but keeps the full vectors in RAM, which undoes the compression. To keep them on SSD, where only a hundred are read per query, you fetch them yourself, or you re-rank with a smaller copy kept in RAM, such as 8-bit scalar quantization. @sec-vector-search-code-pq measures how much a short re-ranking step recovers.
+**IVF-PQ.** PQ alone still scans every code. Combine it with IVF and you get the workhorse of billion-scale search, called IVFADC in the original paper [@jegou2011pq]. The coarse k-means picks the cells as before; inside each cell, PQ encodes not the vector itself but its *residual*, the vector minus its cell's centroid. Residuals are small and centered, so the same number of bytes describes them more accurately. @fig-vector-search-residuals shows why: once each vector is measured from its own centroid, the vectors of every cell land in one small cloud around zero. A query scans the codes in `nprobe` cells with ADC tables built for each cell. Because PQ distances are approximate, the true nearest neighbor may be ranked 20th, so systems often *re-rank*: take the top 100 or so by PQ distance and recompute their exact distances from the full vectors. FAISS adds this step with the suffix `RFlat` (`IVF4096,PQ64,RFlat`), but keeps the full vectors in RAM, which undoes the compression. To keep them on SSD, where only a hundred are read per query, you fetch them yourself, or you re-rank with a smaller copy kept in RAM, such as 8-bit scalar quantization. @sec-vector-search-code-pq measures how much a short re-ranking step recovers.
+
+```{python}
+#| label: fig-vector-search-residuals
+#| echo: false
+#| fig-cap: "Residuals in IVF-PQ, in two dimensions. Left: the vectors of two IVF cells, with an arrow from each cell's centroid (black cross) to each of its vectors. Right, drawn at the same scale: those arrows moved to zero. They are the residuals, each vector minus its cell's centroid. The vectors spread over a wide area, but both cells' residuals share one small cloud around zero, so PQ's 256 centroids per piece can sit closer together and round each vector less."
+#| fig-alt: "Two panels joined by an arrow labeled subtract each cell's centroid. Left, titled vectors in two cells: a blue region and a green region share a slanted border, and in each one eight arrows run from a black cross, the centroid, to eight points. Right, titled their residuals and drawn at the same scale: the blue and green arrows all start at one black cross where two gray axes meet, and their points mix in a single small cloud around it. A note says both centroids are now at 0."
+rng_r = np.random.default_rng(21)
+def blob(center, n=8):
+    """n random points around a center, each far enough from it to draw an arrow."""
+    z = rng_r.normal(0, 0.55, (60, 2))
+    r = np.linalg.norm(z, axis=1)
+    return np.array(center) + z[(r > 0.35) & (r < 1.1)][:n]
+cells_r = [blob((1.35, 2.05)), blob((3.75, 1.15))]         # the vectors of two cells
+cents_r = [c.mean(0) for c in cells_r]                     # each cell's centroid is its mean
+resid_r = [c - m for c, m in zip(cells_r, cents_r)]        # residual = vector minus centroid
+
+fig, ax = canvas(7.0, 2.75)
+W_r, H_r = 5.0, 3.2                                        # size of the left panel, in data units
+zero1, zero2 = np.array([0.25, 0.3]), np.array([5.95, 1.35])   # where each panel puts zero
+at_r = lambda zero, p: zero + 0.68 * np.array(p)           # one scale for both panels
+# The border between the cells runs halfway between the two centroids
+mid_r, d_r = (cents_r[0] + cents_r[1]) / 2, cents_r[1] - cents_r[0]
+edge = lambda y: mid_r[0] - (y - mid_r[1]) * d_r[1] / d_r[0]
+ax.fill(*at_r(zero1, [(0, 0), (edge(0), 0), (edge(H_r), H_r), (0, H_r)]).T, color=FILLS[0], lw=0)
+ax.fill(*at_r(zero1, [(edge(0), 0), (W_r, 0), (W_r, H_r), (edge(H_r), H_r)]).T, color=FILLS[2], lw=0)
+for zero, lo, hi in [(zero1, (0, 0), (W_r, H_r)), (zero2, (-1.3, -1.3), (1.3, 1.3))]:   # axes through zero
+    ax.plot(*at_r(zero, [(lo[0], 0), (hi[0], 0)]).T, color="0.6", lw=0.8, zorder=1)
+    ax.plot(*at_r(zero, [(0, lo[1]), (0, hi[1])]).T, color="0.6", lw=0.8, zorder=1)
+for c, vecs, m, res in zip((0, 2), cells_r, cents_r, resid_r):
+    for v, r in zip(vecs, res):
+        arrow(ax, at_r(zero1, m), at_r(zero1, v), color=COLORS[c])     # centroid to vector ...
+        arrow(ax, zero2, at_r(zero2, r), color=COLORS[c])              # ... and the same arrow from zero
+    ax.scatter(*at_r(zero1, vecs).T, s=11, color=COLORS[c], zorder=3)
+    ax.scatter(*at_r(zero2, res).T, s=11, color=COLORS[c], zorder=3)
+for p in [at_r(zero1, cents_r[0]), at_r(zero1, cents_r[1]), zero2]:
+    ax.scatter(*p, marker="x", s=34, color="black", lw=1.3, zorder=4)
+ax.text(*(zero1 + [-0.06, -0.03]), "0", fontsize=6.8, ha="right", va="top", color="0.4")
+ax.text(zero2[0], 0.38, "both centroids are now at 0", fontsize=6.3, ha="center", va="top", color="0.4")
+ax.text(zero1[0] + 0.34 * W_r, 2.7, "vectors in two cells", fontsize=7.5, fontweight="bold", ha="center", va="top")
+ax.text(zero2[0], 2.7, "their residuals", fontsize=7.5, fontweight="bold", ha="center", va="top")
+arrow(ax, (3.95, 1.35), (4.85, 1.35), "subtract each\ncell's centroid", fs=6.5)
+plt.show()
+```
+
+```{python}
+#| include: false
+# The figure's story: every vector is nearest to its own cell's centroid, each cell's residuals
+# average to zero, and the residuals spread much less than the vectors
+for k in (0, 1):
+    own_d, other_d = (np.linalg.norm(cells_r[k] - cents_r[j], axis=1) for j in (k, 1 - k))
+    assert (own_d < other_d).all() and np.allclose(resid_r[k].mean(0), 0) and len(cells_r[k]) == 8
+rms = lambda P: np.sqrt((P ** 2).sum(1).mean())
+all_r = np.vstack(cells_r)
+assert rms(np.vstack(resid_r)) < 0.5 * rms(all_r - all_r.mean(0))
+```
 
 ::: {.callout-note title="Going deeper: other ways to compress vectors" collapse="true"}
 - **Scalar quantization** maps each number to a byte (SQ8, 4 times smaller than float32) or to half a byte. It's simple, fast and accurate, and it's often the first thing to try.
@@ -966,10 +1021,63 @@ plt.show()
 
 - **Layers.** Layer 0 is a graph over all the vectors. Each layer above holds a random, exponentially shrinking subset, with its own graph over those members. A node that appears on layer $l$ also appears on every layer below it.
 - **Levels.** A new vector's top layer is drawn at random as $\lfloor -\ln(U) \cdot m_L \rfloor$, where $U$ is uniform between 0 and 1. With the recommended $m_L = 1/\ln M$, where $M$ is the number of links per node (no relation to PQ's $M$), the chance of reaching layer $l$ or above is $M^{-l}$: with $M = 16$, 6.25% of the nodes reach layer 1 and 0.39% reach layer 2. That's a skip list whose coin lands heads with probability $1/M$, not 1/2, so the layers thin out much faster than a skip list's lanes.
-- **Search.** Start at the entry point, a node on the top layer. On each upper layer, run the greedy walk until it reaches a local minimum, then drop down one layer *at that same node*, since it exists on the layer below too, and walk again from there. The sparse upper layers make the long hops, like a skip list's express lanes; the dense bottom layer does the fine search. On layer 0, instead of one greedy path, keep a list of the `ef` best candidates found so far and keep expanding the closest unexpanded one until none can improve the list, a *beam search*. Return the best $k$. The parameter `ef` (`efSearch` in FAISS, `ef` in hnswlib) must be at least $k$; it's the knob that trades recall for speed.
+- **Search.** Start at the entry point, a node on the top layer. On each upper layer, run the greedy walk until it reaches a local minimum, then drop down one layer *at that same node*, since it exists on the layer below too, and walk again from there (@fig-vector-search-hnsw). The sparse upper layers make the long hops, like a skip list's express lanes; the dense bottom layer does the fine search. On layer 0, instead of one greedy path, keep a list of the `ef` best candidates found so far and keep expanding the closest unexpanded one until none can improve the list, a *beam search*. Return the best $k$. The parameter `ef` (`efSearch` in FAISS, `ef` in hnswlib) must be at least $k$; it's the knob that trades recall for speed.
 - **Insertion.** Draw the new node's level. Search down from the top to that level greedily, then, on each layer from there down to 0, run the beam search with a list of size `efConstruction` to find candidate neighbors. Link the node to $M$ of them on each layer, in both directions. A node's list may grow to $M$ links on the upper layers and $2M$ on layer 0; when a new link pushes a neighbor's list past its cap, trim that list with the heuristic below.
 
 Which candidates become links? Not necessarily the $M$ nearest. HNSW uses a *neighbor-selection heuristic*: go through the candidates from nearest to farthest, and keep one only if it's closer to the new node than to every neighbor already kept. A candidate that sits right behind an existing neighbor is skipped, since you can reach it through that neighbor; a candidate in a different direction is kept. The links end up pointing in diverse directions, which keeps separate clusters connected, so the greedy walk doesn't get trapped. @sec-vector-search-code-hnsw shows how choosy it is: most candidates are skipped.
+
+@fig-vector-search-select tries the rule on three candidates, nearest first. $A$ is kept, because nothing has been kept before it. $B$ is 1.4 from the new node but only 0.6 from $A$. It sits right behind $A$, so it's skipped. $C$ is farther away than $B$, yet it's kept: it's 1.8 from the new node and 2.5 from $A$, so no link points its way yet. Linking to the two nearest candidates would have picked $A$ and $B$, and both links would point almost the same way.
+
+```{python}
+#| label: fig-vector-search-select
+#| echo: false
+#| fig-cap: "HNSW's neighbor-selection rule. The new node takes its candidates from nearest to farthest (1, 2, 3), and keeps one only if it's closer to the new node than to every neighbor already kept (dotted lines). Solid green lines are the links it makes. $B$ sits behind $A$, so its link (dashed) is skipped: a search can reach $B$ through $A$. $C$ is the farthest of the three, but it lies in another direction, so it's kept."
+#| fig-alt: "A new node with three candidates around it, and the distances between them. Candidate A, to the right, is 1.0 from the new node, joined to it by a solid green line and marked 1, A is the nearest, keep it. Candidate B, a little farther right, is 1.4 from the new node and 0.6 from A; its line is dashed and red, and it's marked 2, B is closer to A than to the new node, skip it. Candidate C, at the upper left, is 1.8 from the new node and 2.5 from A, joined by a solid green line and marked 3, C is closer to the new node than to A, keep it."
+polar = lambda r, deg: r * np.array([np.cos(np.radians(deg)), np.sin(np.radians(deg))])
+new_n = np.zeros(2)                                        # the new node, and three candidates
+A_n, B_n, C_n = polar(1.0, 18), polar(1.4, -3.8), polar(1.8, 141.9)
+gap_n = lambda p, q: np.linalg.norm(p - q)
+fig, ax = canvas(5.8, 2.25)
+at_n = lambda p: np.array([1.95, 0.6]) + 1.15 * p          # data units -> inches
+
+def span(p, q, toff, color, **kw):
+    """A segment between two nodes, labeled with the distance between them."""
+    (x1, y1), (x2, y2) = at_n(p), at_n(q)
+    ax.plot([x1, x2], [y1, y2], color=color, zorder=1, **kw)
+    ax.text((x1 + x2) / 2 + toff[0], (y1 + y2) / 2 + toff[1], f"{gap_n(p, q):.1f}", fontsize=6.8,
+            ha="center", va="center", color=color)
+
+span(new_n, A_n, (-0.03, 0.1), COLORS[2], lw=2)            # the two links that are made
+span(new_n, C_n, (-0.11, -0.07), COLORS[2], lw=2)
+span(new_n, B_n, (0.05, -0.1), COLORS[1], lw=1.3, ls="--") # the one that isn't
+span(A_n, B_n, (0.13, 0.05), "0.45", lw=1.3, ls=":")       # distances to a neighbor already kept
+span(A_n, C_n, (0.06, 0.11), "0.45", lw=1.3, ls=":")
+ax.scatter(*np.transpose([at_n(p) for p in (A_n, B_n, C_n)]), s=40, color=COLORS[0], zorder=3)
+ax.scatter(*at_n(new_n), s=70, color=COLORS[4], zorder=3)
+ax.text(*(at_n(new_n) + [0, -0.13]), "new node", fontsize=6.8, ha="center", va="top", color=COLORS[4])
+for n, (p, dx, dy, text) in enumerate([
+        (A_n, 0.12, 0.17, "$A$ is the nearest: keep it"),
+        (B_n, 0.22, -0.02, "$B$ is closer to $A$ than to\nthe new node: skip it"),
+        (C_n, 0.22, 0.06, "$C$ is closer to the new node\nthan to $A$: keep it")], start=1):
+    x, y = at_n(p) + [dx, dy]
+    step(ax, x, y, n)
+    ax.text(x + 0.14, y, text, fontsize=6.8, va="center", linespacing=1.15)
+plt.show()
+```
+
+```{python}
+#| include: false
+# The figure's story: run the rule on its coordinates. A and C are kept, though A and B are the two nearest
+cands_n = {"A": A_n, "B": B_n, "C": C_n}
+near_n = sorted(cands_n, key=lambda k: gap_n(new_n, cands_n[k]))
+kept_n = []
+for k in near_n:
+    if all(gap_n(cands_n[k], new_n) < gap_n(cands_n[k], cands_n[j]) for j in kept_n):
+        kept_n.append(k)
+assert near_n == ["A", "B", "C"] and kept_n == ["A", "C"]
+np.testing.assert_allclose([gap_n(new_n, A_n), gap_n(new_n, B_n), gap_n(A_n, B_n), gap_n(new_n, C_n), gap_n(A_n, C_n)],
+                           [1.0, 1.4, 0.6, 1.8, 2.5], atol=5e-3)
+```
 
 ```{python}
 #| label: fig-vector-search-hnsw
@@ -1216,7 +1324,7 @@ Sketches of the offline pipeline often show three boxes, *document*, *chunk*, *v
 
 #### The online half: from a question to an answer
 
-1. **Route and understand the query.** Not every question is a retrieval question. "Where's my order?" needs the order system, through an API call, and "I want to talk to a person" needs a hand-off; a small classifier, or the language model itself through a tool call, sends those elsewhere before any search. In a conversation, rewrite a follow-up such as "and for a card?" into a standalone question, "How long does a refund to a card take?", before retrieving; otherwise the retriever sees three words. Questions with two parts can be split into two searches. Some systems also ask the model to write a hypothetical answer and embed that instead of the question, since answers resemble passages more than questions do (HyDE, @gao2023precise).
+1. **Route and understand the query.** Not every question is a retrieval question. "Where's my order?" needs the order system, through an API call, and "I want to talk to a person" needs a hand-off; a small classifier, or the language model itself through a tool call, sends those elsewhere before any search. Letting the model make that call itself, and deciding what it may do with the answer, is the subject of @sec-agentic-systems. In a conversation, rewrite a follow-up such as "and for a card?" into a standalone question, "How long does a refund to a card take?", before retrieving; otherwise the retriever sees three words. Questions with two parts can be split into two searches. Some systems also ask the model to write a hypothetical answer and embed that instead of the question, since answers resemble passages more than questions do (HyDE, @gao2023precise).
 2. **Retrieve.** Run the dense and keyword searches with the user's filters (language, permissions), and take the top 50 to 100 from each.
 3. **Fuse and rerank.** Merge the lists, with RRF for example, and rescore the top 50 or so with a cross-encoder, which also sets the final order that RRF's equal vote can't. If even the best passage scores below a threshold, tuned on the evaluation set, don't generate at all: say you don't know, or hand off to a person. Remove near-duplicates; if diversity matters, *maximal marginal relevance* picks each next passage by trading its relevance against its similarity to the passages already chosen [@carbonell1998use].
 4. **Assemble the prompt.** Instructions first: answer only from the sources, cite them by number, and say so when the sources don't contain the answer. Then the top 3 to 10 passages, each with an ID and title, then the question. Watch the budget: every passage costs tokens, latency and money, and models use information in the middle of a long context less reliably than at the start or the end [@liu2024lost]. Put the best passages first.
@@ -2741,7 +2849,7 @@ assert 768 * 4 == 3072 and 768 * 2 == 1536 and 768 // 8 == 96 and 2 * 32 * 4 == 
 
 - **Chunking first.** When answers go wrong, look at the chunks before the models. Tables and lists are where naive splitters fail.
 - **Permissions are filters.** Store who may read each chunk as metadata and filter at retrieval time.
-- **Costs add up per question:** query embedding, retrieval, reranking 50 to 100 passages, and a generation whose prompt grows with every passage. Cache embeddings of frequent queries, and keep the prompt to the passages that matter.
+- **Costs add up per question:** query embedding, retrieval, reranking 50 to 100 passages, and a generation whose prompt grows with every passage. Cache embeddings of frequent queries, and keep the prompt to the passages that matter. Generation usually takes most of the time. @sec-efficient-inference-metrics shows how to measure it: the time to the first token, then the time for each token after that.
 - **Defend against injection:** retrieved text is data. Strip or flag instructions in documents from untrusted sources, and never let retrieved text widen what the model is allowed to do.
 - **Close the loop:** logged questions with clicks or ratings become training pairs for the retriever, and hard cases become evaluation questions.
 
@@ -2804,7 +2912,7 @@ Each of these is boring on purpose. Add complexity where the evaluation says it 
 ::: {.callout-tip title="Q4 (easy). How does BM25 improve on TF-IDF, and why do we still need keyword search?" collapse="true"}
 **Answer.** BM25 makes two corrections. Term frequency saturates: the score for a word rises quickly with its first occurrences and levels off at $k_1 + 1$, so repetition doesn't win without limit. And length normalization is partial and tunable: $b$ controls how much a long document is penalized, with $b = 0.75$ the usual default and $k_1 = 1.2$. Its IDF comes from the probabilistic relevance model, the log of documents without the term over documents with it, smoothed by 0.5, plus 1 inside the log so it stays positive. We still need keyword search because embeddings blur rare exact strings: error codes, product numbers, names, new words. BM25 matches them exactly, needs no training, and is a strong baseline, which is why production systems run it next to dense retrieval and fuse the two.
 
-**Likely follow-up.** *How would you fuse BM25 and dense results?* Reciprocal rank fusion, $\sum 1/(k + \text{rank})$ with $k = 60$: it uses only ranks, so it needs no score calibration. Weighted score fusion can do better, but only after normalizing the scores and tuning the weight on labeled queries.
+**Likely follow-up.** *How would you fuse BM25 and dense results?* Reciprocal rank fusion, $\sum 1/(k + \text{rank})$ with $k = 60$: it uses only ranks, so it needs no score calibration. Weighted score fusion can do better, but only after normalizing the scores and tuning the weight on labeled queries. *And if the fused results are worse than dense alone?* Equal weights are the likely cause. RRF gives both lists the same vote, so BM25's list can push a fine-tuned retriever's right answer down. I'd weight the fusion toward the dense list, or rerank the fused candidates with a cross-encoder, and keep whichever version does best on labeled queries.
 :::
 
 ::: {.callout-tip title="Q5 (medium). Explain IVF. What do nlist and nprobe do, and how do you choose them?" collapse="true"}
@@ -2854,6 +2962,7 @@ Each of these is boring on purpose. Add complexity where the evaluation says it 
 - **Offline.** Connectors pull the documents and their access lists. Parse them keeping headings and tables, deduplicate with MinHash, and chunk by structure into a few hundred tokens, with the title and heading path prefixed. Embed the chunks and index them with their metadata in a vector index, plus a BM25 index. Updates flow in by change data capture, and a model change triggers a full re-embedding into a new index.
 - **Online.** Route questions that aren't retrieval questions elsewhere. Rewrite follow-ups into standalone questions, run hybrid retrieval *filtered by the user's permissions*, fuse with RRF, rerank the top 50 with a cross-encoder, and put the best five passages in a prompt that requires citations and allows "I don't know". If even the best passage scores low, say so or hand off instead of generating.
 - **Permissions, in detail.** A per-user filter can be very selective, which is exactly the failure in Q12, so filter during the search or partition the index by access group. Re-index access lists as soon as they change, and test that a user whose access was revoked can't retrieve the document.
+- **Cost and latency.** Generation usually takes most of both. Cache the answers to frequent questions, separately for each access group, so nobody is shown an answer built from documents they can't open. Retrieve fewer passages, as long as recall holds, because each one makes the prompt longer. And send easy questions to a smaller model.
 - **Evaluation.** A few hundred real questions with labeled passages, recall@k and faithfulness tracked on every change, and user feedback online.
 - **Risks.** Permission leaks, so access is enforced as a retrieval filter and never left to the model; indirect prompt injection from documents, so retrieved text is treated as data; stale or conflicting documents, so dates are in the metadata.
 
@@ -2863,7 +2972,7 @@ Each of these is boring on purpose. Add complexity where the evaluation says it 
 ::: {.callout-tip title="Q12 (hard). Users who filter by a rare category get fewer than k results, or poor ones. What's happening, and how do you fix it?" collapse="true"}
 **Answer.** The index is probably filtering after the search. If a filter keeps 1% of documents, the top 100 from the ANN index contain about one match on average, so users see one result or none. Pre-filtering, searching only the matching documents, fixes the count, but an HNSW walk restricted to matching nodes finds its paths broken, so recall collapses. The fixes depend on the shape of the filter. When few documents match, find them through a metadata index and score them by brute force, which is exact and cheap. When a filter is always present with a few values, such as a tenant or a language, keep a separate index or partition per value. Otherwise, use filtered traversal, walking the full graph while admitting only matching nodes, with the extra links some databases build per filter value, or ACORN-style denser graphs, or iterative scans that keep searching until $k$ matches are found, as pgvector offers. I'd measure recall separately for the most selective filters, since averages hide them.
 
-**Likely follow-up.** *How would you detect this in production?* Track the number of results returned and the top-1 similarity per filter value, and sample filtered queries for exact search offline to measure their recall.
+**Likely follow-up.** *How would you detect this in production?* Track the number of results returned and the top-1 similarity per filter value, and sample filtered queries for exact search offline to measure their recall. *And if this is a shop, and the results should suit each customer too?* Then the query tower also reads the customer's history and profile, and a ranker orders what passes the filters. That's a recommender, the subject of @sec-recsys-retrieval.
 :::
 
 ## Common mistakes {#sec-vector-search-mistakes}
@@ -2950,7 +3059,7 @@ I pasted tables of "recommended" LSH and IVF-PQ settings from a chatbot. Their `
 | RAG | chunk, embed, index offline; route, rewrite, retrieve (hybrid), rerank, prompt with citations online; evaluate retrieval and answers separately |
 | Index by size | exact up to a few hundred thousand vectors; HNSW up to tens of millions in RAM; IVF-PQ with re-ranking, or DiskANN, beyond that; test your filters |
 | Bytes per vector, $d = 768$ | 3,072 float32; 768 int8; 96 binary; 64 as PQ codes ($M = 64$); plus 256 for HNSW links ($M = 32$) |
-| Latency per query | ANN search: a few milliseconds or less; reranking 50 to 100 passages: tens of milliseconds on a GPU; generation: most of the budget |
+| Latency per query | ANN search: a few milliseconds or less; reranking 50 to 100 passages: tens of milliseconds on a GPU; generation: most of the budget (@sec-efficient-inference-metrics) |
 | RAG debug order | was the right chunk retrieved, and at what rank? did it reach the prompt? only then look at the generation |
 | Evaluation-set size | with 26 questions, each is worth almost 4 points of recall; use a few hundred |
 | Five things to remember | normalize and use the training metric; ANN = recall traded for speed, tuned on held-out queries; HNSW for in-memory recall, IVF-PQ for scale; BM25 + dense + a reranker usually beats either alone, but measure it; most RAG failures are retrieval failures |
@@ -2962,4 +3071,5 @@ I pasted tables of "recommended" LSH and IVF-PQ settings from a chatbot. Their `
 - @leskovec2020mining, Chapter 3, is the clearest treatment of shingling, MinHash and banding, with exercises.
 - @jegou2011pq for product quantization and IVFADC, @malkov2020hnsw for HNSW, and @douze2026faiss for how FAISS organizes all of these, with benchmarks.
 - @lewis2020rag introduced the name RAG; @huyen2025aieng, Chapter 6, treats RAG and agents as an engineer building applications would, and @es2024ragas describes reference-free RAG evaluation.
+- @sec-agentic-systems builds a support agent on this pipeline, with retrieval as one of its tools.
 - @aumuller2020annbenchmarks explains how to benchmark ANN libraries fairly, and @thakur2021beir and @muennighoff2023mteb how embedding models are compared.

@@ -94,3 +94,12 @@ After both reviews: all asserts pass, Vale shows 0 errors and 0 warnings, and th
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 30 Oct 2026, together with chapters 19–21. The questions above are still open. Question 2, a short route through each chapter, would change the template and every finished chapter, so it waits for the author's answer.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| A 'short route' through every chapter? | Rely on the book-wide reading paths | Nothing; the chapter stays as it was. |
+| The made-up formula from your notes | Keep the formula; drop 'an example from my notes' | Delete those words, so the formula stands as the book's own example. |

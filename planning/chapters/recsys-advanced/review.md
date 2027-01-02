@@ -128,3 +128,11 @@ On the `nan` they added a precision: it appears only on PyTorch's fast path, in 
 ## Author review (step 9)
 
 Approved for merging by the author and merged into main on 5 Nov 2026, together with chapters 34, 35 and 37. Two of the questions above were settled at the merge. The uncited `bloom1970` was deleted, since it duplicates `bloom1970space`, which has the DOI. The YouTube Music post (`subbiah2024transformers`) came off the header's "Still to add" list. The other questions are still open.
+
+## Author's answers to the open questions, 1 Jan 2027
+
+Answered on the decision sheet that gathered every chapter's open questions (Claude artifact "Book decision sheet").
+
+| Question | Answer | What changed |
+|---|---|---|
+| Pinterest facts backed only by a talk | Keep them, attributed to the talk, as now | Nothing; the chapter stays as it was. |
