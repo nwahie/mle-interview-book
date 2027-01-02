@@ -1807,7 +1807,7 @@ Networks are sensitive to the scale of their inputs, unlike trees. A feature mea
 
 ### When an MLP is the right tool
 
-- **On tabular data, try gradient-boosted trees first.** On typical medium-sized tabular datasets, tree ensembles (@sec-ensembles) usually match or beat MLPs [@grinsztajn2022why]. (With a large tuning budget and ensembling, neural networks have since caught up [@erickson2025tabarena].) An MLP can still be worth it when you have a lot of data, or when it's part of a bigger network.
+- **On tabular data, try gradient-boosted trees first.** On typical medium-sized tabular datasets, tree ensembles (@sec-ensembles) usually match or beat MLPs [@grinsztajn2022why]. (With a large tuning budget, and several models averaged together, neural networks have since caught up [@erickson2025tabarena].) An MLP can still be worth it when you have a lot of data, or when it's part of a bigger network.
 - **On images, text and audio, use an architecture that knows the structure.** A plain MLP on raw pixels treats neighboring pixels as unrelated, so it has to learn the same pattern separately at every position. Convolutions (@sec-cnn) and attention (@sec-transformers) build that structure in.
 - **As a component, MLPs are everywhere.** Every transformer layer contains a two-layer MLP, its feed-forward block. Recommender systems score candidates with MLP towers and ranking heads (@sec-recsys-retrieval). Many classification models end in a small MLP head.
 

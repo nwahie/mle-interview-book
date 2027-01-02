@@ -875,3 +875,5 @@ DSPy
 Klarna
 Swersky
 Tieleman
+Ultralytics
+torchmetrics
